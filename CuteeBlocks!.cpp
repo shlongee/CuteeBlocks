@@ -11,11 +11,64 @@
 // To store the Block parameters in one place
 struct Block { SDL_FRect rect; SDL_Color color; std::string label; std::string info; int id; bool selected = false; };
 
+// Bundling editor variables in one state
+struct EditorState { 
+	std::vector<Block> blocks; 
+	std::vector<Block> codeOrder;  
+	int draggedIndex = -1; 
+	int hoveredIndex = -1;
+	float grabOffsetX = 0.0f;
+	float grabOffsetY = 0.0f;
+	float lineStep = 18.0f;
+	float codeStartY = 84.0f;
+	float dividerX = 480.0f;
+	SDL_FRect codePane = { dividerX, 0.0f, 800.0f - dividerX, 600.0f };
+	SDL_FRect darkBar = { 12.0f, 558.0f, dividerX - 24.0f, 30.0f };
+};
+
 static bool isHigher(const Block& a, const Block& b)
 {
 	return a.rect.y < b.rect.y;
 }
 
+
+// ----------------------------------------------------------------
+// Code Pane function
+// ----------------------------------------------------------------
+static void drawCodePane(SDL_Renderer* renderer, EditorState& state)
+{
+	SDL_SetRenderDrawColor(renderer, 35, 38, 52, 255);
+	SDL_RenderFillRect(renderer, &state.codePane);
+	SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+	SDL_RenderDebugText(renderer, state.dividerX + 16.0f, 16.0f, "// Generated C++:");
+	float lineY = 48.0f;
+	SDL_RenderDebugText(renderer, state.dividerX + 16.0f, lineY, "#include <iostream>");
+	lineY += state.lineStep;
+	SDL_RenderDebugText(renderer, state.dividerX + 16.0f, lineY, "int main() {");
+	lineY += state.lineStep;
+
+	// Draw blocks code lines in order defined by y values of each block
+	state.codeOrder = state.blocks;
+	std::sort(state.codeOrder.begin(), state.codeOrder.end(), isHigher);
+	for (const Block& b : state.codeOrder)
+	{
+		std::string line = " " + b.label;
+		if (b.selected)
+		{
+			SDL_FRect lineBg = { state.dividerX + 8.0f, lineY - 3.0f, 800.0f - state.dividerX - 16.0f, 14.0f };
+			SDL_SetRenderDrawColor(renderer, 70, 78, 115, 255);
+			SDL_RenderFillRect(renderer, &lineBg);
+			SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+		}
+		SDL_RenderDebugText(renderer, state.dividerX + 16.0f, lineY, line.c_str());
+		lineY += state.lineStep;
+	}
+	SDL_RenderDebugText(renderer, state.dividerX + 16.0f, lineY, "}");
+}
+
+// ---------------------------------------------------------------
+// MAIN function
+// ---------------------------------------------------------------
 int main()
 {
 	SDL_Init(SDL_INIT_VIDEO); // Loads needed system driver and SDL functions based on the flag
@@ -23,28 +76,20 @@ int main()
 	SDL_Renderer* renderer = SDL_CreateRenderer(window, nullptr);
 	SDL_SetRenderVSync(renderer, 1);
 
-	bool running = true;
-	SDL_Event event{};
-	std::vector<Block> blocks = { 
+	
+	EditorState state;
+
+	state.blocks = { 
 		{ { 100.0f, 100.0f, 180.0f, 60.0f },{ 195, 120, 146, 255 }, "int meow = 35;", "Declares an integer variable named meow :3", 0},
 		{ { 300.0f, 100.0f, 60.0f, 180.0f },{ 164, 182, 221, 255 }, "std::cout << meow;", "Prints the value of meow variable o3o", 1},
 		{ { 150.0f, 300.0f, 120.0f, 120.0f },{ 192, 148, 204, 255 }, "meow += 34;", "Increases the meow variable by 34     :)", 2},
 	};
-	int draggedIndex = -1;
-	float grabOffsetX = 0.0f;
-	float grabOffsetY = 0.0f;
 
-	float dividerX = 480.0f;
-	SDL_FRect codePane = { dividerX, 0.0f, 800.0f - dividerX, 600.0f };
-	SDL_FRect darkBar = { 12.0f, 558.0f, dividerX - 24.0f, 30.0f };
+	float mousePosX = 0.0f;
+	float mousePosY = 0.0f;
 
-	std::vector<Block> codeOrder = blocks;
-	float codeStartY = 84.0f;
-
-	float mousePosX = 0.0;
-	float mousePosY = 0.0;
-
-	int hoveredIndex = -1;
+	SDL_Event event{};
+	bool running = true;
 
 	// -------------------------------------------------------
 	// Main loop (while Window is alive :3)
@@ -59,33 +104,33 @@ int main()
 			{
 				SDL_FPoint clickPos = { event.button.x, event.button.y };
 
-				for (Block& b : blocks)
+				for (Block& b : state.blocks)
 					b.selected = false;
 
 				// Select blocks by clicking on the code lines
-				if (event.button.x >= dividerX)
+				if (event.button.x >= state.dividerX)
 				{
-					if (event.button.y >= codeStartY)
+					if (event.button.y >= state.codeStartY)
 					{
-						int row = (int)(event.button.y - codeStartY) / 16;
+						int row = (int)(event.button.y - state.codeStartY) / state.lineStep;
 
-						if (row >= 0 && row < codeOrder.size())
-							for (Block& b : blocks)
-								b.selected = (b.id == codeOrder[row].id);
+						if (row >= 0 && row < state.codeOrder.size())
+							for (Block& b : state.blocks)
+								b.selected = (b.id == state.codeOrder[row].id);
 					}
 				}
 				else {
-					for (int i = blocks.size() - 1; i >= 0; i--)
+					for (int i = state.blocks.size() - 1; i >= 0; i--)
 					{
-						if (SDL_PointInRectFloat(&clickPos, &blocks[i].rect))
+						if (SDL_PointInRectFloat(&clickPos, &state.blocks[i].rect))
 						{
-							blocks[i].selected = true;
-							grabOffsetX = event.button.x - blocks[i].rect.x;
-							grabOffsetY = event.button.y - blocks[i].rect.y;
-							Block movedBlock = blocks[i];
-							blocks.erase(blocks.begin() + i);
-							blocks.push_back(movedBlock);
-							draggedIndex = blocks.size() - 1;
+							state.blocks[i].selected = true;
+							state.grabOffsetX = event.button.x - state.blocks[i].rect.x;
+							state.grabOffsetY = event.button.y - state.blocks[i].rect.y;
+							Block movedBlock = state.blocks[i];
+							state.blocks.erase(state.blocks.begin() + i);
+							state.blocks.push_back(movedBlock);
+							state.draggedIndex = state.blocks.size() - 1;
 							break;
 						}
 					}
@@ -95,22 +140,22 @@ int main()
 			// Left Mouse Button Click UP
 			if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.button == SDL_BUTTON_LEFT)
 			{
-				if (draggedIndex != -1)
+				if (state.draggedIndex != -1)
 				{
-					for (int i = 0; i < blocks.size(); i++)
+					for (int i = 0; i < state.blocks.size(); i++)
 					{
-						if (i == draggedIndex) continue; // don't snap to itself :3
-						Block& dragged = blocks[draggedIndex];
-						if (std::abs(dragged.rect.x - blocks[i].rect.x) < 40.0f
-						 && std::abs(dragged.rect.y - (blocks[i].rect.y + blocks[i].rect.h)) < 25.0f)
+						if (i == state.draggedIndex) continue; // don't snap to itself :3
+						Block& dragged = state.blocks[state.draggedIndex];
+						if (std::abs(dragged.rect.x - state.blocks[i].rect.x) < 40.0f
+						 && std::abs(dragged.rect.y - (state.blocks[i].rect.y + state.blocks[i].rect.h)) < 25.0f)
 						{
-							dragged.rect.x = blocks[i].rect.x;
-							dragged.rect.y = blocks[i].rect.y + blocks[i].rect.h;
+							dragged.rect.x = state.blocks[i].rect.x;
+							dragged.rect.y = state.blocks[i].rect.y + state.blocks[i].rect.h;
 							break;
 						}
 					}
 				}
-				draggedIndex = -1;
+				state.draggedIndex = -1;
 			}
 
 			// Mouse move handle
@@ -120,22 +165,22 @@ int main()
 				mousePosY = event.motion.y;
 
 				// Clamp Block movement to the window's borders
-				if (draggedIndex != -1) 
+				if (state.draggedIndex != -1) 
 				{
-					blocks[draggedIndex].rect.x = std::clamp(mousePosX - grabOffsetX, 0.0f, dividerX - blocks[draggedIndex].rect.w);
-					blocks[draggedIndex].rect.y = std::clamp(mousePosY - grabOffsetY, 0.0f, 600.0f - blocks[draggedIndex].rect.h);
+					state.blocks[state.draggedIndex].rect.x = std::clamp(mousePosX - state.grabOffsetX, 0.0f, state.dividerX - state.blocks[state.draggedIndex].rect.w);
+					state.blocks[state.draggedIndex].rect.y = std::clamp(mousePosY - state.grabOffsetY, 0.0f, 600.0f - state.blocks[state.draggedIndex].rect.h);
 				}
 
 				// Show description on Hover
-				hoveredIndex = -1;
-				if (mousePosX < dividerX)
+				state.hoveredIndex = -1;
+				if (mousePosX < state.dividerX)
 				{
-					for (int i = blocks.size() - 1; i >= 0; i--)
+					for (int i = state.blocks.size() - 1; i >= 0; i--)
 					{
 						SDL_FPoint mousePos = { mousePosX, mousePosY };
-						if (SDL_PointInRectFloat(&mousePos, &blocks[i].rect))
+						if (SDL_PointInRectFloat(&mousePos, &state.blocks[i].rect))
 						{
-							hoveredIndex = i;
+							state.hoveredIndex = i;
 							break;
 						}
 
@@ -149,37 +194,10 @@ int main()
 		SDL_RenderClear(renderer);
 
 		// Code pane in the right side of the window :>
-		SDL_SetRenderDrawColor(renderer, 35, 38, 52, 255);
-		SDL_RenderFillRect(renderer, &codePane);
-		SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-		SDL_RenderDebugText(renderer, dividerX + 16.0f, 16.0f, "// Generated C++:");
-		float lineY = 48.0f;
-		SDL_RenderDebugText(renderer, dividerX + 16.0f, lineY, "#include <iostream>");
-		lineY += 18.0f;
-		SDL_RenderDebugText(renderer, dividerX + 16.0f, lineY, "int main() {");
-		lineY += 18.0f;
-
-		// Draw blocks code lines in order defined by y values of each block
-		codeOrder = blocks;
-		std::sort(codeOrder.begin(), codeOrder.end(), isHigher);
-		for (const Block& b : codeOrder)
-		{
-			std::string line = " " + b.label;
-			if (b.selected)
-			{
-				SDL_FRect lineBg = { dividerX + 8.0f, lineY - 3.0f, 800.0f - dividerX - 16.0f, 14.0f };
-				SDL_SetRenderDrawColor(renderer, 70, 78, 115, 255);
-				SDL_RenderFillRect(renderer, &lineBg);
-				SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-			}
-			SDL_RenderDebugText(renderer, dividerX + 16.0f, lineY, line.c_str() );
-			lineY += 18.0f;
-		}
-		SDL_RenderDebugText(renderer, dividerX + 16.0f, lineY, "}");
-
+		drawCodePane(renderer, state);
 
 		// `Block&` edits the real item, `const Block&` just reads it without copying!
-		for (const Block& b : blocks) // for each b in blocks
+		for (const Block& b : state.blocks) // for each b in blocks
 		{
 			SDL_SetRenderDrawColor(renderer, b.color.r, b.color.g, b.color.b, b.color.a);
 			SDL_RenderFillRect(renderer, &b.rect);
@@ -192,12 +210,12 @@ int main()
 			SDL_RenderDebugText(renderer, b.rect.x + 12.0f, b.rect.y + 26.0f, b.label.c_str());
 		}
 
-		if (hoveredIndex != -1)
+		if (state.hoveredIndex != -1)
 		{
 			SDL_SetRenderDrawColor(renderer, 35, 38, 52, 255);
-			SDL_RenderFillRect(renderer, &darkBar);
+			SDL_RenderFillRect(renderer, &state.darkBar);
 			SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-			SDL_RenderDebugText(renderer, darkBar.x + 6.0f, darkBar.y + 13.0f, blocks[hoveredIndex].info.c_str() );
+			SDL_RenderDebugText(renderer, state.darkBar.x + 6.0f, state.darkBar.y + 13.0f, state.blocks[state.hoveredIndex].info.c_str() );
 		}
 
 		std::string text = std::format("Mouse postion: {} {}", mousePosX, mousePosY);
