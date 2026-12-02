@@ -121,6 +121,13 @@ int main()
 		for (const Block& b : codeOrder)
 		{
 			std::string line = " " + b.label;
+			if (b.selected)
+			{
+				SDL_FRect lineBg = { dividerX + 8.0f, lineY - 3.0f, 800.0f - dividerX - 16.0f, 14.0f };
+				SDL_SetRenderDrawColor(renderer, 70, 78, 115, 255);
+				SDL_RenderFillRect(renderer, &lineBg);
+				SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+			}
 			SDL_RenderDebugText(renderer, dividerX + 16.0f, lineY, line.c_str() );
 			lineY += 18.0f;
 		}
