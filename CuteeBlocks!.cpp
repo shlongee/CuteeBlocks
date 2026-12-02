@@ -5,12 +5,13 @@
 #include <SDL3/SDL.h> // for the easy window creation & shape drawing
 #include <algorithm> // for the `std::clamp` and 'std::sort`
 #include <vector> // for the `std::vector`
+#include <format> // To format strings
 
 
 // To store the Block parameters in one place
-struct Block { SDL_FRect rect; SDL_Color color; std::string label; bool selected = false; };
+struct Block { SDL_FRect rect; SDL_Color color; std::string label; int id; bool selected = false; };
 
-bool isHigher(const Block& a, const Block& b)
+static bool isHigher(const Block& a, const Block& b)
 {
 	return a.rect.y < b.rect.y;
 }
@@ -25,9 +26,9 @@ int main()
 	bool running = true;
 	SDL_Event event{};
 	std::vector<Block> blocks = { 
-		{ { 100.0f, 100.0f, 180.0f, 60.0f },{ 195, 120, 146, 255 }, "int meow = 35;"},
-		{ { 300.0f, 100.0f, 60.0f, 180.0f },{ 164, 182, 221, 255 }, "std::cout << meow;"},
-		{ { 150.0f, 300.0f, 120.0f, 120.0f },{ 192, 148, 204, 255 }, "meow += 34;"},
+		{ { 100.0f, 100.0f, 180.0f, 60.0f },{ 195, 120, 146, 255 }, "int meow = 35;", 0},
+		{ { 300.0f, 100.0f, 60.0f, 180.0f },{ 164, 182, 221, 255 }, "std::cout << meow;", 1},
+		{ { 150.0f, 300.0f, 120.0f, 120.0f },{ 192, 148, 204, 255 }, "meow += 34;", 2},
 	};
 	int draggedIndex = -1;
 	float grabOffsetX = 0.0f;
@@ -35,6 +36,12 @@ int main()
 
 	float dividerX = 480.0f;
 	SDL_FRect codePane = { dividerX, 0.0f, 800.0f - dividerX, 600.0f };
+
+	std::vector<Block> codeOrder = blocks;
+	float codeStartY = 84.0f;
+
+	float mousePosX = 0.0;
+	float mousePosY = 0.0;
 
 	// -------------------------------------------------------
 	// Main loop (while Window is alive :3)
@@ -52,18 +59,32 @@ int main()
 				for (Block& b : blocks)
 					b.selected = false;
 
-				for (int i = blocks.size() - 1; i >= 0; i--)
+				// Select blocks by clicking on the code lines
+				if (event.button.x >= dividerX)
 				{
-					if (SDL_PointInRectFloat(&clickPos, &blocks[i].rect))
+					if (event.button.y >= codeStartY)
 					{
-						blocks[i].selected = true;
-						grabOffsetX = event.button.x - blocks[i].rect.x;
-						grabOffsetY = event.button.y - blocks[i].rect.y;
-						Block movedBlock = blocks[i];
-						blocks.erase(blocks.begin() + i);
-						blocks.push_back(movedBlock);
-						draggedIndex = blocks.size() - 1;
-						break;
+						int row = (int)(event.button.y - codeStartY) / 16;
+
+						if (row >= 0 && row < codeOrder.size())
+							for (Block& b : blocks)
+								b.selected = (b.id == codeOrder[row].id);
+					}
+				}
+				else {
+					for (int i = blocks.size() - 1; i >= 0; i--)
+					{
+						if (SDL_PointInRectFloat(&clickPos, &blocks[i].rect))
+						{
+							blocks[i].selected = true;
+							grabOffsetX = event.button.x - blocks[i].rect.x;
+							grabOffsetY = event.button.y - blocks[i].rect.y;
+							Block movedBlock = blocks[i];
+							blocks.erase(blocks.begin() + i);
+							blocks.push_back(movedBlock);
+							draggedIndex = blocks.size() - 1;
+							break;
+						}
 					}
 				}
 			}
@@ -91,11 +112,14 @@ int main()
 
 			if (event.type == SDL_EVENT_MOUSE_MOTION) 
 			{
+				mousePosX = event.motion.x;
+				mousePosY = event.motion.y;
+
 				// Clamp Block movement to the window's borders
 				if (draggedIndex != -1) 
 				{
-					blocks[draggedIndex].rect.x = std::clamp(event.motion.x - grabOffsetX, 0.0f, dividerX - blocks[draggedIndex].rect.w);
-					blocks[draggedIndex].rect.y = std::clamp(event.motion.y - grabOffsetY, 0.0f, 600.0f - blocks[draggedIndex].rect.h);
+					blocks[draggedIndex].rect.x = std::clamp(mousePosX - grabOffsetX, 0.0f, dividerX - blocks[draggedIndex].rect.w);
+					blocks[draggedIndex].rect.y = std::clamp(mousePosY - grabOffsetY, 0.0f, 600.0f - blocks[draggedIndex].rect.h);
 				}
 			}
 
@@ -116,7 +140,7 @@ int main()
 		lineY += 18.0f;
 
 		// Draw blocks code lines in order defined by y values of each block
-		std::vector<Block> codeOrder = blocks;
+		codeOrder = blocks;
 		std::sort(codeOrder.begin(), codeOrder.end(), isHigher);
 		for (const Block& b : codeOrder)
 		{
@@ -147,7 +171,8 @@ int main()
 			SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
 			SDL_RenderDebugText(renderer, b.rect.x + 12.0f, b.rect.y + 26.0f, b.label.c_str());
 		}
-
+		std::string text = std::format("Mouse postion: {} {}", mousePosX, mousePosY);
+		SDL_RenderDebugText(renderer, 0, 0, text.c_str() );
 		SDL_RenderPresent(renderer);
 	}
 
