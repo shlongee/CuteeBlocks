@@ -17,6 +17,8 @@ struct EditorState {
 	std::vector<Block> codeOrder;  
 	int draggedIndex = -1; 
 	int hoveredIndex = -1;
+	float mousePosX = 0.0f;
+	float mousePosY = 0.0f;
 	float grabOffsetX = 0.0f;
 	float grabOffsetY = 0.0f;
 	float lineStep = 18.0f;
@@ -30,7 +32,6 @@ static bool isHigher(const Block& a, const Block& b)
 {
 	return a.rect.y < b.rect.y;
 }
-
 
 // ----------------------------------------------------------------
 // Code Pane function
@@ -66,6 +67,35 @@ static void drawCodePane(SDL_Renderer* renderer, EditorState& state)
 	SDL_RenderDebugText(renderer, state.dividerX + 16.0f, lineY, "}");
 }
 
+// -------------------------------------------------------------------
+// Block rendering function!
+// -------------------------------------------------------------------
+static void drawBlocks(SDL_Renderer* renderer, const EditorState& state)
+{
+	// `Block&` edits the real item, `const Block&` just reads it without copying!
+	for (const Block& b : state.blocks) // for each b in blocks
+	{
+		SDL_SetRenderDrawColor(renderer, b.color.r, b.color.g, b.color.b, b.color.a);
+		SDL_RenderFillRect(renderer, &b.rect);
+		if (b.selected)
+		{
+			SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+			SDL_RenderRect(renderer, &b.rect);
+		}
+		SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+		SDL_RenderDebugText(renderer, b.rect.x + 12.0f, b.rect.y + 26.0f, b.label.c_str());
+	}
+
+	// Drawing Description bar on hover
+	if (state.hoveredIndex != -1)
+	{
+		SDL_SetRenderDrawColor(renderer, 35, 38, 52, 255);
+		SDL_RenderFillRect(renderer, &state.darkBar);
+		SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+		SDL_RenderDebugText(renderer, state.darkBar.x + 6.0f, state.darkBar.y + 13.0f, state.blocks[state.hoveredIndex].info.c_str());
+	}
+}
+
 // ---------------------------------------------------------------
 // MAIN function
 // ---------------------------------------------------------------
@@ -84,9 +114,6 @@ int main()
 		{ { 300.0f, 100.0f, 60.0f, 180.0f },{ 164, 182, 221, 255 }, "std::cout << meow;", "Prints the value of meow variable o3o", 1},
 		{ { 150.0f, 300.0f, 120.0f, 120.0f },{ 192, 148, 204, 255 }, "meow += 34;", "Increases the meow variable by 34     :)", 2},
 	};
-
-	float mousePosX = 0.0f;
-	float mousePosY = 0.0f;
 
 	SDL_Event event{};
 	bool running = true;
@@ -161,23 +188,23 @@ int main()
 			// Mouse move handle
 			if (event.type == SDL_EVENT_MOUSE_MOTION) 
 			{
-				mousePosX = event.motion.x;
-				mousePosY = event.motion.y;
+				state.mousePosX = event.motion.x;
+				state.mousePosY = event.motion.y;
 
 				// Clamp Block movement to the window's borders
 				if (state.draggedIndex != -1) 
 				{
-					state.blocks[state.draggedIndex].rect.x = std::clamp(mousePosX - state.grabOffsetX, 0.0f, state.dividerX - state.blocks[state.draggedIndex].rect.w);
-					state.blocks[state.draggedIndex].rect.y = std::clamp(mousePosY - state.grabOffsetY, 0.0f, 600.0f - state.blocks[state.draggedIndex].rect.h);
+					state.blocks[state.draggedIndex].rect.x = std::clamp(state.mousePosX - state.grabOffsetX, 0.0f, state.dividerX - state.blocks[state.draggedIndex].rect.w);
+					state.blocks[state.draggedIndex].rect.y = std::clamp(state.mousePosY - state.grabOffsetY, 0.0f, 600.0f - state.blocks[state.draggedIndex].rect.h);
 				}
 
 				// Show description on Hover
 				state.hoveredIndex = -1;
-				if (mousePosX < state.dividerX)
+				if (state.mousePosX < state.dividerX)
 				{
 					for (int i = state.blocks.size() - 1; i >= 0; i--)
 					{
-						SDL_FPoint mousePos = { mousePosX, mousePosY };
+						SDL_FPoint mousePos = { state.mousePosX, state.mousePosY };
 						if (SDL_PointInRectFloat(&mousePos, &state.blocks[i].rect))
 						{
 							state.hoveredIndex = i;
@@ -196,29 +223,10 @@ int main()
 		// Code pane in the right side of the window :>
 		drawCodePane(renderer, state);
 
-		// `Block&` edits the real item, `const Block&` just reads it without copying!
-		for (const Block& b : state.blocks) // for each b in blocks
-		{
-			SDL_SetRenderDrawColor(renderer, b.color.r, b.color.g, b.color.b, b.color.a);
-			SDL_RenderFillRect(renderer, &b.rect);
-			if (b.selected)
-			{
-				SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-				SDL_RenderRect(renderer, &b.rect);
-			}
-			SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-			SDL_RenderDebugText(renderer, b.rect.x + 12.0f, b.rect.y + 26.0f, b.label.c_str());
-		}
+		// Block and Description drawing :)
+		drawBlocks(renderer, state);
 
-		if (state.hoveredIndex != -1)
-		{
-			SDL_SetRenderDrawColor(renderer, 35, 38, 52, 255);
-			SDL_RenderFillRect(renderer, &state.darkBar);
-			SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-			SDL_RenderDebugText(renderer, state.darkBar.x + 6.0f, state.darkBar.y + 13.0f, state.blocks[state.hoveredIndex].info.c_str() );
-		}
-
-		std::string text = std::format("Mouse postion: {} {}", mousePosX, mousePosY);
+		std::string text = std::format("Mouse postion: {} {}", state.mousePosX, state.mousePosY);
 		SDL_RenderDebugText(renderer, 0, 0, text.c_str() );
 		SDL_RenderPresent(renderer);
 	}
