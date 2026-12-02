@@ -9,7 +9,7 @@
 
 
 // To store the Block parameters in one place
-struct Block { SDL_FRect rect; SDL_Color color; std::string label; int id; bool selected = false; };
+struct Block { SDL_FRect rect; SDL_Color color; std::string label; std::string info; int id; bool selected = false; };
 
 static bool isHigher(const Block& a, const Block& b)
 {
@@ -26,9 +26,9 @@ int main()
 	bool running = true;
 	SDL_Event event{};
 	std::vector<Block> blocks = { 
-		{ { 100.0f, 100.0f, 180.0f, 60.0f },{ 195, 120, 146, 255 }, "int meow = 35;", 0},
-		{ { 300.0f, 100.0f, 60.0f, 180.0f },{ 164, 182, 221, 255 }, "std::cout << meow;", 1},
-		{ { 150.0f, 300.0f, 120.0f, 120.0f },{ 192, 148, 204, 255 }, "meow += 34;", 2},
+		{ { 100.0f, 100.0f, 180.0f, 60.0f },{ 195, 120, 146, 255 }, "int meow = 35;", "Declares an integer variable named meow :3", 0},
+		{ { 300.0f, 100.0f, 60.0f, 180.0f },{ 164, 182, 221, 255 }, "std::cout << meow;", "Prints the value of meow variable o3o", 1},
+		{ { 150.0f, 300.0f, 120.0f, 120.0f },{ 192, 148, 204, 255 }, "meow += 34;", "Increases the meow variable by 34     :)", 2},
 	};
 	int draggedIndex = -1;
 	float grabOffsetX = 0.0f;
@@ -36,12 +36,15 @@ int main()
 
 	float dividerX = 480.0f;
 	SDL_FRect codePane = { dividerX, 0.0f, 800.0f - dividerX, 600.0f };
+	SDL_FRect darkBar = { 12.0f, 558.0f, dividerX - 24.0f, 30.0f };
 
 	std::vector<Block> codeOrder = blocks;
 	float codeStartY = 84.0f;
 
 	float mousePosX = 0.0;
 	float mousePosY = 0.0;
+
+	int hoveredIndex = -1;
 
 	// -------------------------------------------------------
 	// Main loop (while Window is alive :3)
@@ -110,6 +113,7 @@ int main()
 				draggedIndex = -1;
 			}
 
+			// Mouse move handle
 			if (event.type == SDL_EVENT_MOUSE_MOTION) 
 			{
 				mousePosX = event.motion.x;
@@ -120,6 +124,22 @@ int main()
 				{
 					blocks[draggedIndex].rect.x = std::clamp(mousePosX - grabOffsetX, 0.0f, dividerX - blocks[draggedIndex].rect.w);
 					blocks[draggedIndex].rect.y = std::clamp(mousePosY - grabOffsetY, 0.0f, 600.0f - blocks[draggedIndex].rect.h);
+				}
+
+				// Show description on Hover
+				hoveredIndex = -1;
+				if (mousePosX < dividerX)
+				{
+					for (int i = blocks.size() - 1; i >= 0; i--)
+					{
+						SDL_FPoint mousePos = { mousePosX, mousePosY };
+						if (SDL_PointInRectFloat(&mousePos, &blocks[i].rect))
+						{
+							hoveredIndex = i;
+							break;
+						}
+
+					}
 				}
 			}
 
@@ -171,6 +191,15 @@ int main()
 			SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
 			SDL_RenderDebugText(renderer, b.rect.x + 12.0f, b.rect.y + 26.0f, b.label.c_str());
 		}
+
+		if (hoveredIndex != -1)
+		{
+			SDL_SetRenderDrawColor(renderer, 35, 38, 52, 255);
+			SDL_RenderFillRect(renderer, &darkBar);
+			SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+			SDL_RenderDebugText(renderer, darkBar.x + 6.0f, darkBar.y + 13.0f, blocks[hoveredIndex].info.c_str() );
+		}
+
 		std::string text = std::format("Mouse postion: {} {}", mousePosX, mousePosY);
 		SDL_RenderDebugText(renderer, 0, 0, text.c_str() );
 		SDL_RenderPresent(renderer);
