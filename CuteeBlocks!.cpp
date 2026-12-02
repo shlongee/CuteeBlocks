@@ -26,8 +26,8 @@ int main()
 	SDL_Event event{};
 	std::vector<Block> blocks = { 
 		{ { 100.0f, 100.0f, 180.0f, 60.0f },{ 195, 120, 146, 255 }, "int meow = 35;"},
-		{ { 300.0f, 100.0f, 60.0f, 180.0f },{ 164, 182, 221, 255 }, "meow += 34;"},
-		{ { 150.0f, 300.0f, 120.0f, 120.0f },{ 192, 148, 204, 255 }, "std::cout << meow;"},
+		{ { 300.0f, 100.0f, 60.0f, 180.0f },{ 164, 182, 221, 255 }, "std::cout << meow;"},
+		{ { 150.0f, 300.0f, 120.0f, 120.0f },{ 192, 148, 204, 255 }, "meow += 34;"},
 	};
 	int draggedIndex = -1;
 	float grabOffsetX = 0.0f;
@@ -70,7 +70,24 @@ int main()
 
 			// Left Mouse Button Click UP
 			if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.button == SDL_BUTTON_LEFT)
+			{
+				if (draggedIndex != -1)
+				{
+					for (int i = 0; i < blocks.size(); i++)
+					{
+						if (i == draggedIndex) continue; // don't snap to itself :3
+						Block& dragged = blocks[draggedIndex];
+						if (std::abs(dragged.rect.x - blocks[i].rect.x) < 40.0f
+						 && std::abs(dragged.rect.y - (blocks[i].rect.y + blocks[i].rect.h)) < 25.0f)
+						{
+							dragged.rect.x = blocks[i].rect.x;
+							dragged.rect.y = blocks[i].rect.y + blocks[i].rect.h;
+							break;
+						}
+					}
+				}
 				draggedIndex = -1;
+			}
 
 			if (event.type == SDL_EVENT_MOUSE_MOTION) 
 			{
