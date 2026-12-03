@@ -9,7 +9,15 @@
 
 
 // To store the Block parameters in one place
-struct Block { SDL_FRect rect; SDL_Color color; std::string label; std::string info; int id; bool selected = false; };
+struct Block { 
+	SDL_FRect rect; 
+	SDL_Color color; 
+	std::string label; 
+	std::string info;
+	std::string docUrl;
+	int id; 
+	bool selected = false; 
+};
 
 // Bundling editor variables in one state
 struct EditorState { 
@@ -112,9 +120,10 @@ static void handleEvent(const SDL_Event& event, EditorState& state, bool& runnin
 		for (Block& b : state.blocks)
 			b.selected = false;
 
-		// Select blocks by clicking on the code lines
+		// If clicked in the Code Pane zone / Else in the Blocks zone
 		if (event.button.x >= state.dividerX)
 		{
+			// Select Blocks by clicking on the code lines
 			if (event.button.y >= state.codeStartY)
 			{
 				int row = (int)(event.button.y - state.codeStartY) / state.lineStep;
@@ -124,19 +133,31 @@ static void handleEvent(const SDL_Event& event, EditorState& state, bool& runnin
 						b.selected = (b.id == state.codeOrder[row].id);
 			}
 		}
-		else {
+		else 
+		{
 			for (int i = state.blocks.size() - 1; i >= 0; i--)
 			{
+				// Check if clicked on the Block and do something for this block
 				if (SDL_PointInRectFloat(&clickPos, &state.blocks[i].rect))
 				{
-					state.blocks[i].selected = true;
-					state.grabOffsetX = event.button.x - state.blocks[i].rect.x;
-					state.grabOffsetY = event.button.y - state.blocks[i].rect.y;
-					Block movedBlock = state.blocks[i];
-					state.blocks.erase(state.blocks.begin() + i);
-					state.blocks.push_back(movedBlock);
-					state.draggedIndex = state.blocks.size() - 1;
-					break;
+					// If clicked while holding ALT
+					if (SDL_GetModState() & SDL_KMOD_ALT)
+					{
+						SDL_OpenURL(state.blocks[i].docUrl.c_str() );
+						break;
+					}
+					else
+					{
+						// Pop to front and start dragging
+						state.blocks[i].selected = true;
+						state.grabOffsetX = event.button.x - state.blocks[i].rect.x;
+						state.grabOffsetY = event.button.y - state.blocks[i].rect.y;
+						Block movedBlock = state.blocks[i];
+						state.blocks.erase(state.blocks.begin() + i);
+						state.blocks.push_back(movedBlock);
+						state.draggedIndex = state.blocks.size() - 1;
+						break;
+					}
 				}
 			}
 		}
@@ -208,9 +229,21 @@ int main()
 	EditorState state;
 
 	state.blocks = { 
-		{ { 100.0f, 100.0f, 180.0f, 60.0f },{ 195, 120, 146, 255 }, "int meow = 35;", "Declares an integer variable named meow :3", 0},
-		{ { 300.0f, 100.0f, 60.0f, 180.0f },{ 164, 182, 221, 255 }, "std::cout << meow;", "Prints the value of meow variable o3o", 1},
-		{ { 150.0f, 300.0f, 120.0f, 120.0f },{ 192, 148, 204, 255 }, "meow += 34;", "Increases the meow variable by 34     :)", 2},
+		{ { 100.0f, 100.0f, 180.0f, 60.0f },{ 195, 120, 146, 255 }, 
+		"int meow = 35;", 
+		"Declares an integer variable named meow :3",
+		"https://learn.microsoft.com/en-us/cpp/cpp/fundamental-types-cpp#integer-types",
+		0},
+		{ { 300.0f, 100.0f, 60.0f, 180.0f },{ 164, 182, 221, 255 }, 
+		"std::cout << meow;", 
+		"Prints the value of meow variable o3o", 
+		"https://learn.microsoft.com/en-us/cpp/standard-library/basic-ostream-class#example-2",
+		1},
+		{ { 150.0f, 300.0f, 120.0f, 120.0f },{ 192, 148, 204, 255 }, 
+		"meow += 34;", 
+		"Increases the meow variable by 34     :)", 
+		"https://learn.microsoft.com/en-us/cpp/cpp/assignment-operators#assignment-operators-table",
+		2},
 	};
 
 	SDL_Event event{};
