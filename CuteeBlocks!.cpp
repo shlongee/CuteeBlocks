@@ -32,7 +32,7 @@ struct EditorState {
 	std::vector<Block> blocks; 
 	std::vector<Block> codeOrder;  
 	std::vector<BlockTemplate> palette;
-	int nextId = 3;
+	int nextId = -1;
 	int draggedIndex = -1; 
 	int hoveredIndex = -1;
 	float mousePosX = 0.0f;
@@ -131,9 +131,11 @@ static void drawBlocks(SDL_Renderer* renderer, const EditorState& state)
 // -------------------------------------------------------------------
 static void spawnBlock(EditorState& state, const BlockTemplate& tmplt, float x, float y)
 {
+	float widthAutoFitting = std::max(60.0f, (float)tmplt.label.size() * 8.0f + 24.0f);
+
 	Block block =
 	{
-		{ x, y, 180.0f, 60.0f },
+		{ x, y, widthAutoFitting, 60.0f },
 		tmplt.color,
 		tmplt.label,
 		tmplt.info,
@@ -141,7 +143,7 @@ static void spawnBlock(EditorState& state, const BlockTemplate& tmplt, float x, 
 		state.nextId++
 	};
 
-	state.blocks.insert(state.blocks.begin(), block);
+	state.blocks.push_back(block);
 }
 
 // -------------------------------------------------------------------
@@ -304,13 +306,13 @@ static void handleEvent(const SDL_Event& event, EditorState& state, bool& runnin
 
 		switch (event.key.key) {
 			case SDLK_1:
-				templateNumber = 0;
+				templateNumber = 3;
 				break;
 			case SDLK_2:
-				templateNumber = 1;
+				templateNumber = 4;
 				break;
 			case SDLK_3:
-				templateNumber = 2;
+				templateNumber = 5;
 				break;
 		}
 		if (templateNumber != -1) 
@@ -334,34 +336,25 @@ int main()
 	
 	EditorState state;
 
-	state.blocks = { 
-		{ 
-			{ 100.0f, 100.0f, 180.0f, 60.0f },
-			{ 195, 120, 146, 255 }, 
-			"int meow = 35;", 
+	state.palette = {
+		{
+			"int meow = 35;",
 			"Declares an integer variable named meow :3",
 			"https://learn.microsoft.com/en-us/cpp/cpp/fundamental-types-cpp#integer-types",
-			0
+			{ 255, 0, 255, 255 }
 		},
-		{ 
-			{ 300.0f, 100.0f, 60.0f, 180.0f },
-			{ 164, 182, 221, 255 }, 
-			"std::cout << meow;", 
-			"Prints the value of meow variable o3o", 
+		{
+			"std::cout << meow;",
+			"Prints the value of meow variable o3o",
 			"https://learn.microsoft.com/en-us/cpp/standard-library/basic-ostream-class#example-2",
-			1
+			{ 255, 255, 0, 255 }
 		},
-		{ 
-			{ 150.0f, 300.0f, 120.0f, 120.0f },
-			{ 192, 148, 204, 255 }, 
-			"meow += 34;", 
-			"Increases the meow variable by 34     :)", 
+		{
+			"meow += 34;",
+			"Increases the meow variable by 34     :)",
 			"https://learn.microsoft.com/en-us/cpp/cpp/assignment-operators#assignment-operators-table",
-			2
-		}
-	};
-
-	state.palette = {
+			{ 0, 255, 255, 255 }
+		},
 		{
 			"bool",
 			"Variable that can be either True or False",
@@ -382,6 +375,10 @@ int main()
 		}
 	};
 
+	spawnBlock(state, state.palette[0], 100.0f, 100.0f);
+	spawnBlock(state, state.palette[1], 300.0f, 100.0f);
+	spawnBlock(state, state.palette[2], 150.0f, 300.0f);
+
 	SDL_Event event{};
 	bool running = true;
 
@@ -394,7 +391,7 @@ int main()
 			handleEvent(event, state, running);
 		}
 
-		SDL_SetRenderDrawColor(renderer, 162, 208, 192, 255);
+		SDL_SetRenderDrawColor(renderer, 0, 0, 48, 255);
 		SDL_RenderClear(renderer);
 
 		// Block and Description drawing :)
