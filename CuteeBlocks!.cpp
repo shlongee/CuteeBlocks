@@ -19,14 +19,26 @@ struct Block {
 	bool selected = false; 
 };
 
+// For adding new Blocks!
+struct BlockTemplate {
+	std::string label;
+	std::string info;
+	std::string docUrl;
+	SDL_Color color;
+};
+
 // Bundling editor variables in one state
 struct EditorState { 
 	std::vector<Block> blocks; 
 	std::vector<Block> codeOrder;  
+	std::vector<BlockTemplate> palette;
+	int nextId = 3;
 	int draggedIndex = -1; 
 	int hoveredIndex = -1;
 	float mousePosX = 0.0f;
 	float mousePosY = 0.0f;
+	float worldMouseX = 0.0f;
+	float worldMouseY = 0.0f;
 	float camX = 0.0f;
 	float camY = 0.0f;
 	float zoom = 1.0f;
@@ -112,6 +124,24 @@ static void drawBlocks(SDL_Renderer* renderer, const EditorState& state)
 		SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
 		SDL_RenderDebugText(renderer, state.darkBar.x + 6.0f, state.darkBar.y + 13.0f, state.blocks[state.hoveredIndex].info.c_str());
 	}
+}
+
+// -------------------------------------------------------------------
+// Spawn Blocks function!
+// -------------------------------------------------------------------
+static void spawnBlock(EditorState& state, const BlockTemplate& tmplt, float x, float y)
+{
+	Block block =
+	{
+		{ x, y, 180.0f, 60.0f },
+		tmplt.color,
+		tmplt.label,
+		tmplt.info,
+		tmplt.docUrl,
+		state.nextId++
+	};
+
+	state.blocks.insert(state.blocks.begin(), block);
 }
 
 // -------------------------------------------------------------------
@@ -208,9 +238,9 @@ static void handleEvent(const SDL_Event& event, EditorState& state, bool& runnin
 		state.draggedIndex = -1;
 	}
 
+	// Pan on Middle Mouse Button click
 	if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_MIDDLE)
 		state.panning = true;
-
 	if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.button == SDL_BUTTON_MIDDLE)
 		state.panning = false;
 
@@ -219,6 +249,8 @@ static void handleEvent(const SDL_Event& event, EditorState& state, bool& runnin
 	{
 		state.mousePosX = event.motion.x;
 		state.mousePosY = event.motion.y;
+		state.worldMouseX = state.mousePosX / state.zoom + state.camX;
+		state.worldMouseY = state.mousePosY / state.zoom + state.camY;
 
 		// Calculate camera-shifted canvas position
 		if (state.panning)
@@ -230,11 +262,8 @@ static void handleEvent(const SDL_Event& event, EditorState& state, bool& runnin
 		// Apply camera-shifted drag offset to Blocks positions
 		if (state.draggedIndex != -1)
 		{
-			float worldMouseX = state.mousePosX / state.zoom + state.camX;
-			float worldMouseY = state.mousePosY / state.zoom + state.camY;
-
-			state.blocks[state.draggedIndex].rect.x = worldMouseX - state.grabOffsetX;
-			state.blocks[state.draggedIndex].rect.y = worldMouseY - state.grabOffsetY;
+			state.blocks[state.draggedIndex].rect.x = state.worldMouseX - state.grabOffsetX;
+			state.blocks[state.draggedIndex].rect.y = state.worldMouseY - state.grabOffsetY;
 		}
 
 		// Show description on Hover
@@ -269,6 +298,27 @@ static void handleEvent(const SDL_Event& event, EditorState& state, bool& runnin
 		}
 	}
 
+	if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat)
+	{
+		int templateNumber = -1;
+
+		switch (event.key.key) {
+			case SDLK_1:
+				templateNumber = 0;
+				break;
+			case SDLK_2:
+				templateNumber = 1;
+				break;
+			case SDLK_3:
+				templateNumber = 2;
+				break;
+		}
+		if (templateNumber != -1) 
+			spawnBlock(state, state.palette[templateNumber], state.worldMouseX, state.worldMouseY);
+	}
+		
+				
+
 }
 
 
@@ -285,21 +335,51 @@ int main()
 	EditorState state;
 
 	state.blocks = { 
-		{ { 100.0f, 100.0f, 180.0f, 60.0f },{ 195, 120, 146, 255 }, 
-		"int meow = 35;", 
-		"Declares an integer variable named meow :3",
-		"https://learn.microsoft.com/en-us/cpp/cpp/fundamental-types-cpp#integer-types",
-		0},
-		{ { 300.0f, 100.0f, 60.0f, 180.0f },{ 164, 182, 221, 255 }, 
-		"std::cout << meow;", 
-		"Prints the value of meow variable o3o", 
-		"https://learn.microsoft.com/en-us/cpp/standard-library/basic-ostream-class#example-2",
-		1},
-		{ { 150.0f, 300.0f, 120.0f, 120.0f },{ 192, 148, 204, 255 }, 
-		"meow += 34;", 
-		"Increases the meow variable by 34     :)", 
-		"https://learn.microsoft.com/en-us/cpp/cpp/assignment-operators#assignment-operators-table",
-		2},
+		{ 
+			{ 100.0f, 100.0f, 180.0f, 60.0f },
+			{ 195, 120, 146, 255 }, 
+			"int meow = 35;", 
+			"Declares an integer variable named meow :3",
+			"https://learn.microsoft.com/en-us/cpp/cpp/fundamental-types-cpp#integer-types",
+			0
+		},
+		{ 
+			{ 300.0f, 100.0f, 60.0f, 180.0f },
+			{ 164, 182, 221, 255 }, 
+			"std::cout << meow;", 
+			"Prints the value of meow variable o3o", 
+			"https://learn.microsoft.com/en-us/cpp/standard-library/basic-ostream-class#example-2",
+			1
+		},
+		{ 
+			{ 150.0f, 300.0f, 120.0f, 120.0f },
+			{ 192, 148, 204, 255 }, 
+			"meow += 34;", 
+			"Increases the meow variable by 34     :)", 
+			"https://learn.microsoft.com/en-us/cpp/cpp/assignment-operators#assignment-operators-table",
+			2
+		}
+	};
+
+	state.palette = {
+		{
+			"bool",
+			"Variable that can be either True or False",
+			"https://learn.microsoft.com/en-us/cpp/cpp/bool-cpp",
+			{ 0, 255, 0, 255 }
+		},
+		{
+			"float",
+			"Variable that can hold a floating point value",
+			"https://learn.microsoft.com/en-us/cpp/cpp/fundamental-types-cpp#floating-point-types",
+			{ 0, 0, 255, 255 }
+		},
+		{
+			"return",
+			"This statement allows you to specify a return value from function",
+			"https://learn.microsoft.com/en-us/cpp/cpp/program-terminationreturn-statement-in-main",
+			{ 255, 0, 0, 255 }
+		}
 	};
 
 	SDL_Event event{};
