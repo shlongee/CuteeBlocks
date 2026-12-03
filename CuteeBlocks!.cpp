@@ -257,7 +257,16 @@ static void handleEvent(const SDL_Event& event, EditorState& state, bool& runnin
 	// Mouse Wheel handle
 	if (event.type == SDL_EVENT_MOUSE_WHEEL)
 	{
-		state.zoom = std::clamp(state.zoom + event.wheel.y * 0.1f, 0.25f, 2.5f);
+		// Zoom only works in the Blocks zone
+		if (event.wheel.mouse_x < state.dividerX) 
+		{
+			float canvasBeforeZoomX = event.wheel.mouse_x / state.zoom + state.camX;
+			float canvasBeforeZoomY = event.wheel.mouse_y / state.zoom + state.camY;
+			state.zoom = std::clamp(state.zoom + event.wheel.y * 0.1f, 0.25f, 2.5f);
+			// Mouse stays at the same point on the canvas after zoom
+			state.camX = canvasBeforeZoomX - event.wheel.mouse_x / state.zoom;
+			state.camY = canvasBeforeZoomY - event.wheel.mouse_y / state.zoom;
+		}
 	}
 
 }
