@@ -27,6 +27,7 @@ struct EditorState {
 	int hoveredIndex = -1;
 	float mousePosX = 0.0f;
 	float mousePosY = 0.0f;
+	float zoom = 1.0f;
 	float grabOffsetX = 0.0f;
 	float grabOffsetY = 0.0f;
 	float lineStep = 18.0f;
@@ -80,6 +81,8 @@ static void drawCodePane(SDL_Renderer* renderer, EditorState& state)
 // -------------------------------------------------------------------
 static void drawBlocks(SDL_Renderer* renderer, const EditorState& state)
 {
+	SDL_SetRenderScale(renderer, state.zoom, state.zoom);
+
 	// `Block&` edits the real item, `const Block&` just reads it without copying!
 	for (const Block& b : state.blocks) // for each b in blocks
 	{
@@ -93,6 +96,8 @@ static void drawBlocks(SDL_Renderer* renderer, const EditorState& state)
 		SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
 		SDL_RenderDebugText(renderer, b.rect.x + 12.0f, b.rect.y + 26.0f, b.label.c_str());
 	}
+
+	SDL_SetRenderScale(renderer, 1.0f, 1.0f);
 
 	// Drawing Description bar on hover
 	if (state.hoveredIndex != -1)
@@ -116,11 +121,12 @@ static void handleEvent(const SDL_Event& event, EditorState& state, bool& runnin
 	if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_LEFT)
 	{
 		SDL_FPoint clickPos = { event.button.x, event.button.y };
+		SDL_FPoint zoomedClickPos = { clickPos.x / state.zoom, clickPos.y / state.zoom };
 
 		for (Block& b : state.blocks)
 			b.selected = false;
 
-		// If clicked in the Code Pane zone / Else in the Blocks zone
+		// If clicked in the Code Pane zone
 		if (event.button.x >= state.dividerX)
 		{
 			// Select Blocks by clicking on the code lines
@@ -133,12 +139,13 @@ static void handleEvent(const SDL_Event& event, EditorState& state, bool& runnin
 						b.selected = (b.id == state.codeOrder[row].id);
 			}
 		}
+		// If clicked in the Blocks zone
 		else 
 		{
 			for (int i = state.blocks.size() - 1; i >= 0; i--)
 			{
 				// Check if clicked on the Block and do something for this block
-				if (SDL_PointInRectFloat(&clickPos, &state.blocks[i].rect))
+				if (SDL_PointInRectFloat(&zoomedClickPos, &state.blocks[i].rect))
 				{
 					// If clicked while holding ALT
 					if (SDL_GetModState() & SDL_KMOD_ALT)
@@ -150,8 +157,8 @@ static void handleEvent(const SDL_Event& event, EditorState& state, bool& runnin
 					{
 						// Pop to front and start dragging
 						state.blocks[i].selected = true;
-						state.grabOffsetX = event.button.x - state.blocks[i].rect.x;
-						state.grabOffsetY = event.button.y - state.blocks[i].rect.y;
+						state.grabOffsetX = (event.button.x / state.zoom) - state.blocks[i].rect.x;
+						state.grabOffsetY = (event.button.y / state.zoom) - state.blocks[i].rect.y;
 						Block movedBlock = state.blocks[i];
 						state.blocks.erase(state.blocks.begin() + i);
 						state.blocks.push_back(movedBlock);
@@ -193,8 +200,8 @@ static void handleEvent(const SDL_Event& event, EditorState& state, bool& runnin
 		// Clamp Block movement to the window's borders
 		if (state.draggedIndex != -1)
 		{
-			state.blocks[state.draggedIndex].rect.x = std::clamp(state.mousePosX - state.grabOffsetX, 0.0f, state.dividerX - state.blocks[state.draggedIndex].rect.w);
-			state.blocks[state.draggedIndex].rect.y = std::clamp(state.mousePosY - state.grabOffsetY, 0.0f, 600.0f - state.blocks[state.draggedIndex].rect.h);
+			state.blocks[state.draggedIndex].rect.x = std::clamp( (state.mousePosX / state.zoom) - state.grabOffsetX, 0.0f, (state.dividerX / state.zoom) - state.blocks[state.draggedIndex].rect.w);
+			state.blocks[state.draggedIndex].rect.y = std::clamp( (state.mousePosY / state.zoom) - state.grabOffsetY, 0.0f, (600.0f / state.zoom) - state.blocks[state.draggedIndex].rect.h);
 		}
 
 		// Show description on Hover
@@ -203,7 +210,7 @@ static void handleEvent(const SDL_Event& event, EditorState& state, bool& runnin
 		{
 			for (int i = state.blocks.size() - 1; i >= 0; i--)
 			{
-				SDL_FPoint mousePos = { state.mousePosX, state.mousePosY };
+				SDL_FPoint mousePos = { state.mousePosX / state.zoom, state.mousePosY / state.zoom };
 				if (SDL_PointInRectFloat(&mousePos, &state.blocks[i].rect))
 				{
 					state.hoveredIndex = i;
@@ -213,6 +220,13 @@ static void handleEvent(const SDL_Event& event, EditorState& state, bool& runnin
 			}
 		}
 	}
+
+	// Mouse Wheel handle
+	if (event.type == SDL_EVENT_MOUSE_WHEEL)
+	{
+		state.zoom = std::clamp(state.zoom + event.wheel.y * 0.1f, 0.5f, 2.5f);
+	}
+
 }
 
 
