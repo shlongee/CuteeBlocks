@@ -96,6 +96,105 @@ static void drawBlocks(SDL_Renderer* renderer, const EditorState& state)
 	}
 }
 
+// -------------------------------------------------------------------
+// Event handle function :p
+// -------------------------------------------------------------------
+static void handleEvent(const SDL_Event& event, EditorState& state, bool& running)
+{
+	if (event.type == SDL_EVENT_QUIT)
+		running = false;
+
+	// Left Mouse Button Click DOWN
+	if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_LEFT)
+	{
+		SDL_FPoint clickPos = { event.button.x, event.button.y };
+
+		for (Block& b : state.blocks)
+			b.selected = false;
+
+		// Select blocks by clicking on the code lines
+		if (event.button.x >= state.dividerX)
+		{
+			if (event.button.y >= state.codeStartY)
+			{
+				int row = (int)(event.button.y - state.codeStartY) / state.lineStep;
+
+				if (row >= 0 && row < state.codeOrder.size())
+					for (Block& b : state.blocks)
+						b.selected = (b.id == state.codeOrder[row].id);
+			}
+		}
+		else {
+			for (int i = state.blocks.size() - 1; i >= 0; i--)
+			{
+				if (SDL_PointInRectFloat(&clickPos, &state.blocks[i].rect))
+				{
+					state.blocks[i].selected = true;
+					state.grabOffsetX = event.button.x - state.blocks[i].rect.x;
+					state.grabOffsetY = event.button.y - state.blocks[i].rect.y;
+					Block movedBlock = state.blocks[i];
+					state.blocks.erase(state.blocks.begin() + i);
+					state.blocks.push_back(movedBlock);
+					state.draggedIndex = state.blocks.size() - 1;
+					break;
+				}
+			}
+		}
+	}
+
+	// Left Mouse Button Click UP
+	if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.button == SDL_BUTTON_LEFT)
+	{
+		if (state.draggedIndex != -1)
+		{
+			for (int i = 0; i < state.blocks.size(); i++)
+			{
+				if (i == state.draggedIndex) continue; // don't snap to itself :3
+				Block& dragged = state.blocks[state.draggedIndex];
+				if (std::abs(dragged.rect.x - state.blocks[i].rect.x) < 40.0f
+					&& std::abs(dragged.rect.y - (state.blocks[i].rect.y + state.blocks[i].rect.h)) < 25.0f)
+				{
+					dragged.rect.x = state.blocks[i].rect.x;
+					dragged.rect.y = state.blocks[i].rect.y + state.blocks[i].rect.h;
+					break;
+				}
+			}
+		}
+		state.draggedIndex = -1;
+	}
+
+	// Mouse move handle
+	if (event.type == SDL_EVENT_MOUSE_MOTION)
+	{
+		state.mousePosX = event.motion.x;
+		state.mousePosY = event.motion.y;
+
+		// Clamp Block movement to the window's borders
+		if (state.draggedIndex != -1)
+		{
+			state.blocks[state.draggedIndex].rect.x = std::clamp(state.mousePosX - state.grabOffsetX, 0.0f, state.dividerX - state.blocks[state.draggedIndex].rect.w);
+			state.blocks[state.draggedIndex].rect.y = std::clamp(state.mousePosY - state.grabOffsetY, 0.0f, 600.0f - state.blocks[state.draggedIndex].rect.h);
+		}
+
+		// Show description on Hover
+		state.hoveredIndex = -1;
+		if (state.mousePosX < state.dividerX)
+		{
+			for (int i = state.blocks.size() - 1; i >= 0; i--)
+			{
+				SDL_FPoint mousePos = { state.mousePosX, state.mousePosY };
+				if (SDL_PointInRectFloat(&mousePos, &state.blocks[i].rect))
+				{
+					state.hoveredIndex = i;
+					break;
+				}
+
+			}
+		}
+	}
+}
+
+
 // ---------------------------------------------------------------
 // MAIN function
 // ---------------------------------------------------------------
@@ -105,7 +204,6 @@ int main()
 	SDL_Window* window = SDL_CreateWindow("CuteeBlocks!", 800, 600, 0);
 	SDL_Renderer* renderer = SDL_CreateRenderer(window, nullptr);
 	SDL_SetRenderVSync(renderer, 1);
-
 	
 	EditorState state;
 
@@ -122,99 +220,9 @@ int main()
 	// Main loop (while Window is alive :3)
 	// -------------------------------------------------------
 	while (running) {
-		while (SDL_PollEvent(&event)) {
-			if (event.type == SDL_EVENT_QUIT)
-				running = false;
-
-			// Left Mouse Button Click DOWN
-			if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_LEFT)
-			{
-				SDL_FPoint clickPos = { event.button.x, event.button.y };
-
-				for (Block& b : state.blocks)
-					b.selected = false;
-
-				// Select blocks by clicking on the code lines
-				if (event.button.x >= state.dividerX)
-				{
-					if (event.button.y >= state.codeStartY)
-					{
-						int row = (int)(event.button.y - state.codeStartY) / state.lineStep;
-
-						if (row >= 0 && row < state.codeOrder.size())
-							for (Block& b : state.blocks)
-								b.selected = (b.id == state.codeOrder[row].id);
-					}
-				}
-				else {
-					for (int i = state.blocks.size() - 1; i >= 0; i--)
-					{
-						if (SDL_PointInRectFloat(&clickPos, &state.blocks[i].rect))
-						{
-							state.blocks[i].selected = true;
-							state.grabOffsetX = event.button.x - state.blocks[i].rect.x;
-							state.grabOffsetY = event.button.y - state.blocks[i].rect.y;
-							Block movedBlock = state.blocks[i];
-							state.blocks.erase(state.blocks.begin() + i);
-							state.blocks.push_back(movedBlock);
-							state.draggedIndex = state.blocks.size() - 1;
-							break;
-						}
-					}
-				}
-			}
-
-			// Left Mouse Button Click UP
-			if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.button == SDL_BUTTON_LEFT)
-			{
-				if (state.draggedIndex != -1)
-				{
-					for (int i = 0; i < state.blocks.size(); i++)
-					{
-						if (i == state.draggedIndex) continue; // don't snap to itself :3
-						Block& dragged = state.blocks[state.draggedIndex];
-						if (std::abs(dragged.rect.x - state.blocks[i].rect.x) < 40.0f
-						 && std::abs(dragged.rect.y - (state.blocks[i].rect.y + state.blocks[i].rect.h)) < 25.0f)
-						{
-							dragged.rect.x = state.blocks[i].rect.x;
-							dragged.rect.y = state.blocks[i].rect.y + state.blocks[i].rect.h;
-							break;
-						}
-					}
-				}
-				state.draggedIndex = -1;
-			}
-
-			// Mouse move handle
-			if (event.type == SDL_EVENT_MOUSE_MOTION) 
-			{
-				state.mousePosX = event.motion.x;
-				state.mousePosY = event.motion.y;
-
-				// Clamp Block movement to the window's borders
-				if (state.draggedIndex != -1) 
-				{
-					state.blocks[state.draggedIndex].rect.x = std::clamp(state.mousePosX - state.grabOffsetX, 0.0f, state.dividerX - state.blocks[state.draggedIndex].rect.w);
-					state.blocks[state.draggedIndex].rect.y = std::clamp(state.mousePosY - state.grabOffsetY, 0.0f, 600.0f - state.blocks[state.draggedIndex].rect.h);
-				}
-
-				// Show description on Hover
-				state.hoveredIndex = -1;
-				if (state.mousePosX < state.dividerX)
-				{
-					for (int i = state.blocks.size() - 1; i >= 0; i--)
-					{
-						SDL_FPoint mousePos = { state.mousePosX, state.mousePosY };
-						if (SDL_PointInRectFloat(&mousePos, &state.blocks[i].rect))
-						{
-							state.hoveredIndex = i;
-							break;
-						}
-
-					}
-				}
-			}
-
+		while (SDL_PollEvent(&event)) 
+		{
+			handleEvent(event, state, running);
 		}
 
 		SDL_SetRenderDrawColor(renderer, 162, 208, 192, 255);
