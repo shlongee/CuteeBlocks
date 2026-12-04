@@ -140,6 +140,18 @@ void spawnBlock(EditorState& state, const BlockTemplate& tmplt, float x, float y
     state.blocks.push_back(block);
 }
 
+// Delete the selected Blocks
+static void deleteBlock(EditorState& state)
+{
+    std::erase_if(state.blocks, [](const Block& block) { return block.selected; });
+    //            └─────┬────┘  └─────────┬────────┘ └─────────┬───────┘
+    //  Delete    [from blocks]   the  [block]  if it's   [selected]
+
+    // Reset index-based fields, because array indexes shrink after erasing a thing from it
+    state.hoveredIndex = -1;
+    state.draggedIndex = -1;
+}
+
 // Select Blocks by clicking on the code lines in the Code Pane
 static void selectBlockFromCodePane(float clickY, EditorState& state)
 {
@@ -155,7 +167,7 @@ static void selectBlockFromCodePane(float clickY, EditorState& state)
         b.selected = (b.id == state.codeOrder[row].id);
 }
 
-// Pop clicked Block to front (end of vector) and start dragging it
+// Pop clicked Block to front (end of vector array) and start dragging it
 static void startDraggingBlock(EditorState& state, int index, SDL_FPoint worldClickPos)
 {
     state.blocks[index].selected = true;
@@ -167,7 +179,9 @@ static void startDraggingBlock(EditorState& state, int index, SDL_FPoint worldCl
     state.blocks.erase(state.blocks.begin() + index);
     state.blocks.push_back(movedBlock);
 
+    // Set indexes to the last position of 'blocks' (the top Block position)
     state.draggedIndex = int(state.blocks.size()) - 1;
+    state.hoveredIndex = int(state.blocks.size()) - 1;
 }
 
 // Snap the dragged Block right underneath a nearby Block when released
@@ -203,8 +217,10 @@ static void snapDraggedBlock(EditorState& state)
 // Left Mouse Button Click DOWN
 static void handleLeftMouseDown(const SDL_MouseButtonEvent& button, EditorState& state)
 {
-    for (Block& b : state.blocks)
-        b.selected = false;
+    // Reset Blocks selection if shift is not being held
+    if (!(SDL_GetModState() & SDL_KMOD_SHIFT))
+        for (Block& b : state.blocks)
+            b.selected = false;
 
     // If clicked in the Code Pane zone
     if (button.x >= state.dividerX)
@@ -289,7 +305,7 @@ static void handleMouseWheel(const SDL_MouseWheelEvent& wheel, EditorState& stat
     state.camY = canvasBeforeZoom.y - wheel.mouse_y / state.zoom;
 }
 
-// Keyboard key press handle (spawn Blocks with 1 / 2 / 3 at the cursor!)
+// Keyboard Key DOWN handle (spawn Blocks with 1 / 2 / 3 at the cursor!)
 static void handleKeyDown(const SDL_KeyboardEvent& key, EditorState& state)
 {
     if (key.repeat)
@@ -302,6 +318,8 @@ static void handleKeyDown(const SDL_KeyboardEvent& key, EditorState& state)
     case SDLK_1: templateNumber = 3; break;
     case SDLK_2: templateNumber = 4; break;
     case SDLK_3: templateNumber = 5; break;
+    case SDLK_DELETE:
+    case SDLK_BACKSPACE: deleteBlock(state); break;
     }
 
     if (templateNumber != -1)
