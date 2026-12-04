@@ -1,7 +1,6 @@
 ﻿// CuteeBlocks!.cpp : Defines the entry point for the application.
 //
 
-#include "CuteeBlocks!.h"
 #include "Editor.h"    // My epic custom functions :3
 #include <SDL3/SDL.h>  // For the easy window creation & shape drawing
 #include <format>      // To format strings

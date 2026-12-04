@@ -12,7 +12,7 @@ endif()
 project ("CuteeBlocks!")
 
 # Add source to this project's executable.
-add_executable (CuteeBlocks "CuteeBlocks!.cpp" "CuteeBlocks!.h" "Editor.cpp" "Editor.h")
+add_executable (CuteeBlocks "main.cpp"  "Editor.cpp" "Editor.h")
 
 if (CMAKE_VERSION VERSION_GREATER 3.12)
   set_property(TARGET CuteeBlocks PROPERTY CXX_STANDARD 20)
