@@ -30,7 +30,41 @@ static int findTopBlockAt(const EditorState& state, SDL_FPoint worldPos)
 
 #pragma endregion
 
+#pragma region Sync
+
+// Update codePane values
+static void syncCodePane(EditorState& state)
+{
+    // Divider is always 10px+ away from the sides of the window
+    float dividerMargin = 10.0f;
+    state.dividerX = std::clamp(
+        state.dividerX,
+        dividerMargin, 
+        std::max(dividerMargin, state.windowWidth - dividerMargin)
+    );
+
+    state.codePane = { state.dividerX, 0.0f, state.windowWidth - state.dividerX, state.windowHeight };
+}
+
+// Update descriptionBar values
+static void syncDescriptionBar(EditorState& state)
+{
+    state.descriptionBar = { 12.0f, state.windowHeight - 42.0f, state.dividerX - 24.0f, 30.0f };
+}
+
+#pragma endregion
+
 #pragma region Rendering
+
+
+// Drawing Description Bar
+static void drawDescriptionBar(SDL_Renderer* renderer, const EditorState& state, const Block& b)
+{
+    SDL_SetRenderDrawColor(renderer, 35, 38, 52, 255);
+    SDL_RenderFillRect(renderer, &state.descriptionBar);
+    SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+    SDL_RenderDebugText(renderer, state.descriptionBar.x + 6.0f, state.descriptionBar.y + 13.0f, b.info.c_str());
+}
 
 // ===================================================================
 // Code Pane function
@@ -59,7 +93,7 @@ void drawCodePane(SDL_Renderer* renderer, EditorState& state)
     {
         if (b.selected)
         {
-            SDL_FRect lineBg = { state.dividerX + 8.0f, lineY - 3.0f, state.WINDOW_WIDTH - state.dividerX - 16.0f, 14.0f };
+            SDL_FRect lineBg = { state.dividerX + 8.0f, lineY - 3.0f, state.windowWidth - state.dividerX - 16.0f, 14.0f };
             SDL_SetRenderDrawColor(renderer, 70, 78, 115, 255);
             SDL_RenderFillRect(renderer, &lineBg);
             SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
@@ -90,7 +124,7 @@ void drawBlocks(SDL_Renderer* renderer, const EditorState& state)
         SDL_SetRenderDrawColor(renderer, b.color.r, b.color.g, b.color.b, b.color.a);
         SDL_RenderFillRect(renderer, &cameraShiftedRect);
 
-        // White outline if selected
+        // White outline & Description bar if selected
         if (b.selected)
         {
             SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
@@ -105,14 +139,11 @@ void drawBlocks(SDL_Renderer* renderer, const EditorState& state)
     // Reset scale back to 1.0x so UI elements draw at normal screen size!
     SDL_SetRenderScale(renderer, 1.0f, 1.0f);
 
-    // Drawing Description bar on hover
-    if (state.hoveredIndex != -1)
-    {
-        SDL_SetRenderDrawColor(renderer, 35, 38, 52, 255);
-        SDL_RenderFillRect(renderer, &state.darkBar);
-        SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-        SDL_RenderDebugText(renderer, state.darkBar.x + 6.0f, state.darkBar.y + 13.0f, state.blocks[state.hoveredIndex].info.c_str());
-    }
+    // Drawing Description bar for last selected block or on Hover
+    if (state.selectedIndexLast != -1)
+        drawDescriptionBar(renderer, state, state.blocks[state.selectedIndexLast]);
+    else if (state.hoveredIndex != -1)
+        drawDescriptionBar(renderer, state, state.blocks[state.hoveredIndex]);
 }
 
 #pragma endregion
@@ -150,6 +181,7 @@ static void deleteBlock(EditorState& state)
     // Reset index-based fields, because array indexes shrink after erasing a thing from it
     state.hoveredIndex = -1;
     state.draggedIndex = -1;
+    state.selectedIndexLast = -1;
 }
 
 // Select Blocks by clicking on the code lines in the Code Pane
@@ -158,13 +190,18 @@ static void selectBlockFromCodePane(float clickY, EditorState& state)
     if (clickY < state.codeStartY)
         return;
 
-    int row = int(clickY - state.codeStartY) / int(state.lineStep);
+    int row = int((clickY - state.codeStartY) / (state.lineStep));
     if (row < 0 || row >= int(state.codeOrder.size()))
         return;
-
+    
     // Match by ID because `codeOrder` is sorted by Y, while `blocks` is in draw order
-    for (Block& b : state.blocks)
-        b.selected = (b.id == state.codeOrder[row].id);
+    for (int i = 0; i < state.blocks.size(); i++)
+    {
+        bool isMatch = (state.blocks[i].id == state.codeOrder[row].id);
+        state.blocks[i].selected = isMatch;
+        if (isMatch)
+            state.selectedIndexLast = i;
+    }
 }
 
 // Pop clicked Block to front (end of vector array) and start dragging it
@@ -182,6 +219,7 @@ static void startDraggingBlock(EditorState& state, int index, SDL_FPoint worldCl
     // Set indexes to the last position of 'blocks' (the top Block position)
     state.draggedIndex = int(state.blocks.size()) - 1;
     state.hoveredIndex = int(state.blocks.size()) - 1;
+    state.selectedIndexLast = int(state.blocks.size()) - 1;
 }
 
 // Snap the dragged Block right underneath a nearby Block when released
@@ -219,8 +257,18 @@ static void handleLeftMouseDown(const SDL_MouseButtonEvent& button, EditorState&
 {
     // Reset Blocks selection if shift is not being held
     if (!(SDL_GetModState() & SDL_KMOD_SHIFT))
+    {
+        state.selectedIndexLast = -1;
         for (Block& b : state.blocks)
             b.selected = false;
+    }
+
+    // If clicked on the codePane divider
+    if (button.x <= state.dividerX + 10.0f && button.x >= state.dividerX - 10.0f)
+    {
+        state.draggingCodePaneDivider = true;
+        return;
+    }
 
     // If clicked in the Code Pane zone
     if (button.x >= state.dividerX)
@@ -255,6 +303,7 @@ static void handleLeftMouseDown(const SDL_MouseButtonEvent& button, EditorState&
 // Left Mouse Button Click UP
 static void handleLeftMouseUp(EditorState& state)
 {
+    state.draggingCodePaneDivider = false;
     state.panning = false;
     snapDraggedBlock(state);
     state.draggedIndex = -1;
@@ -269,6 +318,14 @@ static void handleMouseMotion(const SDL_MouseMotionEvent& motion, EditorState& s
     SDL_FPoint worldMouse = screenToWorld(state.mousePosX, state.mousePosY, state);
     state.worldMouseX = worldMouse.x;
     state.worldMouseY = worldMouse.y;
+
+    // Drag codePande divider
+    if (state.draggingCodePaneDivider) 
+    {
+        state.dividerX = motion.x;
+        syncCodePane(state);
+        syncDescriptionBar(state);
+    }
 
     // Calculate camera-shifted canvas position while panning
     if (state.panning)
@@ -335,6 +392,13 @@ void handleEvent(const SDL_Event& event, EditorState& state, bool& running)
     {
     case SDL_EVENT_QUIT:
         running = false;
+        break;
+
+    case SDL_EVENT_WINDOW_RESIZED:
+        state.windowWidth = float(event.window.data1);
+        state.windowHeight = float(event.window.data2);
+        syncCodePane(state);
+        syncDescriptionBar(state);
         break;
 
     case SDL_EVENT_MOUSE_BUTTON_DOWN:

@@ -108,7 +108,7 @@ int main()
 
     EditorState state;
 
-    SDL_Window* window = SDL_CreateWindow("CuteeBlocks!", int(state.WINDOW_WIDTH), int(state.WINDOW_HEIGHT), 0);
+    SDL_Window* window = SDL_CreateWindow("CuteeBlocks!", int(state.windowWidth), int(state.windowHeight), SDL_WINDOW_RESIZABLE);
     SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, nullptr) : nullptr;
     if (!window || !renderer)
     {

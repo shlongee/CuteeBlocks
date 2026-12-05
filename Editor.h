@@ -34,9 +34,9 @@ struct BlockTemplate
 // Bundling all editor variables in one state
 struct EditorState
 {
-    // --- Window size constants ---
-    static constexpr float WINDOW_WIDTH = 800.0f;
-    static constexpr float WINDOW_HEIGHT = 600.0f;
+    // --- Window size variables ---
+    float windowWidth = 800.0f;
+    float windowHeight = 600.0f;
 
     // --- Existing Blocks list & Predefined Block templates ---
     std::vector<Block> blocks;
@@ -47,12 +47,14 @@ struct EditorState
     // --- Mouse & Dragging ---
     int draggedIndex = -1;
     int hoveredIndex = -1;
+    int selectedIndexLast = -1;
     float mousePosX = 0.0f;
     float mousePosY = 0.0f;
     float worldMouseX = 0.0f;
     float worldMouseY = 0.0f;
     float grabOffsetX = 0.0f;
     float grabOffsetY = 0.0f;
+    bool draggingCodePaneDivider = false;
 
     // --- Camera & Zoom ---
     float camX = 0.0f;
@@ -64,8 +66,8 @@ struct EditorState
     float lineStep = 18.0f;
     float codeStartY = 84.0f;
     float dividerX = 480.0f;
-    SDL_FRect codePane = { dividerX, 0.0f, WINDOW_WIDTH - dividerX, WINDOW_HEIGHT };
-    SDL_FRect darkBar = { 12.0f, 558.0f, dividerX - 24.0f, 30.0f };
+    SDL_FRect codePane = { dividerX, 0.0f, windowWidth - dividerX, windowHeight };
+    SDL_FRect descriptionBar = { 12.0f, 558.0f, dividerX - 24.0f, 30.0f };
 };
 
 #pragma endregion
