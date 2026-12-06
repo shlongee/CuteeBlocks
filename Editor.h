@@ -42,15 +42,15 @@ struct EditorState
 
     // --- Existing Blocks list & Predefined Block templates ---
     std::vector<Block> blocks;
-    std::vector<Block> templatePaneBlocks;
-    std::vector<Block> codeOrder;
     std::vector<BlockTemplate> blockTemplates;
+    std::vector<Block> templatePaneBlocks;
+    std::vector<int> codeOrder;
     int nextId = 0;
 
     // --- Mouse & Dragging ---
-    int draggedIndex = -1;
-    int hoveredIndex = -1;
-    int selectedIndexLast = -1;
+    int draggedId = -1;
+    int hoveredId = -1;
+    int selectedIdLast = -1;
     float mousePosX = 0.0f;
     float mousePosY = 0.0f;
     float worldMouseX = 0.0f;
@@ -93,5 +93,8 @@ void spawnBlock(std::vector<Block>& blocks, const BlockTemplate& tmplt, EditorSt
 
 // Processes one SDL event (mouse clicks, dragging, zooming, hotkeys, quit) :p
 void handleEvent(const SDL_Event& event, EditorState& state, bool& running);
+
+// Free cached TTF_Text onjects before shutting down SDL_ttf
+void cleanupEditor(EditorState& state);
 
 #pragma endregion

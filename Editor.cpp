@@ -5,16 +5,23 @@
 
 #pragma region Helpers
 
-// Used by std::sort so higher Blocks (smaller Y) appear first in the Code Pane
-static bool isHigher(const Block& a, const Block& b)
-{
-    return a.rect.y < b.rect.y;
-}
-
 // Converts screen pixel coords into world canvas coords (accounting for zoom & camera!)
 static SDL_FPoint screenToWorld(float screenX, float screenY, const EditorState& state)
 {
     return { screenX / state.zoom + state.camX, screenY / state.zoom + state.camY };
+}
+
+// Find Block's current vector array index using its unique ID, or return -1 if it doesn't exist :D
+static int findBlockIndexById(const EditorState& state, int id)
+{
+    if (id == -1)
+        return -1;
+
+    for (int i = 0; i < int(state.blocks.size()); i++)
+        if (state.blocks[i].id == id)
+            return i;
+
+    return -1;
 }
 
 // Checks Blocks top-to-bottom (back of vector first) and returns the hit index, or -1 if none!
@@ -50,7 +57,10 @@ static void syncCodePane(EditorState& state)
 // Update descriptionBar values
 static void syncDescriptionBar(EditorState& state)
 {
-    state.descriptionBar = { state.templatePane.w + 12.0f, state.windowHeight - 42.0f, state.dividerX - state.descriptionBar.x - 12.0f, 30.0f };
+    float barX = state.templatePane.w + 12.0f;
+    float barY = state.windowHeight - 42.0f;
+    float barW = std::max(0.0f, state.dividerX - barX - 12.0f); // Keeps the width from going negative if divider is dragged off the screen :3
+    state.descriptionBar = { barX, barY, barW, 30.0f };
 }
 
 // Update templatePane values
@@ -101,12 +111,36 @@ void drawCodePane(SDL_Renderer* renderer, EditorState& state)
     SDL_RenderDebugText(renderer, state.dividerX + 16.0f, lineY, "int main() {");
     lineY += state.lineStep;
 
-    // Draw Blocks code lines in order defined by Y values of each Block
-    state.codeOrder = state.blocks;
-    std::sort(state.codeOrder.begin(), state.codeOrder.end(), isHigher);
+    // Creating new vector array the size of state.blocks
+    // If state.blocks have 3 blocks, then sortedIndices array have 3 positions
+    std::vector<int> sortedIndices(state.blocks.size());
+    // Storing a number in every position. 
+    // For 3 positions it'll be: sortedIndices[0] = 0, sortedIndices[1] = 1, sortedIndices[2] = 2   :D
+    for (int i = 0; i < int(state.blocks.size()); i++)
+        sortedIndices[i] = i;
 
-    for (const Block& b : state.codeOrder)
+    // Sort those positions by each Block's Y position (smaller Y means higher on screen
+    // Sorting is in range of sortedIndices.begin (first) position and sortedIndices.end (last position)
+    // [&]... is called the lambda expression. 
+    // It's used as a short unnamed (undefined) function to not define a separate named function outside this place
+    // it actually consists of all the parts of a basic function -> [](`parameter list`) {`body`;}  <- semicolons are used in the body
+    // the symbol in square brackets is called the capture clause, it defines what this unnamed function may access from outside
+    // & -- specifies that this function may read and modify any local variable from the outside function: drawCodePane(SDL_Renderer*, EditorState&)
+    // idxA and idxB are the values from the sortedIndices, that the std::sort decides to compare
+    // std::sort picks values based on the Introsort algorithm, for example: idxA = sortedIndices[1]; idxB = sortedIndices[0]
+    // `return` sends True or False from the lambda back to the std::sort
+    // True tells std::sort: "idxA belongs Before idxB in the final sorted list" (and False means it does not)
+    std::sort(sortedIndices.begin(), sortedIndices.end(), [&](int idxA, int idxB) {
+        return state.blocks[idxA].rect.y < state.blocks[idxB].rect.y;
+    });
+
+    // Draw each line and save just the Block's unique ID into codeOrder
+    state.codeOrder.clear();
+    for (int idx : sortedIndices)
     {
+        const Block& b = state.blocks[idx];
+        state.codeOrder.push_back(b.id);
+   
         if (b.selected)
         {
             SDL_FRect lineBg = { state.dividerX + 8.0f, lineY - 3.0f, state.windowWidth - state.dividerX - 16.0f, 14.0f };
@@ -169,39 +203,48 @@ void drawBlocks(SDL_Renderer* renderer, EditorState& state, TTF_TextEngine* text
     // `Block&` edits the real item, `const Block&` just reads it without copying!
     for (Block& b : state.blocks) // for each b in blocks
     {
+        // Create the text object once when first drawn; Fit Block width to real font size!
+        if (!b.textObj && textEngine && !b.label.empty())
+        {
+            b.textObj = TTF_CreateText(textEngine, font, b.label.c_str(), b.label.size());
+            if (b.textObj)
+            {
+                TTF_SetTextColor(b.textObj, 255, 255, 255, 255);
+                int textW = 0;
+                int textH = 0;
+                if (TTF_GetTextSize(b.textObj, &textW, &textH))
+                    b.rect.w = std::max(60.0f, float(textW) + 24.0f);
+            }
+        }
+
         SDL_FRect cameraShiftedRect = { b.rect.x - state.camX, b.rect.y - state.camY, b.rect.w, b.rect.h };
 
         // Block body
         SDL_SetRenderDrawColor(renderer, b.color.r, b.color.g, b.color.b, b.color.a);
         SDL_RenderFillRect(renderer, &cameraShiftedRect);
 
-        // White outline & Description bar if selected
+        // White outline if selected
         if (b.selected)
         {
             SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
             SDL_RenderRect(renderer, &cameraShiftedRect);
         }
 
-        // Create the text object once when first drawn
-        if (!b.textObj && !b.label.empty())
-        {
-            b.textObj = TTF_CreateText(textEngine, font, b.label.c_str(), b.label.size());
-            if (b.textObj)
-                TTF_SetTextColor(b.textObj, 255, 255, 255, 255);
-        }
-
         if (b.textObj)
-            TTF_DrawRendererText(b.textObj, cameraShiftedRect.x + 12.0f, cameraShiftedRect.y + 26.0f);
+            TTF_DrawRendererText(b.textObj, cameraShiftedRect.x + 12.0f, cameraShiftedRect.y + 22.0f);
     }
 
     // Reset scale back to 1.0x so the Text and UI elements draw at normal screen size!
     SDL_SetRenderScale(renderer, 1.0f, 1.0f);
 
     // Drawing Description bar for last selected block or on Hover
-    if (state.selectedIndexLast != -1)
-        drawDescriptionBar(renderer, state, state.blocks[state.selectedIndexLast]);
-    else if (state.hoveredIndex != -1)
-        drawDescriptionBar(renderer, state, state.blocks[state.hoveredIndex]);
+    int descIndex = findBlockIndexById(state, state.selectedIdLast);
+
+    if (descIndex == -1)
+        descIndex = findBlockIndexById(state, state.hoveredId);
+
+    if (descIndex != -1)
+        drawDescriptionBar(renderer, state, state.blocks[descIndex]);
 }
 
 #pragma endregion
@@ -232,14 +275,22 @@ void spawnBlock(std::vector<Block>& blocks, const BlockTemplate& tmplt, EditorSt
 // Delete the selected Blocks
 static void deleteBlock(EditorState& state)
 {
+    // Free cached SDL_ttf text objects from Blocks that are about to be deleted
+    for (Block& b : state.blocks)
+        if (b.selected && b.textObj)
+        {
+            TTF_DestroyText(b.textObj);
+            b.textObj = nullptr;
+        }
+
     std::erase_if(state.blocks, [](const Block& block) { return block.selected; });
     //            └─────┬────┘  └─────────┬────────┘ └─────────┬───────┘
     //  Delete    [from blocks]   the  [block]  if it's   [selected]
 
     // Reset index-based fields, because array indexes shrink after erasing a thing from it
-    state.hoveredIndex = -1;
-    state.draggedIndex = -1;
-    state.selectedIndexLast = -1;
+    state.hoveredId = -1;
+    state.draggedId = -1;
+    state.selectedIdLast = -1;
 }
 
 // Select Blocks by clicking on the code lines in the Code Pane
@@ -252,13 +303,15 @@ static void selectBlockFromCodePane(float clickY, EditorState& state)
     if (row < 0 || row >= int(state.codeOrder.size()))
         return;
     
-    // Match by ID because `codeOrder` is sorted by Y, while `blocks` is in draw order
-    for (int i = 0; i < state.blocks.size(); i++)
+    // Match by ID because `codeOrder` stores IDs sorted by Y, while `blocks` is in draw order
+    int clickedId = state.codeOrder[row];
+    state.selectedIdLast = -1;
+    for (Block& b : state.blocks)
     {
-        bool isMatch = (state.blocks[i].id == state.codeOrder[row].id);
-        state.blocks[i].selected = isMatch;
+        bool isMatch = (b.id == clickedId);
+        b.selected = isMatch;
         if (isMatch)
-            state.selectedIndexLast = i;
+            state.selectedIdLast = b.id;
     }
 }
 
@@ -288,23 +341,24 @@ static void startDraggingBlock(EditorState& state, int index, SDL_FPoint worldCl
     state.blocks.erase(state.blocks.begin() + index);
     state.blocks.push_back(movedBlock);
 
-    // Set indexes to the last position of 'blocks' (the top Block position)
-    state.draggedIndex = int(state.blocks.size()) - 1;
-    state.hoveredIndex = int(state.blocks.size()) - 1;
-    state.selectedIndexLast = int(state.blocks.size()) - 1;
+    // Save the moved Block's unique ID (which is now at the top of 'blocks')
+    state.draggedId = movedBlock.id;
+    state.hoveredId = movedBlock.id;
+    state.selectedIdLast = movedBlock.id;
 }
 
 // Snap the dragged Block right underneath a nearby Block when released
 static void snapDraggedBlock(EditorState& state)
 {
-    if (state.draggedIndex == -1)
+    int draggedIndex = findBlockIndexById(state, state.draggedId);
+    if (draggedIndex == -1)
         return;
 
-    Block& dragged = state.blocks[state.draggedIndex];
+    Block& dragged = state.blocks[draggedIndex];
 
     for (int i = 0; i < int(state.blocks.size()); i++)
     {
-        if (i == state.draggedIndex)
+        if (i == draggedIndex)
             continue; // don't snap to itself :3
 
         const Block& target = state.blocks[i];
@@ -320,6 +374,24 @@ static void snapDraggedBlock(EditorState& state)
     }
 }
 
+// Unload Block's Text objects from memory
+void cleanupEditor(EditorState& state)
+{
+    for (Block& b : state.blocks)
+        if (b.textObj)
+        {
+            TTF_DestroyText(b.textObj);
+            b.textObj = nullptr;
+        }
+
+    for (Block& b : state.templatePaneBlocks)
+        if (b.textObj)
+        {
+            TTF_DestroyText(b.textObj);
+            b.textObj = nullptr;
+        }
+}
+
 #pragma endregion
 
 #pragma region Event Handling
@@ -330,7 +402,7 @@ static void handleLeftMouseDown(const SDL_MouseButtonEvent& button, EditorState&
     // Reset Blocks selection if shift is not being held
     if (!(SDL_GetModState() & SDL_KMOD_SHIFT))
     {
-        state.selectedIndexLast = -1;
+        state.selectedIdLast = -1;
         for (Block& b : state.blocks)
             b.selected = false;
     }
@@ -385,7 +457,7 @@ static void handleLeftMouseUp(EditorState& state)
     state.draggingCodePaneDivider = false;
     state.panning = false;
     snapDraggedBlock(state);
-    state.draggedIndex = -1;
+    state.draggedId = -1;
 }
 
 // Mouse move handle
@@ -414,16 +486,21 @@ static void handleMouseMotion(const SDL_MouseMotionEvent& motion, EditorState& s
     }
 
     // Apply camera-shifted drag offset to the dragged Block's position
-    if (state.draggedIndex != -1)
+    int draggedIndex = findBlockIndexById(state, state.draggedId);
+    if (draggedIndex != -1)
     {
-        state.blocks[state.draggedIndex].rect.x = state.worldMouseX - state.grabOffsetX;
-        state.blocks[state.draggedIndex].rect.y = state.worldMouseY - state.grabOffsetY;
+        state.blocks[draggedIndex].rect.x = state.worldMouseX - state.grabOffsetX;
+        state.blocks[draggedIndex].rect.y = state.worldMouseY - state.grabOffsetY;
     }
 
-    // Show description on Hover (only in the Blocks zone)
-    state.hoveredIndex = -1;
-    if (state.mousePosX < state.dividerX)
-        state.hoveredIndex = findTopBlockAt(state, screenToWorld(state.mousePosX, state.mousePosY, state));
+    // Show description on Hover (only in the canvas zone between Template Pane and Code Pane)
+    state.hoveredId = -1;
+    if (state.mousePosX > state.templatePane.w && state.mousePosX < state.dividerX)
+    {
+        int hitIndex = findTopBlockAt(state, screenToWorld(state.mousePosX, state.mousePosY, state));
+        if (hitIndex != -1)
+            state.hoveredId = state.blocks[hitIndex].id;
+    }
 }
 
 // Mouse Wheel handle

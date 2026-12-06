@@ -185,6 +185,7 @@ int main(int argc, char* argv[])
     }
 
     // Clean up SDL resources in reverse creation order
+    cleanupEditor(state);
     TTF_CloseFont(font);
     TTF_DestroyRendererTextEngine(textEngine);
     TTF_Quit();
