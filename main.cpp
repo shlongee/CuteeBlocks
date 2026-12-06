@@ -3,8 +3,13 @@
 
 #include "Editor.h"    // My epic custom functions :3
 #include <SDL3/SDL.h>  // For the easy window creation & shape drawing
+#include <SDL3_ttf/SDL_ttf.h> // For epic beautiful fonts
 #include <format>      // To format strings
 #include <string>
+#include <SDL3/SDL_main.h> // For int main(int argc, char* argv[]) for single .exe 
+
+extern const unsigned char kJetBrainsMonoTtf[];
+extern const std::size_t kJetBrainsMonoTtfSize;
 
 #pragma region Setup
 
@@ -54,9 +59,22 @@ static void initBlockTemplates(EditorState& state)
 // Spawns the starter Blocks onto the canvas so the editor isn't empty on launch!
 static void spawnStarterBlocks(EditorState& state)
 {
-    spawnBlock(state, state.blockTemplates[0], 100.0f, 100.0f);
-    spawnBlock(state, state.blockTemplates[1], 300.0f, 100.0f);
-    spawnBlock(state, state.blockTemplates[2], 150.0f, 300.0f);
+    spawnBlock(state.blocks, state.blockTemplates[0], state, state.windowWidth * 0.3f, state.windowHeight * 0.3f);
+    spawnBlock(state.blocks, state.blockTemplates[1], state, state.windowWidth * 0.5f, state.windowHeight * 0.3f);
+    spawnBlock(state.blocks, state.blockTemplates[2], state, state.windowWidth * 0.4f, state.windowHeight * 0.5f);
+}
+
+// Spawn all the blockTemplates
+static void spawnTemplateBlocks(EditorState& state)
+{
+    float drawPosX = 16.0f;
+    float drawPosY = 48.0f;
+
+    for (int i = 0; i < state.blockTemplates.size(); i++)
+    {
+        spawnBlock(state.templatePaneBlocks, state.blockTemplates[i], state, drawPosX, drawPosY);
+        drawPosY += 72.0f;
+    }
 }
 
 #pragma endregion
@@ -68,22 +86,27 @@ static void drawDebugOverlay(SDL_Renderer* renderer, const EditorState& state)
 {
     SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
     std::string text = std::format("Mouse postion: {} {}", state.mousePosX, state.mousePosY);
-    SDL_RenderDebugText(renderer, 0.0f, 0.0f, text.c_str());
+    SDL_RenderDebugText(renderer, state.templatePane.w + 10.0f, 10.0f, text.c_str());
 }
 
 // Clears the screen and draws one full frame (Blocks -> Code Pane -> Debug HUD)
-static void renderFrame(SDL_Renderer* renderer, EditorState& state)
+static void renderFrame(SDL_Renderer* renderer, EditorState& state, TTF_TextEngine* textEngine, TTF_Font* font)
 {
     // Dark navy background
     SDL_SetRenderDrawColor(renderer, 0, 0, 48, 255);
     SDL_RenderClear(renderer);
 
     // Block and Description drawing :)
-    drawBlocks(renderer, state);
+    drawBlocks(renderer, state, textEngine, font);
 
     // Code pane in the right side of the window :>
     drawCodePane(renderer, state);
 
+    // Template pane in the left side of the window :o
+    drawTemplatePane(renderer, state);
+    drawTemplatePaneBlocks(renderer, state);
+
+    // Just for Mouse position coordinates :D
     drawDebugOverlay(renderer, state);
 
     // Flip the backbuffer to show everything we just drew!
@@ -97,8 +120,11 @@ static void renderFrame(SDL_Renderer* renderer, EditorState& state)
 // ===================================================================
 // MAIN function
 // ===================================================================
-int main()
+int main(int argc, char* argv[])
 {
+    (void)argc;
+    (void)argv;
+
     // Loads needed system driver and SDL functions based on the flag
     if (!SDL_Init(SDL_INIT_VIDEO))
     {
@@ -121,9 +147,26 @@ int main()
 
     SDL_SetRenderVSync(renderer, 1);
 
+    // Font initialization
+    if (!TTF_Init()) {
+        SDL_Log("TTF_Init failed: %s", SDL_GetError());
+    }
+
+    TTF_TextEngine* textEngine = TTF_CreateRendererTextEngine(renderer);
+    if (!textEngine) {
+        SDL_Log("TextEngine failed: %s", SDL_GetError());
+    }
+
+    SDL_IOStream* fontStream = SDL_IOFromConstMem(kJetBrainsMonoTtf, kJetBrainsMonoTtfSize);
+    TTF_Font* font = fontStream ? TTF_OpenFontIO(fontStream, true, 16.0f) : nullptr;
+    if (!font) {
+        SDL_Log("Failed to load embedded font: %s", SDL_GetError());
+    }
+
     // Set up Block templates and spawn starter Blocks
     initBlockTemplates(state);
     spawnStarterBlocks(state);
+    spawnTemplateBlocks(state);
 
     SDL_Event event{};
     bool running = true;
@@ -138,10 +181,13 @@ int main()
             handleEvent(event, state, running);
 
         // 2. Render everything onto the window
-        renderFrame(renderer, state);
+        renderFrame(renderer, state, textEngine, font);
     }
 
     // Clean up SDL resources in reverse creation order
+    TTF_CloseFont(font);
+    TTF_DestroyRendererTextEngine(textEngine);
+    TTF_Quit();
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
     SDL_Quit();

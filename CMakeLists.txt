@@ -1,7 +1,7 @@
 ﻿# CMakeList.txt : CMake project for CuteeBlocks!, include source and define
 # project specific logic here.
 #
-cmake_minimum_required (VERSION 3.10)
+cmake_minimum_required (VERSION 3.24)
 
 # Enable Hot Reload for MSVC compilers if supported.
 if (POLICY CMP0141)
@@ -11,15 +11,63 @@ endif()
 
 project ("CuteeBlocks!")
 
-# Add source to this project's executable.
-add_executable (CuteeBlocks "main.cpp"  "Editor.cpp" "Editor.h")
-
-if (CMAKE_VERSION VERSION_GREATER 3.12)
-  set_property(TARGET CuteeBlocks PROPERTY CXX_STANDARD 20)
+# 1. Link the runtime statically (/MT for Release, /MTd for Debug)
+if (MSVC)
+	set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
-# TODO: Add tests and install targets if needed.
+# 2. Embed assets into the executable
+set(FONT_FILE "${CMAKE_CURRENT_SOURCE_DIR}/assets/JetBrainsMono-Regular.ttf")
+if (NOT EXISTS "${FONT_FILE}")
+	message(FATAL_ERROR "Font file not found: ${FONT_FILE}")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${FONT_FILE}")
+
+file(READ "${FONT_FILE}" FONT_HEX HEX)
+string(REGEX REPLACE "(................................)" "\\1\n" FONT_BYTES "${FONT_HEX}")
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," FONT_BYTES "${FONT_BYTES}")
+
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated")
+set(EMBEDDED_FONT_CPP "${CMAKE_CURRENT_BINARY_DIR}/generated/EmbeddedFont.cpp")
+file(CONFIGURE OUTPUT "${EMBEDDED_FONT_CPP}" CONTENT [[#include <cstddef>
+extern const unsigned char kJetBrainsMonoTtf[] = {
+@FONT_BYTES@
+};
+extern const std::size_t kJetBrainsMonoTtfSize = sizeof(kJetBrainsMonoTtf);
+]] @ONLY)
+
+# Add source to this project's executable.
+add_executable (CuteeBlocks 
+	"main.cpp"  
+	"Editor.cpp" 
+	"Editor.h"
+	"${EMBEDDED_FONT_CPP}"
+)
+
+set_target_properties(CuteeBlocks PROPERTIES
+	CXX_STANDARD 20
+	CXX_STANDARD_REQUIRED ON
+)
+
+# Hide the console window in Release/RelWithDebInfo; Keep in Debug
+if (WIN32)
+	set_target_properties(CuteeBlocks PROPERTIES
+		WIN32_EXECUTABLE "$<NOT:$<CONFIG:Debug>>"
+	)
+endif()
+
 include (FetchContent)
+
+set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+set(SDL_STATIC ON CACHE BOOL "" FORCE)
+set(SDL_FORCE_STATIC_VCRT ON CACHE BOOL "" FORCE)
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+
+set(SDLTTF_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(SDLTTF_VENDORED ON CACHE BOOL "" FORCE)
+set(SDLTTF_HARFBUZZ OFF CACHE BOOL "" FORCE)
+set(SDLTTF_PLUTOSVG OFF CACHE BOOL "" FORCE)
+
 FetchContent_Declare (
 	SDL3 
 	GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
@@ -27,7 +75,23 @@ FetchContent_Declare (
 	GIT_SHALLOW    TRUE
 	GIT_PROGRESS   TRUE
 )
-set(SDL_SHARED OFF CACHE BOOL "" FORCE)
-set(SDL_STATIC ON CACHE BOOL "" FORCE)
-FetchContent_MakeAvailable(SDL3)
-target_link_libraries(CuteeBlocks PRIVATE SDL3::SDL3)
+
+FetchContent_Declare (
+	SDL3_ttf
+	GIT_REPOSITORY https://github.com/libsdl-org/SDL_ttf.git
+	GIT_TAG		   release-3.2.2
+	GIT_SHALLOW    TRUE
+	GIT_PROGRESS   TRUE
+	GIT_SUBMODULES "external/freetype"
+)
+
+FetchContent_MakeAvailable(SDL3 SDL3_ttf)
+
+target_link_libraries(CuteeBlocks PRIVATE
+	SDL3::SDL3
+	SDL3_ttf::SDL3_ttf
+)
+
+if (MINGW)
+	target_link_options(CuteeBlocks PRIVATE -static -static-libgcc -static-libstdc++)
+endif()

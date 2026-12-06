@@ -1,6 +1,7 @@
 #include "Editor.h"
 #include <algorithm>
 #include <cmath>
+#include <SDL3_ttf/SDL_ttf.h>
 
 #pragma region Helpers
 
@@ -49,7 +50,21 @@ static void syncCodePane(EditorState& state)
 // Update descriptionBar values
 static void syncDescriptionBar(EditorState& state)
 {
-    state.descriptionBar = { 12.0f, state.windowHeight - 42.0f, state.dividerX - 24.0f, 30.0f };
+    state.descriptionBar = { state.templatePane.w + 12.0f, state.windowHeight - 42.0f, state.dividerX - state.descriptionBar.x - 12.0f, 30.0f };
+}
+
+// Update templatePane values
+static void syncTemplatePane(EditorState& state)
+{
+    state.templatePane = { 0.0f, 0.0f, state.windowWidth * 0.25f, state.windowHeight };
+}
+
+// Sync sizes of all the UI panes and pop-ups
+static void syncUI(EditorState& state)
+{
+    syncTemplatePane(state);
+    syncCodePane(state);
+    syncDescriptionBar(state);
 }
 
 #pragma endregion
@@ -60,9 +75,9 @@ static void syncDescriptionBar(EditorState& state)
 // Drawing Description Bar
 static void drawDescriptionBar(SDL_Renderer* renderer, const EditorState& state, const Block& b)
 {
-    SDL_SetRenderDrawColor(renderer, 35, 38, 52, 255);
+    SDL_SetRenderDrawColor(renderer, 0, 0, 67, 255);
     SDL_RenderFillRect(renderer, &state.descriptionBar);
-    SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+    SDL_SetRenderDrawColor(renderer, 255, 0, 255, 255);
     SDL_RenderDebugText(renderer, state.descriptionBar.x + 6.0f, state.descriptionBar.y + 13.0f, b.info.c_str());
 }
 
@@ -72,12 +87,13 @@ static void drawDescriptionBar(SDL_Renderer* renderer, const EditorState& state,
 void drawCodePane(SDL_Renderer* renderer, EditorState& state)
 {
     // Draw Code Pane background
-    SDL_SetRenderDrawColor(renderer, 35, 38, 52, 255);
+    SDL_SetRenderDrawColor(renderer, 0, 0, 67, 255);
     SDL_RenderFillRect(renderer, &state.codePane);
 
     // Draw fixed C++ header lines
-    SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+    SDL_SetRenderDrawColor(renderer, 255, 255, 0, 255);
     SDL_RenderDebugText(renderer, state.dividerX + 16.0f, 16.0f, "// Generated C++:");
+    SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
 
     float lineY = 48.0f;
     SDL_RenderDebugText(renderer, state.dividerX + 16.0f, lineY, "#include <iostream>");
@@ -108,15 +124,50 @@ void drawCodePane(SDL_Renderer* renderer, EditorState& state)
 }
 
 // ===================================================================
+// Template Pane function
+// ===================================================================
+void drawTemplatePane(SDL_Renderer* renderer, EditorState& state)
+{
+    // Draw Template Pane background
+    SDL_SetRenderDrawColor(renderer, 0, 0, 67, 255);
+    SDL_RenderFillRect(renderer, &state.templatePane);
+
+    // Draw text
+    SDL_SetRenderDrawColor(renderer, 255, 255, 0, 255);
+    SDL_RenderDebugText(renderer, 16.0f, 16.0f, "Existing Block templates:");
+}
+void drawTemplatePaneBlocks(SDL_Renderer* renderer, const EditorState& state)
+{
+    // Repeat for template Blocks but without cameraShift and zoom :3
+    for (const Block& b : state.templatePaneBlocks)
+    {
+        // Block body
+        SDL_SetRenderDrawColor(renderer, b.color.r, b.color.g, b.color.b, b.color.a);
+        SDL_RenderFillRect(renderer, &b.rect);
+
+        // White outline & Description bar if selected
+        if (b.selected)
+        {
+            SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+            SDL_RenderRect(renderer, &b.rect);
+        }
+
+        // Block label text
+        SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+        SDL_RenderDebugText(renderer, b.rect.x + 12.0f, b.rect.y + 26.0f, b.label.c_str());
+    }
+}
+
+// ===================================================================
 // Block rendering function!
 // ===================================================================
-void drawBlocks(SDL_Renderer* renderer, const EditorState& state)
+void drawBlocks(SDL_Renderer* renderer, EditorState& state, TTF_TextEngine* textEngine, TTF_Font* font)
 {
     // Zoom in/out before drawing world-space Blocks
     SDL_SetRenderScale(renderer, state.zoom, state.zoom);
 
     // `Block&` edits the real item, `const Block&` just reads it without copying!
-    for (const Block& b : state.blocks) // for each b in blocks
+    for (Block& b : state.blocks) // for each b in blocks
     {
         SDL_FRect cameraShiftedRect = { b.rect.x - state.camX, b.rect.y - state.camY, b.rect.w, b.rect.h };
 
@@ -131,12 +182,19 @@ void drawBlocks(SDL_Renderer* renderer, const EditorState& state)
             SDL_RenderRect(renderer, &cameraShiftedRect);
         }
 
-        // Block label text
-        SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-        SDL_RenderDebugText(renderer, cameraShiftedRect.x + 12.0f, cameraShiftedRect.y + 26.0f, b.label.c_str());
+        // Create the text object once when first drawn
+        if (!b.textObj && !b.label.empty())
+        {
+            b.textObj = TTF_CreateText(textEngine, font, b.label.c_str(), b.label.size());
+            if (b.textObj)
+                TTF_SetTextColor(b.textObj, 255, 255, 255, 255);
+        }
+
+        if (b.textObj)
+            TTF_DrawRendererText(b.textObj, cameraShiftedRect.x + 12.0f, cameraShiftedRect.y + 26.0f);
     }
 
-    // Reset scale back to 1.0x so UI elements draw at normal screen size!
+    // Reset scale back to 1.0x so the Text and UI elements draw at normal screen size!
     SDL_SetRenderScale(renderer, 1.0f, 1.0f);
 
     // Drawing Description bar for last selected block or on Hover
@@ -153,12 +211,12 @@ void drawBlocks(SDL_Renderer* renderer, const EditorState& state)
 // ===================================================================
 // Spawn Blocks function!
 // ===================================================================
-void spawnBlock(EditorState& state, const BlockTemplate& tmplt, float x, float y)
+void spawnBlock(std::vector<Block>& blocks, const BlockTemplate& tmplt, EditorState& state, float x, float y)
 {
     // Fit Block width to its label text (8px per char + 12px padding on each side), min 60px!
     float widthAutoFitting = std::max(60.0f, (float)tmplt.label.size() * 8.0f + 24.0f);
 
-    Block block =
+    Block b =
     {
         { x, y, widthAutoFitting, 60.0f },
         tmplt.color,
@@ -168,7 +226,7 @@ void spawnBlock(EditorState& state, const BlockTemplate& tmplt, float x, float y
         state.nextId++
     };
 
-    state.blocks.push_back(block);
+    blocks.push_back(b);
 }
 
 // Delete the selected Blocks
@@ -201,6 +259,20 @@ static void selectBlockFromCodePane(float clickY, EditorState& state)
         state.blocks[i].selected = isMatch;
         if (isMatch)
             state.selectedIndexLast = i;
+    }
+}
+
+// Spawn Blocks by clicking on them in the Template Pane
+static void spawnBlockFromTemplatePane(float clickX, float clickY, EditorState& state)
+{
+    SDL_FPoint clickPos = { clickX, clickY };
+    // Spawn in the middle of the window at any camPos and zoom
+    SDL_FPoint spawnPos = screenToWorld(state.templatePane.w + (state.windowWidth - state.codePane.w - state.templatePane.w) / 2.0f, state.windowHeight / 2.0f, state);;
+
+    for (int i = int(state.templatePaneBlocks.size()) - 1; i >= 0; i--)
+    {
+        if (SDL_PointInRectFloat(&clickPos, &state.templatePaneBlocks[i].rect))
+            spawnBlock(state.blocks, state.blockTemplates[i], state, spawnPos.x, spawnPos.y);
     }
 }
 
@@ -274,6 +346,13 @@ static void handleLeftMouseDown(const SDL_MouseButtonEvent& button, EditorState&
     if (button.x >= state.dividerX)
     {
         selectBlockFromCodePane(button.y, state);
+        return;
+    }
+
+    // If clicked in the Template Pane zone
+    if (button.x <= state.templatePane.w)
+    {
+        spawnBlockFromTemplatePane(button.x, button.y, state);
         return;
     }
 
@@ -380,7 +459,7 @@ static void handleKeyDown(const SDL_KeyboardEvent& key, EditorState& state)
     }
 
     if (templateNumber != -1)
-        spawnBlock(state, state.blockTemplates[templateNumber], state.worldMouseX, state.worldMouseY);
+        spawnBlock(state.blocks, state.blockTemplates[templateNumber], state, state.worldMouseX, state.worldMouseY);
 }
 
 // ===================================================================
@@ -397,8 +476,7 @@ void handleEvent(const SDL_Event& event, EditorState& state, bool& running)
     case SDL_EVENT_WINDOW_RESIZED:
         state.windowWidth = float(event.window.data1);
         state.windowHeight = float(event.window.data2);
-        syncCodePane(state);
-        syncDescriptionBar(state);
+        syncUI(state);
         break;
 
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
