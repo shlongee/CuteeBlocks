@@ -7,6 +7,12 @@
 
 #pragma region Data Types
 
+enum class BlockKind
+{
+    Statement, // For the 1-line code Block, like "int meow = 34;" or "BeginDrawing();"
+    Container // For the C-shaped block with the {...} part, like "while (running)" or "for (state.blocks)"
+};
+
 // To store a spawned Block's position, label, and state in one place
 struct Block
 {
@@ -18,6 +24,14 @@ struct Block
     int id = 0;
     bool selected = false;
     TTF_Text* textObj = nullptr;
+
+    // --- Tree / Snapping links (-1 means nothing connected) link:HOW_IT_WORKS.md:How%20Blocks%20Form%20a%20Tree
+    BlockKind kind = BlockKind::Statement;
+    int nextId = -1;            // Block snapped directly below
+    int prevId = -1;            // Block directly above, in the same stack
+    int parentId = -1;          // Container block ID when inside its {...} part
+    int firstChildId = -1;      // For Container only! Top block inside {...} part 
+    float innerHeight = 40.0f;  // Inner gap height for Container blocks
 };
 
 // Template used to spawn new predefined Blocks
@@ -27,6 +41,7 @@ struct BlockTemplate
     std::string info;
     std::string docUrl;
     SDL_Color color{};
+    BlockKind kind = BlockKind::Statement;
 };
 
 #pragma endregion
@@ -88,8 +103,11 @@ void drawTemplatePaneBlocks(SDL_Renderer* renderer, const EditorState& state);
 // Draws all Blocks on the canvas + the hover description bar :)
 void drawBlocks(SDL_Renderer* renderer, EditorState& state, TTF_TextEngine* textEngine, TTF_Font* font);
 
-// Creates a new Block from a predefined template at world position (x, y)
-void spawnBlock(std::vector<Block>& blocks, const BlockTemplate& tmplt, EditorState& state, float x, float y);
+// Creates a new Block from a predefined template at world position (x, y) and returns its ID
+int spawnBlock(std::vector<Block>& blocks, const BlockTemplate& tmplt, EditorState& state, float x, float y);
+
+// Snaps all connected Blocks to their parents/neighbors and resizes Container innerHeight
+void layoutAllBlocks(EditorState& state);
 
 // Processes one SDL event (mouse clicks, dragging, zooming, hotkeys, quit) :p
 void handleEvent(const SDL_Event& event, EditorState& state, bool& running);

@@ -18,50 +18,99 @@ static void initBlockTemplates(EditorState& state)
 {
     state.blockTemplates = {
         {
-            "int meow = 35;",
-            "Declares an integer variable named meow :3",
-            "https://learn.microsoft.com/en-us/cpp/cpp/fundamental-types-cpp#integer-types",
-            { 255, 0, 255, 255 }
+            "InitWindow(800, 450, \"Meow!\");",
+            "Opens a 800x450 Raylib window titled Meow! :3",
+            "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
+            { 170, 70, 210, 255 },
+            BlockKind::Statement
         },
         {
-            "std::cout << meow;",
-            "Prints the value of meow variable o3o",
-            "https://learn.microsoft.com/en-us/cpp/standard-library/basic-ostream-class#example-2",
-            { 255, 255, 0, 255 }
+            "while (!WindowShouldClose())",
+            "Main game loop: repeats every frame until you close the window!",
+            "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
+            { 215, 135, 35, 255 },
+            BlockKind::Container
         },
         {
-            "meow += 34;",
-            "Increases the meow variable by 34     :)",
-            "https://learn.microsoft.com/en-us/cpp/cpp/assignment-operators#assignment-operators-table",
-            { 0, 255, 255, 255 }
+            "BeginDrawing();",
+            "Starts drawing a new frame onto the Raylib canvas",
+            "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
+            { 50, 150, 220, 255 },
+            BlockKind::Statement
         },
         {
-            "bool",
-            "Variable that can be either True or False",
-            "https://learn.microsoft.com/en-us/cpp/cpp/bool-cpp",
-            { 0, 255, 0, 255 }
+            "ClearBackground(RAYWHITE);",
+            "Fills the entire window with a fresh background color",
+            "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
+            { 50, 150, 220, 255 },
+            BlockKind::Statement
         },
         {
-            "float",
-            "Variable that can hold a floating point value",
-            "https://learn.microsoft.com/en-us/cpp/cpp/fundamental-types-cpp#floating-point-types",
-            { 0, 0, 255, 255 }
+            "DrawCircle(400, 225, 50, MAGENTA);",
+            "Draws a cute magenta circle in the center of the window :D",
+            "https://www.raylib.com/cheatsheet/cheatsheet.html#pshapes",
+            { 40, 175, 115, 255 },
+            BlockKind::Statement
         },
         {
-            "return",
-            "This statement allows you to specify a return value from function",
-            "https://learn.microsoft.com/en-us/cpp/cpp/program-terminationreturn-statement-in-main",
-            { 255, 0, 0, 255 }
+            "EndDrawing();",
+            "Finishes the frame and shows everything on screen!",
+            "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
+            { 50, 150, 220, 255 },
+            BlockKind::Statement
+        },
+        {
+            "CloseWindow();",
+            "Closes the Raylib window and cleans up when the loop ends",
+            "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
+            { 190, 65, 85, 255 },
+            BlockKind::Statement
         }
     };
 }
 
-// Spawns the starter Blocks onto the canvas so the editor isn't empty on launch!
+// Helper to connect block `belowId` underneath `aboveId`
+static void connectBelow(EditorState& state, int aboveId, int belowId, int parentId = -1)
+{
+    for (Block& b : state.blocks)
+    {
+        if (b.id == aboveId) b.nextId = belowId;
+        if (b.id == belowId) { b.prevId = aboveId; b.parentId = parentId; }
+    }
+}
+
+// Helper to connect `childId` as the first block inside `containerId`s {...}
+static void connectInside(EditorState& state, int containerId, int childId)
+{
+    for (Block& b : state.blocks)
+    {
+        if (b.id == containerId) b.firstChildId = childId;
+        if (b.id == childId) { b.parentId = containerId; b.prevId = -1; }
+    }
+}
+
+// Spawns a connected starter Raylib program onto the canvas!
 static void spawnStarterBlocks(EditorState& state)
 {
-    spawnBlock(state.blocks, state.blockTemplates[0], state, state.windowWidth * 0.3f, state.windowHeight * 0.3f);
-    spawnBlock(state.blocks, state.blockTemplates[1], state, state.windowWidth * 0.5f, state.windowHeight * 0.3f);
-    spawnBlock(state.blocks, state.blockTemplates[2], state, state.windowWidth * 0.4f, state.windowHeight * 0.5f);
+    float startX = state.windowWidth * 0.3f;
+    float startY = 80.0f;
+
+    int bInit   = spawnBlock(state.blocks, state.blockTemplates[0], state, startX, startY);
+    int bWhile  = spawnBlock(state.blocks, state.blockTemplates[1], state, startX, startY);
+    int bBegin  = spawnBlock(state.blocks, state.blockTemplates[2], state, startX, startY);
+    int bClear  = spawnBlock(state.blocks, state.blockTemplates[3], state, startX, startY);
+    int bCircle = spawnBlock(state.blocks, state.blockTemplates[4], state, startX, startY);
+    int bEnd    = spawnBlock(state.blocks, state.blockTemplates[5], state, startX, startY);
+    int bClose  = spawnBlock(state.blocks, state.blockTemplates[6], state, startX, startY);
+
+    connectBelow(state, bInit, bWhile);
+    connectInside(state, bWhile, bBegin);
+    connectBelow(state, bBegin, bClear, bWhile);
+    connectBelow(state, bClear, bCircle, bWhile);
+    connectBelow(state, bCircle, bEnd, bWhile);
+    connectBelow(state, bWhile, bClose);
+
+    layoutAllBlocks(state);
 }
 
 // Spawn all the blockTemplates
@@ -73,7 +122,7 @@ static void spawnTemplateBlocks(EditorState& state)
     for (int i = 0; i < state.blockTemplates.size(); i++)
     {
         spawnBlock(state.templatePaneBlocks, state.blockTemplates[i], state, drawPosX, drawPosY);
-        drawPosY += 72.0f;
+        drawPosY += 60.0f;
     }
 }
 
