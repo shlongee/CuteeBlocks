@@ -17,51 +17,98 @@ extern const std::size_t kJetBrainsMonoTtfSize;
 static void initBlockTemplates(EditorState& state)
 {
     state.blockTemplates = {
-        {
-            "InitWindow(800, 450, \"Meow!\");",
-            "Opens a 800x450 Raylib window titled Meow! :3",
+        { // [0]
+            "InitWindow({}, {}, \"{}\");",
+            { "800", "450", "Meow!" },
+            "Opens a Raylib window (width, height, title) :3",
             "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
             { 170, 70, 210, 255 },
             BlockKind::Statement
         },
-        {
+        { // [1]
+            "SetTargetFPS({});",
+            { "60" },
+            "Caps the game speed cleanly to e.g. 60 frames per second :3",
+            "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
+            { 170, 70, 210, 255 },
+            BlockKind::Statement
+        },
+        { // [2]
+            "int {} = {};",
+            { "x", "400" },
+            "Creates an integer variable (name, value)",
+            "https://learn.microsoft.com/en-us/cpp/cpp/fundamental-types-cpp#integer-types",
+            { 200, 80, 145, 255 },
+            BlockKind::Statement
+        },
+        { // [3]
             "while (!WindowShouldClose())",
+            {},
             "Main game loop: repeats every frame until you close the window!",
             "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
             { 215, 135, 35, 255 },
             BlockKind::Container
         },
-        {
+        { // [4]  <-- Fixed! No duplicate [3], no ";", and BlockKind::Container!
+            "if (IsKeyDown({}))",
+            { "KEY_RIGHT" },
+            "Runs blocks inside it while a key is held (KEY_LEFT, KEY_UP, KEY_SPACE...)",
+            "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
+            { 215, 135, 35, 255 },
+            BlockKind::Container
+        },
+        { // [5]
+            "{} += {};",
+            { "x", "5" },
+            "Adds a number to a variable (use negative like -5 to subtract :D)",
+            "https://learn.microsoft.com/en-us/cpp/cpp/assignment-operators",
+            { 200, 80, 145, 255 },
+            BlockKind::Statement
+        },
+        { // [6]
             "BeginDrawing();",
+            {},
             "Starts drawing a new frame onto the Raylib canvas",
             "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
             { 50, 150, 220, 255 },
             BlockKind::Statement
         },
-        {
-            "ClearBackground(RAYWHITE);",
-            "Fills the entire window with a fresh background color",
+        { // [7]
+            "ClearBackground({});",
+            { "RAYWHITE" },
+            "Clears the window screen with a color (RAYWHITE, BLACK, PINK, SKYBLUE...)",
             "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
             { 50, 150, 220, 255 },
             BlockKind::Statement
         },
-        {
-            "DrawCircle(400, 225, 50, MAGENTA);",
-            "Draws a cute magenta circle in the center of the window :D",
+        { // [8]
+            "DrawCircle({}, {}, {}, {});",
+            { "x", "225", "45", "MAGENTA" },
+            "Draws a circle at (x, y, radius, color) :D",
             "https://www.raylib.com/cheatsheet/cheatsheet.html#pshapes",
             { 40, 175, 115, 255 },
             BlockKind::Statement
         },
-        {
+        { // [9]
+            "DrawText(\"{}\", {}, {}, {}, {});",
+            { "Move!", "20", "20", "24", "GRAY" },
+            "Draws text on screen (text, x, y, fontSize, color)",
+            "https://www.raylib.com/cheatsheet/cheatsheet.html#ptext",
+            { 40, 175, 115, 255 },
+            BlockKind::Statement
+        },
+        { // [10]
             "EndDrawing();",
-            "Finishes the frame and shows everything on screen!",
+            {},
+            "Finishes the frame and displays everything on screen!",
             "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
             { 50, 150, 220, 255 },
             BlockKind::Statement
         },
-        {
+        { // [11]
             "CloseWindow();",
-            "Closes the Raylib window and cleans up when the loop ends",
+            {},
+            "Closes the Raylib window when the \"while\" loop ends",
             "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
             { 190, 65, 85, 255 },
             BlockKind::Statement
@@ -93,21 +140,48 @@ static void connectInside(EditorState& state, int containerId, int childId)
 static void spawnStarterBlocks(EditorState& state)
 {
     float startX = state.windowWidth * 0.3f;
-    float startY = 80.0f;
+    float startY = 50.0f;
 
     int bInit   = spawnBlock(state.blocks, state.blockTemplates[0], state, startX, startY);
-    int bWhile  = spawnBlock(state.blocks, state.blockTemplates[1], state, startX, startY);
-    int bBegin  = spawnBlock(state.blocks, state.blockTemplates[2], state, startX, startY);
-    int bClear  = spawnBlock(state.blocks, state.blockTemplates[3], state, startX, startY);
-    int bCircle = spawnBlock(state.blocks, state.blockTemplates[4], state, startX, startY);
-    int bEnd    = spawnBlock(state.blocks, state.blockTemplates[5], state, startX, startY);
-    int bClose  = spawnBlock(state.blocks, state.blockTemplates[6], state, startX, startY);
+    int bFps    = spawnBlock(state.blocks, state.blockTemplates[1], state, startX, startY);
+    int bVarX   = spawnBlock(state.blocks, state.blockTemplates[2], state, startX, startY);
+    int bWhile  = spawnBlock(state.blocks, state.blockTemplates[3], state, startX, startY);
 
-    connectBelow(state, bInit, bWhile);
-    connectInside(state, bWhile, bBegin);
+    int bIfRight  = spawnBlock(state.blocks, state.blockTemplates[4], state, startX, startY);
+    int bAddRight = spawnBlock(state.blocks, state.blockTemplates[5], state, startX, startY);
+
+    int bIfLeft   = spawnBlock(state.blocks, state.blockTemplates[4], state, startX, startY);
+    int bAddLeft  = spawnBlock(state.blocks, state.blockTemplates[5], state, startX, startY);
+    // Change the second "if" and "+=" to move Left
+    for (Block& b : state.blocks)
+    {
+        if (b.id == bIfLeft) { b.arguments = { "KEY_LEFT" }; b.label = "if (IsKeyDown(KEY_LEFT))"; }
+        if (b.id == bAddLeft) { b.arguments = { "x", "-5" }; b.label = "x += -5;"; }
+    }
+
+    int bBegin  = spawnBlock(state.blocks, state.blockTemplates[6], state, startX, startY);
+    int bClear  = spawnBlock(state.blocks, state.blockTemplates[7], state, startX, startY);
+    int bCircle = spawnBlock(state.blocks, state.blockTemplates[8], state, startX, startY);
+    int bText   = spawnBlock(state.blocks, state.blockTemplates[9], state, startX, startY);
+    int bEnd    = spawnBlock(state.blocks, state.blockTemplates[10], state, startX, startY);
+    int bClose  = spawnBlock(state.blocks, state.blockTemplates[11], state, startX, startY);
+
+    connectBelow(state, bInit, bFps);
+    connectBelow(state, bFps, bVarX);
+    connectBelow(state, bVarX, bWhile);
+
+    connectInside(state, bWhile, bIfRight);
+    connectInside(state, bIfRight, bAddRight);
+
+    connectBelow(state, bIfRight, bIfLeft, bWhile);
+    connectInside(state, bIfLeft, bAddLeft);
+
+    connectBelow(state, bIfLeft, bBegin, bWhile);
     connectBelow(state, bBegin, bClear, bWhile);
     connectBelow(state, bClear, bCircle, bWhile);
-    connectBelow(state, bCircle, bEnd, bWhile);
+    connectBelow(state, bCircle, bText, bWhile);
+    connectBelow(state, bText, bEnd, bWhile);
+
     connectBelow(state, bWhile, bClose);
 
     layoutAllBlocks(state);
@@ -117,12 +191,12 @@ static void spawnStarterBlocks(EditorState& state)
 static void spawnTemplateBlocks(EditorState& state)
 {
     float drawPosX = 16.0f;
-    float drawPosY = 48.0f;
+    float drawPosY = 44.0f;
 
     for (int i = 0; i < state.blockTemplates.size(); i++)
     {
         spawnBlock(state.templatePaneBlocks, state.blockTemplates[i], state, drawPosX, drawPosY);
-        drawPosY += 60.0f;
+        drawPosY += 52.0f;
     }
 }
 
@@ -154,6 +228,7 @@ static void renderFrame(SDL_Renderer* renderer, EditorState& state, TTF_TextEngi
     // Template pane in the left side of the window :o
     drawTemplatePane(renderer, state);
     drawTemplatePaneBlocks(renderer, state);
+    drawDraggedStack(renderer, state, textEngine, font);
 
     // Just for Mouse position coordinates :D
     drawDebugOverlay(renderer, state);
@@ -164,7 +239,7 @@ static void renderFrame(SDL_Renderer* renderer, EditorState& state, TTF_TextEngi
 
 #pragma endregion
 
-#pragma region Main Entry Point
+#pragma region Main
 
 // ===================================================================
 // MAIN function
@@ -184,6 +259,7 @@ int main(int argc, char* argv[])
     EditorState state;
 
     SDL_Window* window = SDL_CreateWindow("CuteeBlocks!", int(state.windowWidth), int(state.windowHeight), SDL_WINDOW_RESIZABLE);
+    state.window = window;
     SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, nullptr) : nullptr;
     if (!window || !renderer)
     {

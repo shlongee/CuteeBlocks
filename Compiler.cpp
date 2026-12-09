@@ -142,7 +142,7 @@ BuildResult buildAndRunCpp(const std::string& cppSource, SDL_Process*& runningGa
 		return { false, "Missing 'toolchain/' folder! Put w64devkit & raylib inside it :o", "" };
 	if (toolchain.gppExe.empty())
 		return { false, "Couldn't find w64devkit/bin/g++.exe inside toolchain/ :c", "" };
-	if (toolchain.raylibIncludeDir.empty() || toolchain.raylibIncludeDir.empty())
+	if (toolchain.raylibIncludeDir.empty() || toolchain.raylibLibDir.empty())
 		return { false, "Couldn't find raylib.h or libraylib.a inside toolchain/ :c", "" };
 
 	// If a previous game.exe is still running, close it so Windows lets us overwrite it :3

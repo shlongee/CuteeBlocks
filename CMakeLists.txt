@@ -41,6 +41,8 @@ add_executable (CuteeBlocks
 	"main.cpp"  
 	"Editor.cpp" 
 	"Editor.h"
+	"Compiler.cpp"
+	"Compiler.h" 
 	"${EMBEDDED_FONT_CPP}"
 )
 

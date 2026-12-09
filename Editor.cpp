@@ -1,4 +1,5 @@
 #include "Editor.h"
+#include "Compiler.h"
 #include <algorithm>
 #include <cmath>
 #include <SDL3_ttf/SDL_ttf.h>
@@ -121,6 +122,82 @@ static int findTopBlockAt(const EditorState& state, SDL_FPoint worldPos)
     return -1;
 }
 
+// Split `format` at every "{}" into static pieces 
+// (always returns args.size() + 1 strings!)
+static void splitFormatParts(const std::string& format, std::vector<std::string>& outStaticParts)
+{
+    outStaticParts.clear();
+    size_t pos = 0;
+    while (true)
+    {
+        size_t found = format.find("{}", pos);
+        if (found == std::string::npos)
+        {
+            outStaticParts.push_back(format.substr(pos));
+            break;
+        }
+        outStaticParts.push_back(format.substr(pos, found - pos));
+        pos = found + 2;
+    }
+}
+
+// Plugs `argmunets` into `format`s "{}" placeholders to build the C++ line
+static std::string buildBlockCode(const std::string& format, const std::vector<std::string>& arguments)
+{
+    std::vector<std::string> parts;
+    splitFormatParts(format, parts);
+
+    std::string result = parts[0];
+    for (int i = 0; i < int(arguments.size()) && (i + 1) < int(parts.size()); i++)
+    {
+        result += arguments[i];
+        result += parts[i + 1];
+    }
+    return result;
+}
+
+// Free all cached SDL_ttf text objects owned by a Block
+static void destroyBlockTexts(Block& b)
+{
+    for (TTF_Text* text : b.staticTexts)
+        if (text) TTF_DestroyText(text);
+    b.staticTexts.clear();
+
+    for (TTF_Text* text : b.argumentTexts)
+        if (text) TTF_DestroyText(text);
+    b.argumentTexts.clear();
+}
+
+static int moveCursorLeftUtf8(const std::string& string, int pos)
+{
+    if (pos <= 0)
+        return 0;
+    pos--;
+    while (pos > 0 && (static_cast<unsigned char>(string[pos]) & 0xC0) == 0x80)
+        pos--;
+    return pos;
+}
+
+static int moveCursorRightUtf8(const std::string& string, int pos)
+{
+    int length = int(string.size());
+    if (pos >= length)
+        return length;
+    pos++;
+    while (pos < length && (static_cast<unsigned char>(string[pos]) & 0xC0) == 0x80)
+        pos++;
+    return pos;
+}
+
+// Remove the last UTF-8 character from a string (for Backspace :3)
+static void eraseLastUtf8Char(std::string& string)
+{
+    while (!string.empty() && (static_cast<unsigned char>(string.back()) & 0xC0) == 0x80)
+        string.pop_back();
+    if (!string.empty())
+        string.pop_back();
+}
+
 struct SnapTarget
 {
     bool valid = false;
@@ -177,6 +254,14 @@ static SnapTarget findSnapTarget(const EditorState& state, int draggedId)
 
 #pragma region Sync
 
+// Keeps the Run button tucked in the top-right corner of the canvas
+static void syncRunButton(EditorState& state)
+{
+    float buttonWidth = 104.0f;
+    float buttonX = std::max(state.templatePane.w + 12.0f, state.dividerX - buttonWidth - 12.0f);
+    state.runButton = { buttonX, 10.0f, buttonWidth, 32.0f };
+}
+
 // Update codePane values
 static void syncCodePane(EditorState& state)
 {
@@ -189,6 +274,7 @@ static void syncCodePane(EditorState& state)
     );
 
     state.codePane = { state.dividerX, 0.0f, state.windowWidth - state.dividerX, state.windowHeight };
+    syncRunButton(state);
 }
 
 // Update descriptionBar values
@@ -219,13 +305,13 @@ static void syncUI(EditorState& state)
 #pragma region Rendering
 
 
-// Drawing Description Bar
-static void drawDescriptionBar(SDL_Renderer* renderer, const EditorState& state, const Block& b)
+// Drawing Description Bar & Build Status Bar at the bottom
+static void drawStatusBar(SDL_Renderer* renderer, const EditorState& state, const std::string& text, SDL_Color textColor)
 {
     SDL_SetRenderDrawColor(renderer, 0, 0, 67, 255);
     SDL_RenderFillRect(renderer, &state.descriptionBar);
-    SDL_SetRenderDrawColor(renderer, 255, 0, 255, 255);
-    SDL_RenderDebugText(renderer, state.descriptionBar.x + 6.0f, state.descriptionBar.y + 13.0f, b.info.c_str());
+    SDL_SetRenderDrawColor(renderer, textColor.r, textColor.g, textColor.b, textColor.a);
+    SDL_RenderDebugText(renderer, state.descriptionBar.x + 6.0f, state.descriptionBar.y + 11.0f, text.c_str());
 }
 
 // Recursively walk a Block chain and push indented C++ lines + matching Block IDs
@@ -264,6 +350,98 @@ static void collectCodeLines(const EditorState& state, int startId, int indent,
     }
 }
 
+// Returns indices of all root stacks sortedd top-to-bottom by their Y position
+static std::vector<int> getSortedRootIndices(const EditorState& state)
+{
+    // Sorting is in range of rootIndices.begin (first) position and rootIndices.end (last position)
+    // [&]... is called the lambda expression. 
+    // It's used as a short unnamed (undefined) function to not define a separate named function outside this place
+    // it actually consists of all the parts of a basic function -> [](`parameter list`) {`body`;}  <- semicolons are used in the body
+    // the symbol in square brackets is called the capture clause, it defines what this unnamed function may access from outside
+    // & -- specifies that this function may read and modify any local variable from the outside function: drawCodePane(SDL_Renderer*, EditorState&)
+    // indexA and indexB are the values from the sortedIndices, that the std::sort decides to compare
+    // std::sort picks values based on the Introsort algorithm, for example: indexA = rootIndices[1]; indexB = rootIndices[0]
+    // `return` sends True or False from the lambda back to the std::sort
+    // True tells std::sort: "indexA belongs Before indexB in the final sorted list" (and False means it does not)
+    std::vector<int> rootIndices;
+    for (int i = 0; i < int(state.blocks.size()); i++)
+        if (state.blocks[i].prevId == -1 && state.blocks[i].parentId == -1)
+            rootIndices.push_back(i);
+
+    std::sort(rootIndices.begin(), rootIndices.end(), [&](int indexA, int indexB) {
+        return state.blocks[indexA].rect.y < state.blocks[indexB].rect.y;
+    });
+
+    return rootIndices;
+}
+
+// Build the full compilable C++ file string from all connected Block trees
+static std::string generateCppSource(const EditorState& state)
+{
+    std::vector<int> rootIndices = getSortedRootIndices(state);
+    std::vector<std::string> lines;
+    std::vector<int> dummyIds;
+
+    for (int rootIndex : rootIndices)
+        collectCodeLines(state, state.blocks[rootIndex].id, 1, lines, dummyIds);
+
+    std::string source = "#include <raylib.h>\n\nint main() {\n";
+    for (const std::string& line : lines)
+        source += line + "\n";
+    source += " return 0;\n}\n";
+    return source;
+}
+
+// Cute tactile Run button with drop shadow, hover highlight and a cool triangle icon! :D
+static void drawRunButton(SDL_Renderer* renderer, const EditorState& state)
+{
+    SDL_FPoint mousePos = { state.mousePosX, state.mousePosY };
+    bool hovered = SDL_PointInRectFloat(&mousePos, &state.runButton);
+
+    float pressOffset = (state.runButtonPressed && hovered) ? 2.0f : 0.0f;
+    SDL_FRect button = {
+        state.runButton.x,
+        state.runButton.y + pressOffset,
+        state.runButton.w,
+        state.runButton.h
+    };
+
+    // Soft dark drop shadow underneath the button :>
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_FRect shadow = { button.x + 2.0f, state.runButton.y + 4.0f, button.w, button.h };
+    SDL_SetRenderDrawColor(renderer, 10, 12, 35, 180);
+    SDL_RenderFillRect(renderer, &shadow);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+
+    // Minty-green fill that brightens when hovered!
+    if (hovered)
+        SDL_SetRenderDrawColor(renderer, 75, 225, 155, 255);
+    else
+        SDL_SetRenderDrawColor(renderer, 50, 195, 130, 255);
+    SDL_RenderFillRect(renderer, &button);
+
+    // Crisp outline that glows bright white on hover!
+    if (hovered)
+        SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+    else
+        SDL_SetRenderDrawColor(renderer, 120, 240, 185, 255);
+    SDL_RenderRect(renderer, &button);
+
+    // Cute "Play" triangle using 3 gpu vertices
+    float triangleX = button.x + 18.0f;
+    float triangleY = button.y + 9.0f;
+    SDL_Vertex triangle[3] = {
+        { { triangleX, triangleY },{ 1.0f, 1.0f, 1.0f, 1.0f },{ 0.0f, 0.0f } },
+        { { triangleX, triangleY + 14.0f },{ 1.0f, 1.0f, 1.0f, 1.0f },{ 0.0f, 0.0f } },
+        { { triangleX + 12.0f, triangleY + 7.0f },{ 1.0f, 1.0f, 1.0f, 1.0f },{ 0.0f, 0.0f } }
+    };
+    SDL_RenderGeometry(renderer, nullptr, triangle, 3, nullptr, 0);
+
+    // "Run" label next to the triangle
+    SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+    SDL_RenderDebugText(renderer, button.x + 42.0f, button.y + 12.0f, "Run");
+}
+
 // ===================================================================
 // Code Pane function
 // ===================================================================
@@ -285,25 +463,7 @@ void drawCodePane(SDL_Renderer* renderer, EditorState& state)
     lineY += state.lineStep;
 
     // Collect root stacks (blocks not attached under or inside anything) and sort roots by Y
-    std::vector<int> rootIndices;
-    for (int i = 0; i < int(state.blocks.size()); i++)
-        if (state.blocks[i].prevId == -1 && state.blocks[i].parentId == -1)
-            rootIndices.push_back(i);
-
-    // Sort those positions by each Block's Y position (smaller Y means higher on screen
-    // Sorting is in range of rootIndices.begin (first) position and rootIndices.end (last position)
-    // [&]... is called the lambda expression. 
-    // It's used as a short unnamed (undefined) function to not define a separate named function outside this place
-    // it actually consists of all the parts of a basic function -> [](`parameter list`) {`body`;}  <- semicolons are used in the body
-    // the symbol in square brackets is called the capture clause, it defines what this unnamed function may access from outside
-    // & -- specifies that this function may read and modify any local variable from the outside function: drawCodePane(SDL_Renderer*, EditorState&)
-    // idxA and idxB are the values from the sortedIndices, that the std::sort decides to compare
-    // std::sort picks values based on the Introsort algorithm, for example: idxA = rootIndices[1]; idxB = rootIndices[0]
-    // `return` sends True or False from the lambda back to the std::sort
-    // True tells std::sort: "idxA belongs Before idxB in the final sorted list" (and False means it does not)
-    std::sort(rootIndices.begin(), rootIndices.end(), [&](int idxA, int idxB) {
-        return state.blocks[idxA].rect.y < state.blocks[idxB].rect.y;
-    });
+    std::vector<int> rootIndices = getSortedRootIndices(state);
 
     // Generate indented C++ lines from each root stack's tree! :D
     std::vector<std::string> lines;
@@ -328,6 +488,7 @@ void drawCodePane(SDL_Renderer* renderer, EditorState& state)
     }
 
     SDL_RenderDebugText(renderer, state.dividerX + 16.0f, lineY, "}");
+    drawRunButton(renderer, state);
 }
 
 // ===================================================================
@@ -335,13 +496,24 @@ void drawCodePane(SDL_Renderer* renderer, EditorState& state)
 // ===================================================================
 void drawTemplatePane(SDL_Renderer* renderer, EditorState& state)
 {
-    // Draw Template Pane background
-    SDL_SetRenderDrawColor(renderer, 0, 0, 67, 255);
+    bool isDeleteZone = (state.draggedId != -1 && state.mousePosX <= state.templatePane.w);
+
+    if (isDeleteZone)
+        SDL_SetRenderDrawColor(renderer, 95, 20, 40, 255);
+    else
+        SDL_SetRenderDrawColor(renderer, 0, 0, 67, 255);
     SDL_RenderFillRect(renderer, &state.templatePane);
 
-    // Draw text
-    SDL_SetRenderDrawColor(renderer, 255, 255, 0, 255);
-    SDL_RenderDebugText(renderer, 16.0f, 16.0f, "Existing Block templates:");
+    if (isDeleteZone)
+    {
+        SDL_SetRenderDrawColor(renderer, 255, 130,145, 255);
+        SDL_RenderDebugText(renderer, 16.0f, 16.0f, "Drop here to delete! :3");
+    }
+    else
+    {
+        SDL_SetRenderDrawColor(renderer, 255, 255, 0, 255);
+        SDL_RenderDebugText(renderer, 16.0f, 16.0f, "Block templates that you can take :D");
+    }
 }
 void drawTemplatePaneBlocks(SDL_Renderer* renderer, const EditorState& state)
 {
@@ -365,6 +537,198 @@ void drawTemplatePaneBlocks(SDL_Renderer* renderer, const EditorState& state)
     }
 }
 
+// Create/update cached TTF_Text objects for each static part & editable pill
+// (also measures exact pixel positions and auto-fits the Block's width! :D)
+static void syncBlockVisualParts(Block& b, TTF_TextEngine* textEngine, TTF_Font* font)
+{
+    if (!textEngine || !font)
+        return;
+
+    std::vector<std::string> staticStrings;
+    splitFormatParts(b.codeFormat, staticStrings);
+
+    // Create static text objects once
+    if (b.staticTexts.size() != staticStrings.size())
+    {
+        for (TTF_Text* text : b.staticTexts)
+            if (text) TTF_DestroyText(text);
+        b.staticTexts.assign(staticStrings.size(), nullptr);
+
+        for (int i = 0; i < int(staticStrings.size()); i++)
+            if (!staticStrings[i].empty())
+            {
+                b.staticTexts[i] = TTF_CreateText(textEngine, font, staticStrings[i].c_str(), staticStrings[i].size());
+                if (b.staticTexts[i])
+                    TTF_SetTextColor(b.staticTexts[i], 255, 255, 255, 255);
+            }
+    }
+
+    // Create or update text objects of editable argument pill 
+    if (b.argumentTexts.size() != b.arguments.size())
+    {
+        for (TTF_Text* text : b.argumentTexts)
+            if (text) TTF_DestroyText(text);
+        b.argumentTexts.assign(b.arguments.size(), nullptr);
+    }
+
+    for (int i = 0; i < int(b.arguments.size()); i++)
+    {
+        if (!b.argumentTexts[i])
+            b.argumentTexts[i] = TTF_CreateText(textEngine, font, b.arguments[i].c_str(), b.arguments[i].size());
+        else
+            TTF_SetTextString(b.argumentTexts[i], b.arguments[i].c_str(), b.arguments[i].size());
+    }
+
+    // Measure left-to-right and record local offsets relative to (b.rect.x, b.rect.y)
+    b.staticLocalX.resize(staticStrings.size());
+    b.argumentLocalRects.resize(b.arguments.size());
+
+    float currentX = 12.0f;
+    float pillY = (b.kind == BlockKind::Container) ? 8.0f : 10.0f;
+    float pillH = 28.0f;
+
+    for (int i = 0; i < int(staticStrings.size()); i++)
+    {
+        b.staticLocalX[i] = currentX;
+        if (b.staticTexts[i])
+        {
+            int w = 0, h = 0;
+            if (TTF_GetTextSize(b.staticTexts[i], &w, &h))
+                currentX += float(w);
+        }
+
+        if (i < int(b.arguments.size()))
+        {
+            currentX += 4.0f;
+            int argumentW = 0, argumentH = 0;
+            if (b.argumentTexts[i] && !b.arguments[i].empty())
+                TTF_GetTextSize(b.argumentTexts[i], &argumentW, &argumentH);
+
+            float pillW = std::max(26.0f, float(argumentW) + 12.0f);
+            b.argumentLocalRects[i] = { currentX, pillY, pillW, pillH };
+            currentX += pillW + 4.0f;
+        }
+    }
+
+    b.rect.w = std::max(60.0f, currentX + 12.0f);
+    b.partsNeedToUpdate = false;
+}
+
+static void drawSingleBlock(SDL_Renderer* renderer, const EditorState& state, Block& b, TTF_TextEngine* textEngine, TTF_Font* font)
+{
+    if (b.partsNeedToUpdate)
+        syncBlockVisualParts(b, textEngine, font);
+
+    // Camera-shifted view :)
+    SDL_FRect camRect = { b.rect.x - state.camX, b.rect.y - state.camY, b.rect.w, b.rect.h };
+    SDL_SetRenderDrawColor(renderer, b.color.r, b.color.g, b.color.b, b.color.a);
+
+    if (b.kind == BlockKind::Container)
+    {
+        // Draw C-shape out of 3 filled rectangles: Header + Left Spine + Footer
+        SDL_FRect header = { camRect.x, camRect.y, camRect.w, CONTAINER_HEADER_H };
+        SDL_FRect spine = { camRect.x, camRect.y + CONTAINER_HEADER_H, CONTAINER_SPINE_W, b.innerHeight };
+        SDL_FRect footer = { camRect.x, camRect.y + CONTAINER_HEADER_H + b.innerHeight, camRect.w, CONTAINER_FOOTER_H };
+
+        SDL_RenderFillRect(renderer, &header);
+        SDL_RenderFillRect(renderer, &spine);
+        SDL_RenderFillRect(renderer, &footer);
+
+        if (b.selected)
+        {
+            // Seamless C-shaped outline from 9 connected points! THis iS EPIC!!!
+            float x = camRect.x, y = camRect.y, w = camRect.w, h = camRect.h; // just for convenience
+            SDL_FPoint outline[9] = {
+                { x, y },
+                { x + w, y },
+                { x + w, y + CONTAINER_HEADER_H },
+                { x + CONTAINER_SPINE_W, y + CONTAINER_HEADER_H },
+                { x + CONTAINER_SPINE_W, y + h - CONTAINER_FOOTER_H },
+                { x + w, y + h - CONTAINER_FOOTER_H },
+                { x + w, y + h },
+                { x, y + h },
+                { x, y }
+            };
+            SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+            SDL_RenderLines(renderer, outline, 9);
+        }
+    }
+    else
+    {
+        SDL_RenderFillRect(renderer, &camRect);
+
+        // White outline if selected
+        if (b.selected)
+        {
+            SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+            SDL_RenderRect(renderer, &camRect);
+        }
+    }
+
+    // Draw static text segments + editable argument pills
+    float textOffsetY = (b.kind == BlockKind::Container) ? 12.0f : 14.0f;
+
+    for (int i = 0; i < int(b.staticTexts.size()); i++)
+    {
+        if (b.staticTexts[i])
+            TTF_DrawRendererText(b.staticTexts[i], camRect.x + b.staticLocalX[i], camRect.y + textOffsetY);
+    }
+
+    for (int i = 0; i < int(b.argumentLocalRects.size()); i++)
+    {
+        const SDL_FRect& localPill = b.argumentLocalRects[i];
+        SDL_FRect pill = { camRect.x + localPill.x, camRect.y + localPill.y, localPill.w, localPill.h };
+        bool isEditingThis = (state.editingBlockId == b.id && state.editingArgumentIndex == i);
+
+        if (isEditingThis)
+        {
+            // Bright white active input box + cyan focus border
+            SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+            SDL_RenderFillRect(renderer, &pill);
+            SDL_SetRenderDrawColor(renderer, 90, 220, 255, 255);
+            SDL_RenderRect(renderer, &pill);
+
+            if (b.argumentTexts[i])
+            {
+                TTF_SetTextColor(b.argumentTexts[i], 20, 24, 55, 255);
+                TTF_DrawRendererText(b.argumentTexts[i], pill.x + 6.0f, camRect.y + textOffsetY);
+            }
+
+            // Blinking caret at the `editingCursorPos`
+            if (((SDL_GetTicks() - state.cursorResetTick) / 500) % 2 == 0)
+            {
+                int prefixW = 0, prefixH = 0;
+                if (font && state.editingCursorPos > 0)
+                {
+                    int clampedPos = std::clamp(state.editingCursorPos, 0, int(b.arguments[i].size()));
+                    TTF_GetStringSize(font, b.arguments[i].c_str(), size_t(clampedPos), &prefixW, &prefixH);
+                }
+
+                float cursorX = pill.x + 6.0f + float(prefixW);
+                SDL_FRect cursor = { cursorX, pill.y + 4.0f, 2.0f, pill.h - 8.0f };
+                SDL_SetRenderDrawColor(renderer, 20, 24, 55, 255);
+                SDL_RenderFillRect(renderer, &cursor);
+            }
+        }
+        else
+        {
+            // Translucent dark pill with soft white outline
+            SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(renderer, 15, 18, 45, 140);
+            SDL_RenderFillRect(renderer, &pill);
+            SDL_SetRenderDrawColor(renderer, 255, 255, 255, 140);
+            SDL_RenderRect(renderer, &pill);
+            SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+
+            if (b.argumentTexts[i])
+            {
+                TTF_SetTextColor(b.argumentTexts[i], 255, 255, 255, 255);
+                TTF_DrawRendererText(b.argumentTexts[i], pill.x + 6.0f, camRect.y + textOffsetY);
+            }
+        }
+    }
+}
+
 // ===================================================================
 // Block rendering function!
 // ===================================================================
@@ -373,74 +737,12 @@ void drawBlocks(SDL_Renderer* renderer, EditorState& state, TTF_TextEngine* text
     // Zoom in/out before drawing world-space Blocks
     SDL_SetRenderScale(renderer, state.zoom, state.zoom);
 
-    // `Block&` edits the real item, `const Block&` just reads it without copying!
     for (Block& b : state.blocks) // for each b in blocks
     {
-        // Create the text object once when first drawn; Fit Block width to real font size!
-        if (!b.textObj && textEngine && font && !b.label.empty())
-        {
-            b.textObj = TTF_CreateText(textEngine, font, b.label.c_str(), b.label.size());
-            if (b.textObj)
-            {
-                TTF_SetTextColor(b.textObj, 255, 255, 255, 255);
-                int textW = 0;
-                int textH = 0;
-                if (TTF_GetTextSize(b.textObj, &textW, &textH))
-                    b.rect.w = std::max(60.0f, float(textW) + 24.0f);
-            }
-        }
+        if (state.draggedId != -1 && isInSubtree(state, state.draggedId, b.id))
+            continue; // Drawn on top of sidebars later by drawDraggedStack :)
 
-        // Camera-shifted view :)
-        SDL_FRect camRect = { b.rect.x - state.camX, b.rect.y - state.camY, b.rect.w, b.rect.h };
-        SDL_SetRenderDrawColor(renderer, b.color.r, b.color.g, b.color.b, b.color.a);
-
-        if (b.kind == BlockKind::Container)
-        {
-            // Draw C-shape out of 3 filled rectangles: Header + Left Spine + Footer
-            SDL_FRect header = { camRect.x, camRect.y, camRect.w, CONTAINER_HEADER_H };
-            SDL_FRect spine = { camRect.x, camRect.y + CONTAINER_HEADER_H, CONTAINER_SPINE_W, b.innerHeight };
-            SDL_FRect footer = { camRect.x, camRect.y + CONTAINER_HEADER_H + b.innerHeight, camRect.w, CONTAINER_FOOTER_H };
-
-            SDL_RenderFillRect(renderer, &header);
-            SDL_RenderFillRect(renderer, &spine);
-            SDL_RenderFillRect(renderer, &footer);
-
-            if (b.selected)
-            {
-                // Seamless C-shaped outline from 9 connected points! THis iS EPIC!!!
-                float x = camRect.x, y = camRect.y, w = camRect.w, h = camRect.h; // just for convenience
-                SDL_FPoint outline[9] = {
-                    { x, y },
-                    { x + w, y },
-                    { x + w, y + CONTAINER_HEADER_H },
-                    { x + CONTAINER_SPINE_W, y + CONTAINER_HEADER_H },
-                    { x + CONTAINER_SPINE_W, y + h - CONTAINER_FOOTER_H },
-                    { x + w, y + h - CONTAINER_FOOTER_H },
-                    { x + w, y + h },
-                    { x, y + h },
-                    { x, y }
-                };
-                SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-                SDL_RenderLines(renderer, outline, 9);
-            }
-
-            if (b.textObj)
-                TTF_DrawRendererText(b.textObj, camRect.x + 12.0f, camRect.y + 12.0f);
-        }
-        else
-        {
-            SDL_RenderFillRect(renderer, &camRect);
-
-            // White outline if selected
-            if (b.selected)
-            {
-                SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-                SDL_RenderRect(renderer, &camRect);
-            }
-
-            if (b.textObj)
-                TTF_DrawRendererText(b.textObj, camRect.x + 12.0f, camRect.y + 14.0f);
-        }
+        drawSingleBlock(renderer, state, b, textEngine, font);
     }
 
     // Draw a glowing (in the future with epic bloom) snap preview bar while dragging near a valid slot :D
@@ -458,19 +760,63 @@ void drawBlocks(SDL_Renderer* renderer, EditorState& state, TTF_TextEngine* text
     // Reset scale back to 1.0x so UI elements draw at normal screen size!
     SDL_SetRenderScale(renderer, 1.0f, 1.0f);
 
-    // Drawing Description bar for last selected block or on Hover
+    // Drawing Description bar for last selected/hovered block, or Drawing lates build status :3
     int descIndex = findBlockIndexById(state, state.selectedIdLast);
-
     if (descIndex == -1)
         descIndex = findBlockIndexById(state, state.hoveredId);
 
     if (descIndex != -1)
-        drawDescriptionBar(renderer, state, state.blocks[descIndex]);
+        drawStatusBar(renderer, state, state.blocks[descIndex].info, {255, 0, 255, 255 });
+    else if (!state.buildStatusText.empty())
+    {
+        SDL_Color statusColor = state.buildStatusError 
+            ? SDL_Color{ 255, 110, 120, 255 } 
+            : SDL_Color{ 110, 225, 175, 255 };
+        drawStatusBar(renderer, state, state.buildStatusText, statusColor);
+    }
+}
+
+void drawDraggedStack(SDL_Renderer* renderer, EditorState& state, TTF_TextEngine* textEngine, TTF_Font* font)
+{
+    if (state.draggedId == -1)
+        return;
+
+    SDL_SetRenderScale(renderer, state.zoom, state.zoom);
+
+    for (Block& b : state.blocks)
+        if (isInSubtree(state, state.draggedId, b.id))
+            drawSingleBlock(renderer, state, b, textEngine, font);
+
+    SDL_SetRenderScale(renderer, 1.0f, 1.0f);
 }
 
 #pragma endregion
 
 #pragma region Block Actions
+
+static void startEditingArgument(EditorState& state, int blockId, int argumentIndex)
+{
+    state.editingBlockId = blockId;
+    state.editingArgumentIndex = argumentIndex;
+
+    int index = findBlockIndexById(state, blockId);
+    if (index != -1 && argumentIndex >= 0 && argumentIndex < int(state.blocks[index].arguments.size()))
+        state.editingCursorPos = int(state.blocks[index].arguments[argumentIndex].size());
+
+    state.cursorResetTick = SDL_GetTicks();
+
+    if (state.window)
+        SDL_StartTextInput(state.window);
+}
+
+static void stopEditingArgument(EditorState& state)
+{
+    if (state.editingBlockId != -1 && state.window)
+        SDL_StopTextInput(state.window);
+
+    state.editingBlockId = -1;
+    state.editingArgumentIndex = -1;
+}
 
 // Update `parentId` for a block and every block snapped below it in the same chain
 static void setParentForChain(EditorState& state, int startId, int newParentId)
@@ -644,13 +990,16 @@ void layoutAllBlocks(EditorState& state)
 // ===================================================================
 int spawnBlock(std::vector<Block>& blocks, const BlockTemplate& tmplt, EditorState& state, float x, float y)
 {
+    std::string combinedLabel = buildBlockCode(tmplt.codeFormat, tmplt.defaultArguments);
     // Fit Block width to its label text: 8px per char + 12px padding on each side, min 60px!
-    float widthAutoFitting = std::max(60.0f, (float)tmplt.label.size() * 8.0f + 24.0f);
+    float widthAutoFitting = std::max(60.0f, float(combinedLabel.size()) * 8.0f + 24.0f);
 
     Block b{};
     b.rect = { x, y, widthAutoFitting, BLOCK_HEIGHT };
     b.color = tmplt.color;
-    b.label = tmplt.label;
+    b.label = combinedLabel;
+    b.codeFormat = tmplt.codeFormat;
+    b.arguments = tmplt.defaultArguments;
     b.info = tmplt.info;
     b.docUrl = tmplt.docUrl;
     b.id = state.nextId++;
@@ -672,15 +1021,15 @@ static void deleteBlock(EditorState& state)
     // For every Block that was selected
     for (int id : toDeleteIds)
     {
+        if (id == state.editingBlockId)
+            stopEditingArgument(state);
+
         // Unlink Block from everything
         unlinkBlockCompletely(state, id);
         // Free its cached SDL_ttf text objects
         int index = findBlockIndexById(state, id);
-        if (index != -1 && state.blocks[index].textObj)
-        {
-            TTF_DestroyText(state.blocks[index].textObj);
-            state.blocks[index].textObj = nullptr;
-        }
+        if (index != -1)
+            destroyBlockTexts(state.blocks[index]);
     }
 
     std::erase_if(state.blocks, [](const Block& block) { return block.selected; });
@@ -693,6 +1042,33 @@ static void deleteBlock(EditorState& state)
     state.selectedIdLast = -1;
 
     // Reposition all the existing blocks
+    layoutAllBlocks(state);
+}
+
+// Deletes `rootId` and all blocks attached below/inside it
+static void deleteStackById(EditorState& state, int rootId)
+{
+    std::vector<int> toDeleteIds;
+    collectStackIds(state, rootId, toDeleteIds);
+
+    for (int id : toDeleteIds)
+    {
+        if (id == state.editingBlockId)
+            stopEditingArgument(state);
+
+        unlinkBlockCompletely(state, id);
+        int index = findBlockIndexById(state, id);
+        if (index != -1)
+            destroyBlockTexts(state.blocks[index]);
+    }
+
+    std::erase_if(state.blocks, [&](const Block& b) {
+        return std::find(toDeleteIds.begin(), toDeleteIds.end(), b.id) != toDeleteIds.end();
+    });
+
+    state.hoveredId = -1;
+    state.draggedId = -1;
+    state.selectedIdLast = -1;
     layoutAllBlocks(state);
 }
 
@@ -716,24 +1092,6 @@ static void selectBlockFromCodePane(float clickY, EditorState& state)
         if (isMatch)
             state.selectedIdLast = b.id;
     }
-}
-
-// Spawn Blocks by clicking on them in the Template Pane
-static void spawnBlockFromTemplatePane(float clickX, float clickY, EditorState& state)
-{
-    SDL_FPoint clickPos = { clickX, clickY };
-    // Spawn in the middle of the window at any camPos and zoom
-    SDL_FPoint spawnPos = screenToWorld(state.templatePane.w + (state.windowWidth - state.codePane.w - state.templatePane.w) / 2.0f, state.windowHeight / 2.0f, state);;
-
-    for (int i = int(state.templatePaneBlocks.size()) - 1; i >= 0; i--)
-    {
-        if (SDL_PointInRectFloat(&clickPos, &state.templatePaneBlocks[i].rect))
-        {
-            spawnBlock(state.blocks, state.blockTemplates[i], state, spawnPos.x, spawnPos.y);
-            layoutAllBlocks(state);
-        }
-    }
-    
 }
 
 // Pop clicked Block to front (end of vector array) and start dragging it
@@ -807,22 +1165,31 @@ static void snapDraggedBlock(EditorState& state)
     bringStackToFront(state, findRootId(state, snap.targetId));
 }
 
+// Compiles the current Block tree into generated_project/game.exe and launches it!
+static void triggerBuildAndRun(EditorState& state)
+{
+    std::string cppSource = generateCppSource(state);
+    BuildResult result = buildAndRunCpp(cppSource, state.runningGameProcess);
+    state.buildStatusText = result.statusText;
+    state.buildStatusError = !result.success;
+}
+
 // Unload Block's Text objects from memory
 void cleanupEditor(EditorState& state)
 {
+    stopEditingArgument(state);
+
     for (Block& b : state.blocks)
-        if (b.textObj)
-        {
-            TTF_DestroyText(b.textObj);
-            b.textObj = nullptr;
-        }
+        destroyBlockTexts(b);
 
     for (Block& b : state.templatePaneBlocks)
-        if (b.textObj)
-        {
-            TTF_DestroyText(b.textObj);
-            b.textObj = nullptr;
-        }
+        destroyBlockTexts(b);
+
+    if (state.runningGameProcess)
+    {
+        SDL_DestroyProcess(state.runningGameProcess);
+        state.runningGameProcess = nullptr;
+    }
 }
 
 #pragma endregion
@@ -832,12 +1199,22 @@ void cleanupEditor(EditorState& state)
 // Left Mouse Button Click DOWN
 static void handleLeftMouseDown(const SDL_MouseButtonEvent& button, EditorState& state)
 {
+    stopEditingArgument(state);
+
     // Reset Blocks selection if shift is not being held
     if (!(SDL_GetModState() & SDL_KMOD_SHIFT))
     {
         state.selectedIdLast = -1;
         for (Block& b : state.blocks)
             b.selected = false;
+    }
+
+    // Check click on the Run button
+    SDL_FPoint clickPos = { button.x, button.y };
+    if (SDL_PointInRectFloat(&clickPos, &state.runButton))
+    {
+        state.runButtonPressed = true;
+        return;
     }
 
     // If clicked on the codePane divider
@@ -854,10 +1231,39 @@ static void handleLeftMouseDown(const SDL_MouseButtonEvent& button, EditorState&
         return;
     }
 
-    // If clicked in the Template Pane zone
+    // If clicked in the Template Pane zone -> spawn Block under cursor and drag it out :3
     if (button.x <= state.templatePane.w)
     {
-        spawnBlockFromTemplatePane(button.x, button.y, state);
+        for (int i = int(state.templatePaneBlocks.size()) - 1; i >= 0; i--)
+        {
+            const SDL_FRect& templateRect = state.templatePaneBlocks[i].rect;
+            if (SDL_PointInRectFloat(&clickPos, &templateRect))
+            {
+                SDL_FPoint worldClickPos = screenToWorld(button.x, button.y, state);
+                float offsetX = (button.x - templateRect.x) / state.zoom;
+                float offsetY = (button.y - templateRect.y) / state.zoom;
+
+                int newId = spawnBlock(
+                    state.blocks,
+                    state.blockTemplates[i],
+                    state,
+                    worldClickPos.x - offsetX,
+                    worldClickPos.y - offsetY
+                );
+                layoutAllBlocks(state);
+
+                int newIndex = findBlockIndexById(state, newId);
+                if (newIndex != -1)
+                    state.blocks[newIndex].selected = true;
+
+                state.grabOffsetX = offsetX;
+                state.grabOffsetY = offsetY;
+                state.draggedId = newId;
+                state.hoveredId = newId;
+                state.selectedIdLast = newId;
+                break;
+            }
+        }
         return;
     }
 
@@ -881,16 +1287,55 @@ static void handleLeftMouseDown(const SDL_MouseButtonEvent& button, EditorState&
         return;
     }
 
-    startDraggingBlock(state, hitIndex, worldClickPos);
+    // Check if clicked directly inside an editable argument pill
+    Block& hitBlock = state.blocks[hitIndex];
+    SDL_FPoint localClick = { worldClickPos.x - hitBlock.rect.x, worldClickPos.y - hitBlock.rect.y };
+    for (int i = 0; i < int(hitBlock.argumentLocalRects.size()); i++)
+        if (SDL_PointInRectFloat(&localClick, &hitBlock.argumentLocalRects[i]))
+        {
+            hitBlock.selected = true;
+            state.selectedIdLast = hitBlock.id;
+            startEditingArgument(state, hitBlock.id, i);
+            return;
+        }
+
+    // Just select the Block first; only detach & drag once the mouse moves >= 5 px! :D
+    hitBlock.selected = true;
+    state.selectedIdLast = hitBlock.id;
+    state.grabOffsetX = worldClickPos.x - hitBlock.rect.x;
+    state.grabOffsetY = worldClickPos.y - hitBlock.rect.y;
+    state.pendingDragId = hitBlock.id;
+    state.pressMouseX = button.x;
+    state.pressMouseY = button.y;
 }
 
 // Left Mouse Button Click UP
-static void handleLeftMouseUp(EditorState& state)
+static void handleLeftMouseUp(const SDL_MouseButtonEvent& button, EditorState& state)
 {
+    state.pendingDragId = -1;
+
+    if (state.runButtonPressed)
+    {
+        state.runButtonPressed = false;
+        SDL_FPoint releasePos = { button.x, button.y };
+        if (SDL_PointInRectFloat(&releasePos, &state.runButton))
+            triggerBuildAndRun(state);
+        return;
+    }
+
     state.draggingCodePaneDivider = false;
     state.panning = false;
-    snapDraggedBlock(state);
-    state.draggedId = -1;
+
+    if (state.draggedId != -1)
+    {
+        // Delete the dragged stack if released over the Template Pane :3
+        if (button.x <= state.templatePane.w)
+            deleteStackById(state, state.draggedId);
+        else
+            snapDraggedBlock(state);
+
+        state.draggedId = -1;
+    }
 }
 
 // Mouse move handle
@@ -916,6 +1361,25 @@ static void handleMouseMotion(const SDL_MouseMotionEvent& motion, EditorState& s
     {
         state.camX -= motion.xrel / state.zoom;
         state.camY -= motion.yrel / state.zoom;
+    }
+
+    // Start drag and detach from stack when mouse moves 5+ pixels
+    if (state.pendingDragId != -1 && state.draggedId == -1)
+    {
+        float dist = std::hypot(motion.x - state.pressMouseX, motion.y - state.pressMouseY);
+        if (dist >= 5.0f)
+        {
+            int pendingIndex = findBlockIndexById(state, state.pendingDragId);
+            if (pendingIndex != -1)
+            {
+                SDL_FPoint startWorldPos = {
+                    state.blocks[pendingIndex].rect.x + state.grabOffsetX,
+                    state.blocks[pendingIndex].rect.y + state.grabOffsetY,
+                };
+                startDraggingBlock(state, pendingIndex, startWorldPos);
+            }
+            state.pendingDragId = -1;
+        }
     }
 
     // Apply camera-shifted drag offset to the dragged Block's position
@@ -955,6 +1419,121 @@ static void handleMouseWheel(const SDL_MouseWheelEvent& wheel, EditorState& stat
 // Keyboard Key DOWN handle (spawn Blocks with 1 / 2 / 3 at the cursor!)
 static void handleKeyDown(const SDL_KeyboardEvent& key, EditorState& state)
 {
+    // If currently typing inside a pill box, handle text-editing keys first
+    if (state.editingBlockId != -1)
+    {
+        int index = findBlockIndexById(state, state.editingBlockId);
+        if (index == -1 || state.editingArgumentIndex < 0 || state.editingArgumentIndex >= int(state.blocks[index].arguments.size()))
+        {
+            stopEditingArgument(state);
+            return;
+        }
+
+        Block& b = state.blocks[index];
+
+        std::string& argument = b.arguments[state.editingArgumentIndex];
+        state.editingCursorPos = std::clamp(state.editingCursorPos, 0, int(argument.size()));
+
+        switch (key.key)
+        {
+        case SDLK_RETURN:
+        case SDLK_KP_ENTER:
+        case SDLK_ESCAPE:
+            stopEditingArgument(state);
+            break;
+
+        case SDLK_LEFT:
+            state.editingCursorPos = moveCursorLeftUtf8(argument, state.editingCursorPos);
+            state.cursorResetTick = SDL_GetTicks();
+            break;
+
+        case SDLK_RIGHT:
+            state.editingCursorPos = moveCursorRightUtf8(argument, state.editingCursorPos);
+            state.cursorResetTick = SDL_GetTicks();
+            break;
+
+        case SDLK_HOME:
+            state.editingCursorPos = 0;
+            state.cursorResetTick = SDL_GetTicks();
+            break;
+
+        case SDLK_END:
+            state.editingCursorPos = int(argument.size());
+            state.cursorResetTick = SDL_GetTicks();
+            break;
+
+        case SDLK_BACKSPACE:
+            if (SDL_GetModState() & SDL_KMOD_CTRL)
+            {
+                argument.clear();
+                state.editingCursorPos = 0;
+            }
+            else
+            {
+                int prevPos = moveCursorLeftUtf8(argument, state.editingCursorPos);
+                if (prevPos < state.editingCursorPos)
+                {
+                    argument.erase(prevPos, state.editingCursorPos - prevPos);
+                    state.editingCursorPos = prevPos;
+                }
+            }
+            b.label = buildBlockCode(b.codeFormat, b.arguments);
+            b.partsNeedToUpdate = true;
+            state.cursorResetTick = SDL_GetTicks();
+            break;
+
+        case SDLK_DELETE:
+            if (SDL_GetModState() & SDL_KMOD_CTRL)
+            {
+                argument.clear();
+                state.editingCursorPos = 0;
+            }
+            else
+            {
+                int nextPos = moveCursorRightUtf8(argument, state.editingCursorPos);
+                if (nextPos > state.editingCursorPos)
+                    argument.erase(state.editingCursorPos, nextPos - state.editingCursorPos);
+            }
+            b.label = buildBlockCode(b.codeFormat, b.arguments);
+            b.partsNeedToUpdate = true;
+            state.cursorResetTick = SDL_GetTicks();
+            break;
+
+        case SDLK_TAB:
+            if (!b.arguments.empty())
+            {
+                int dir = (SDL_GetModState() & SDL_KMOD_SHIFT) ? -1 : 1;
+                int count = int(b.arguments.size());
+                state.editingArgumentIndex = (state.editingArgumentIndex + dir + count) % count;
+                state.editingCursorPos = int(b.arguments[state.editingArgumentIndex].size());
+                state.cursorResetTick = SDL_GetTicks();
+            }
+            break;
+
+        case SDLK_V:
+            if (SDL_GetModState() & SDL_KMOD_CTRL)
+            {
+                char* clip = SDL_GetClipboardText();
+                if (clip)
+                {
+                    std::string pasted;
+                    for (const char* p = clip; *p; p++)
+                        if (static_cast<unsigned char>(*p) >= 32)
+                            pasted.push_back(*p);
+                    SDL_free(clip);
+
+                    argument.insert(state.editingCursorPos, pasted);
+                    state.editingCursorPos += int(pasted.size());
+                    b.label = buildBlockCode(b.codeFormat, b.arguments);
+                    b.partsNeedToUpdate = true;
+                    state.cursorResetTick = SDL_GetTicks();
+                }
+            }
+            break;
+        }
+        return; // Don't delete blocks or spawn templates while typing :3
+    }
+
     if (key.repeat)
         return;
 
@@ -962,11 +1541,15 @@ static void handleKeyDown(const SDL_KeyboardEvent& key, EditorState& state)
 
     switch (key.key)
     {
-    case SDLK_1: templateNumber = 3; break;
-    case SDLK_2: templateNumber = 4; break;
-    case SDLK_3: templateNumber = 5; break;
-    case SDLK_DELETE:
-    case SDLK_BACKSPACE: deleteBlock(state); break;
+        case SDLK_1: templateNumber = 3; break;
+        case SDLK_2: templateNumber = 4; break;
+        case SDLK_3: templateNumber = 5; break;
+        case SDLK_DELETE:
+        case SDLK_BACKSPACE: deleteBlock(state); break;
+        case SDLK_R:
+            if (SDL_GetModState() & SDL_KMOD_CTRL)
+                triggerBuildAndRun(state);
+            break;
     }
 
     if (templateNumber >= 0 && templateNumber < int(state.blockTemplates.size()))
@@ -974,6 +1557,36 @@ static void handleKeyDown(const SDL_KeyboardEvent& key, EditorState& state)
         spawnBlock(state.blocks, state.blockTemplates[templateNumber], state, state.worldMouseX, state.worldMouseY);
         layoutAllBlocks(state);
     }
+}
+
+// Handle typed characters while editing a Block's argument pill
+static void handleTextInput(const SDL_TextInputEvent& textEvent, EditorState& state)
+{
+    int index = findBlockIndexById(state, state.editingBlockId);
+    if (index == -1)
+        return;
+
+    Block& b = state.blocks[index];
+    if (state.editingArgumentIndex < 0 || state.editingArgumentIndex >= int(b.arguments.size()))
+        return;
+
+    // Filter out control characters (Enter/Tab)
+    std::string clean;
+    for (const char* p = textEvent.text; p && *p; p++)
+        if (static_cast<unsigned char>(*p) >= 32)
+            clean.push_back(*p);
+
+    if (clean.empty())
+        return;
+
+    std::string& argument = b.arguments[state.editingArgumentIndex];
+    state.editingCursorPos = std::clamp(state.editingCursorPos, 0, int(argument.size()));
+    argument.insert(state.editingCursorPos, clean);
+    state.editingCursorPos += int(clean.size());
+    state.cursorResetTick = SDL_GetTicks();
+
+    b.label = buildBlockCode(b.codeFormat, b.arguments);
+    b.partsNeedToUpdate = true;
 }
 
 // ===================================================================
@@ -1002,7 +1615,7 @@ void handleEvent(const SDL_Event& event, EditorState& state, bool& running)
 
     case SDL_EVENT_MOUSE_BUTTON_UP:
         if (event.button.button == SDL_BUTTON_LEFT)
-            handleLeftMouseUp(state);
+            handleLeftMouseUp(event.button, state);
         else if (event.button.button == SDL_BUTTON_MIDDLE)
             state.panning = false;
         break;
@@ -1017,6 +1630,10 @@ void handleEvent(const SDL_Event& event, EditorState& state, bool& running)
 
     case SDL_EVENT_KEY_DOWN:
         handleKeyDown(event.key, state);
+        break;
+
+    case SDL_EVENT_TEXT_INPUT:
+        handleTextInput(event.text, state);
         break;
     }
 }
