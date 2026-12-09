@@ -113,6 +113,8 @@ struct EditorState
     float templatePaneDividerX = windowWidth * 0.25f;
     float templateScale = 1.0f;
     float dividerX = windowWidth * 0.8f;
+    float templateScrollY = 0.0f;
+    float codeScrollY = 0.0f;
     SDL_FRect templatePane = { 0.0f, 0.0f, templatePaneDividerX, windowHeight };
     SDL_FRect codePane = { dividerX, 0.0f, windowWidth - dividerX, windowHeight };
     SDL_FRect descriptionBar = { templatePane.w + 12.0f, windowHeight - 42.0f, dividerX - templatePane.w - 24.0f, 30.0f };
@@ -161,6 +163,9 @@ void drawDraggedStack(SDL_Renderer* renderer, EditorState& state, TTF_TextEngine
 
 // Create a new Block from a predefined template at world position (x, y) and returns its ID
 int spawnBlock(std::vector<Block>& blocks, const BlockTemplate& tmplt, EditorState& state, float x, float y);
+
+// Update a spawned Block's argument pills + Rebuild its combined C++ label
+void setBlockArguments(EditorState& state, int blockId, std::vector<std::string> newArguments);
 
 // Snap all connected Blocks to their parents/neighbors and resizes Container innerHeight
 void layoutAllBlocks(EditorState& state);

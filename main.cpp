@@ -34,7 +34,7 @@ static void initBlockTemplates(EditorState& state)
     state.blockTemplates = {
         { // [0]
             "InitWindow({}, {}, \"{}\");",
-            { "800", "450", "Meow!" },
+            { "800", "450", "Epic Game :3" },
             "Opens a Raylib window (width, height, title) :3",
             "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
             { 170, 70, 210, 255 },
@@ -49,28 +49,28 @@ static void initBlockTemplates(EditorState& state)
             BlockKind::Statement
         },
         { // [2]
-            "int {} = {};",
+            "float {} = {};",
             { "x", "400" },
-            "Creates an integer variable (name, value)",
-            "https://learn.microsoft.com/en-us/cpp/cpp/fundamental-types-cpp#integer-types",
+            "Creates a decimal/smooth number variable (great for positions & speeds!)",
+            "https://learn.microsoft.com/en-us/cpp/cpp/fundamental-types-cpp#floating-point-types",
             { 200, 80, 145, 255 },
             BlockKind::Statement
         },
         { // [3]
-            "while (!WindowShouldClose())",
-            {},
-            "Main game loop: repeats every frame until you close the window!",
-            "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
-            { 215, 135, 35, 255 },
-            BlockKind::Container
+            "int {} = {};",
+            { "score", "0" },
+            "Creates a whole-number integer variable (great for score & counters!)",
+            "https://learn.microsoft.com/en-us/cpp/cpp/fundamental-types-cpp#integer-types",
+            { 200, 80, 145, 255 },
+            BlockKind::Statement
         },
-        { // [4]  <-- Fixed! No duplicate [3], no ";", and BlockKind::Container!
-            "if (IsKeyDown({}))",
-            { "KEY_RIGHT" },
-            "Runs blocks inside it while a key is held (KEY_LEFT, KEY_UP, KEY_SPACE...)",
-            "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
-            { 215, 135, 35, 255 },
-            BlockKind::Container
+        { // [4]
+            "{} = {};",
+            { "x", "400" },
+            "Sets a variable to a new value (e.g. x = 0; or x = GetMouseX();)",
+            "https://learn.microsoft.com/en-us/cpp/cpp/assignment-operators",
+            { 200, 80, 145, 255 },
+            BlockKind::Statement
         },
         { // [5]
             "{} += {};",
@@ -81,6 +81,46 @@ static void initBlockTemplates(EditorState& state)
             BlockKind::Statement
         },
         { // [6]
+            "{} = GetRandomValue({}, {});",
+            { "coinX", "60", "740" },
+            "Picks a random whole number between min and max!",
+            "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
+            { 200, 80, 145, 255 },
+            BlockKind::Statement
+        },
+        { // [7]
+            "while (!WindowShouldClose())",
+            {},
+            "Main game loop: repeats every frame until you close the window!",
+            "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
+            { 215, 135, 35, 255 },
+            BlockKind::Container
+        },
+        { // [8]
+            "if ({})",
+            { "x > 800" },
+            "Runs inner blocks only if condition is true (e.g. x > 800, score >= 10)",
+            "https://learn.microsoft.com/en-us/cpp/cpp/if-else-statement-cpp",
+            { 215, 135, 35, 255 },
+            BlockKind::Container
+        },
+        { // [9]
+            "if (IsKeyDown({}))",
+            { "KEY_RIGHT" },
+            "Runs blocks inside it while a key is held (KEY_LEFT, KEY_UP, KEY_SPACE...)",
+            "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
+            { 215, 135, 35, 255 },
+            BlockKind::Container
+        },
+        { // [10]
+            "if (IsMouseButtonDown({}))",
+            { "MOUSE_BUTTON_LEFT" },
+            "Runs blocks inside it while a mouse button is held (MOUSE_BUTTON_LEFT/RIGHT)",
+            "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
+            { 215, 135, 35, 255 },
+            BlockKind::Container
+        },
+        { // [11]
             "BeginDrawing();",
             {},
             "Starts drawing a new frame onto the Raylib canvas",
@@ -88,23 +128,31 @@ static void initBlockTemplates(EditorState& state)
             { 50, 150, 220, 255 },
             BlockKind::Statement
         },
-        { // [7]
+        { // [12]
             "ClearBackground({});",
             { "RAYWHITE" },
-            "Clears the window screen with a color (RAYWHITE, BLACK, PINK, SKYBLUE...)",
+            "Clears the screen with a color (RAYWHITE, BLACK, PINK, SKYBLUE...)",
             "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
             { 50, 150, 220, 255 },
             BlockKind::Statement
         },
-        { // [8]
+        { // [13]
             "DrawCircle({}, {}, {}, {});",
-            { "x", "225", "45", "MAGENTA" },
+            { "x", "225", "40", "MAGENTA" },
             "Draws a circle at (x, y, radius, color) :D",
             "https://www.raylib.com/cheatsheet/cheatsheet.html#pshapes",
             { 40, 175, 115, 255 },
             BlockKind::Statement
         },
-        { // [9]
+        { // [14]
+            "DrawRectangle({}, {}, {}, {}, {});",
+            { "350", "380", "120", "24", "SKYBLUE" },
+            "Draws a rectangle at (x, y, width, height, color)",
+            "https://www.raylib.com/cheatsheet/cheatsheet.html#pshapes",
+            { 40, 175, 115, 255 },
+            BlockKind::Statement
+        },
+        { // [15]
             "DrawText(\"{}\", {}, {}, {}, {});",
             { "Move!", "20", "20", "24", "GRAY" },
             "Draws text on screen (text, x, y, fontSize, color)",
@@ -112,7 +160,15 @@ static void initBlockTemplates(EditorState& state)
             { 40, 175, 115, 255 },
             BlockKind::Statement
         },
-        { // [10]
+        { // [16]
+            "DrawText(TextFormat(\"{}: %i\", {}), {}, {}, {}, {});",
+            { "Score", "score", "20", "50", "24", "ORANGE" },
+            "Draws a live changing number on screen (label, variable, x, y, size, color)",
+            "https://www.raylib.com/cheatsheet/cheatsheet.html#ptext",
+            { 40, 175, 115, 255 },
+            BlockKind::Statement
+        },
+        { // [17]
             "EndDrawing();",
             {},
             "Finishes the frame and displays everything on screen!",
@@ -120,7 +176,7 @@ static void initBlockTemplates(EditorState& state)
             { 50, 150, 220, 255 },
             BlockKind::Statement
         },
-        { // [11]
+        { // [18]
             "CloseWindow();",
             {},
             "Closes the Raylib window when the \"while\" loop ends",
@@ -151,51 +207,97 @@ static void connectInside(EditorState& state, int containerId, int childId)
     }
 }
 
-// Spawns a connected starter Raylib program onto the canvas!
+// Spawns a connected playable "Catch the Coin!" starter mini-game!
 static void spawnStarterBlocks(EditorState& state)
 {
-    float startX = state.windowWidth * 0.3f;
-    float startY = 50.0f;
+    float startX = state.windowWidth * 0.28f;
+    float startY = 36.0f;
 
-    int bInit   = spawnBlock(state.blocks, state.blockTemplates[0], state, startX, startY);
-    int bFps    = spawnBlock(state.blocks, state.blockTemplates[1], state, startX, startY);
-    int bVarX   = spawnBlock(state.blocks, state.blockTemplates[2], state, startX, startY);
-    int bWhile  = spawnBlock(state.blocks, state.blockTemplates[3], state, startX, startY);
+    int bInit = spawnBlock(state.blocks, state.blockTemplates[0], state, startX, startY);
+    int bFps = spawnBlock(state.blocks, state.blockTemplates[1], state, startX, startY);
+    int bVarX = spawnBlock(state.blocks, state.blockTemplates[2], state, startX, startY);
+    int bVarY = spawnBlock(state.blocks, state.blockTemplates[2], state, startX, startY);
+    int bCoinX = spawnBlock(state.blocks, state.blockTemplates[2], state, startX, startY);
+    int bCoinY = spawnBlock(state.blocks, state.blockTemplates[2], state, startX, startY);
+    int bScore = spawnBlock(state.blocks, state.blockTemplates[3], state, startX, startY);
 
-    int bIfRight  = spawnBlock(state.blocks, state.blockTemplates[4], state, startX, startY);
-    int bAddRight = spawnBlock(state.blocks, state.blockTemplates[5], state, startX, startY);
+    setBlockArguments(state, bVarY, { "y", "225" });
+    setBlockArguments(state, bCoinX, { "coinX", "600" });
+    setBlockArguments(state, bCoinY, { "coinY", "225" });
 
-    int bIfLeft   = spawnBlock(state.blocks, state.blockTemplates[4], state, startX, startY);
-    int bAddLeft  = spawnBlock(state.blocks, state.blockTemplates[5], state, startX, startY);
-    // Change the second "if" and "+=" to move Left
-    for (Block& b : state.blocks)
-    {
-        if (b.id == bIfLeft) { b.arguments = { "KEY_LEFT" }; b.label = "if (IsKeyDown(KEY_LEFT))"; }
-        if (b.id == bAddLeft) { b.arguments = { "x", "-5" }; b.label = "x += -5;"; }
-    }
+    int bWhile = spawnBlock(state.blocks, state.blockTemplates[7], state, startX, startY);
 
-    int bBegin  = spawnBlock(state.blocks, state.blockTemplates[6], state, startX, startY);
-    int bClear  = spawnBlock(state.blocks, state.blockTemplates[7], state, startX, startY);
-    int bCircle = spawnBlock(state.blocks, state.blockTemplates[8], state, startX, startY);
-    int bText   = spawnBlock(state.blocks, state.blockTemplates[9], state, startX, startY);
-    int bEnd    = spawnBlock(state.blocks, state.blockTemplates[10], state, startX, startY);
-    int bClose  = spawnBlock(state.blocks, state.blockTemplates[11], state, startX, startY);
+    int bIfR = spawnBlock(state.blocks, state.blockTemplates[9], state, startX, startY);
+    int bAddR = spawnBlock(state.blocks, state.blockTemplates[5], state, startX, startY);
+
+    int bIfL = spawnBlock(state.blocks, state.blockTemplates[9], state, startX, startY);
+    int bAddL = spawnBlock(state.blocks, state.blockTemplates[5], state, startX, startY);
+    setBlockArguments(state, bIfL, { "KEY_LEFT" });
+    setBlockArguments(state, bAddL, { "x", "-5" });
+
+    int bIfU = spawnBlock(state.blocks, state.blockTemplates[9], state, startX, startY);
+    int bAddU = spawnBlock(state.blocks, state.blockTemplates[5], state, startX, startY);
+    setBlockArguments(state, bIfU, { "KEY_UP" });
+    setBlockArguments(state, bAddU, { "y", "-5" });
+
+    int bIfD = spawnBlock(state.blocks, state.blockTemplates[9], state, startX, startY);
+    int bAddD = spawnBlock(state.blocks, state.blockTemplates[5], state, startX, startY);
+    setBlockArguments(state, bIfD, { "KEY_DOWN" });
+    setBlockArguments(state, bAddD, { "y", "5" });
+
+    int bIfTouch = spawnBlock(state.blocks, state.blockTemplates[8], state, startX, startY);
+    int bAddScore = spawnBlock(state.blocks, state.blockTemplates[5], state, startX, startY);
+    int bRandX = spawnBlock(state.blocks, state.blockTemplates[6], state, startX, startY);
+    int bRandY = spawnBlock(state.blocks, state.blockTemplates[6], state, startX, startY);
+    setBlockArguments(state, bIfTouch, { "CheckCollisionCircles({x, y}, 40, {coinX, coinY}, 20)" });
+    setBlockArguments(state, bAddScore, { "score", "1" });
+    setBlockArguments(state, bRandY, { "coinY", "60", "390" });
+
+    int bBegin = spawnBlock(state.blocks, state.blockTemplates[11], state, startX, startY);
+    int bClear = spawnBlock(state.blocks, state.blockTemplates[12], state, startX, startY);
+    int bCoin = spawnBlock(state.blocks, state.blockTemplates[13], state, startX, startY);
+    int bPlayer = spawnBlock(state.blocks, state.blockTemplates[13], state, startX, startY);
+    int bHint = spawnBlock(state.blocks, state.blockTemplates[15], state, startX, startY);
+    int bScoreTxt = spawnBlock(state.blocks, state.blockTemplates[16], state, startX, startY);
+    int bEnd = spawnBlock(state.blocks, state.blockTemplates[17], state, startX, startY);
+    int bClose = spawnBlock(state.blocks, state.blockTemplates[18], state, startX, startY);
+
+    setBlockArguments(state, bCoin, { "coinX", "coinY", "20", "GOLD" });
+    setBlockArguments(state, bPlayer, { "x", "y", "40", "MAGENTA" });
+    setBlockArguments(state, bHint, { "Arrows to catch coins!", "20", "20", "22", "DARKGRAY" });
 
     connectBelow(state, bInit, bFps);
     connectBelow(state, bFps, bVarX);
-    connectBelow(state, bVarX, bWhile);
+    connectBelow(state, bVarX, bVarY);
+    connectBelow(state, bVarY, bCoinX);
+    connectBelow(state, bCoinX, bCoinY);
+    connectBelow(state, bCoinY, bScore);
+    connectBelow(state, bScore, bWhile);
 
-    connectInside(state, bWhile, bIfRight);
-    connectInside(state, bIfRight, bAddRight);
+    connectInside(state, bWhile, bIfR);
+    connectInside(state, bIfR, bAddR);
 
-    connectBelow(state, bIfRight, bIfLeft, bWhile);
-    connectInside(state, bIfLeft, bAddLeft);
+    connectBelow(state, bIfR, bIfL, bWhile);
+    connectInside(state, bIfL, bAddL);
 
-    connectBelow(state, bIfLeft, bBegin, bWhile);
+    connectBelow(state, bIfL, bIfU, bWhile);
+    connectInside(state, bIfU, bAddU);
+
+    connectBelow(state, bIfU, bIfD, bWhile);
+    connectInside(state, bIfD, bAddD);
+
+    connectBelow(state, bIfD, bIfTouch, bWhile);
+    connectInside(state, bIfTouch, bAddScore);
+    connectBelow(state, bAddScore, bRandX, bIfTouch);
+    connectBelow(state, bRandX, bRandY, bIfTouch);
+
+    connectBelow(state, bIfTouch, bBegin, bWhile);
     connectBelow(state, bBegin, bClear, bWhile);
-    connectBelow(state, bClear, bCircle, bWhile);
-    connectBelow(state, bCircle, bText, bWhile);
-    connectBelow(state, bText, bEnd, bWhile);
+    connectBelow(state, bClear, bCoin, bWhile);
+    connectBelow(state, bCoin, bPlayer, bWhile);
+    connectBelow(state, bPlayer, bHint, bWhile);
+    connectBelow(state, bHint, bScoreTxt, bWhile);
+    connectBelow(state, bScoreTxt, bEnd, bWhile);
 
     connectBelow(state, bWhile, bClose);
 

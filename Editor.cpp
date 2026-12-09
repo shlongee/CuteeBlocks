@@ -330,7 +330,13 @@ static void syncTemplatePane(EditorState& state)
     float availableW = std::max(40.0f, state.templatePane.w - 32.0f);
     state.templateScale = std::min(1.0f, availableW / maxNaturalW);
 
-    float drawY = 44.0f;
+    // Calculate total height of the list
+    float totalHeight = float(state.templatePaneBlocks.size()) * 52.0f * state.templateScale;
+    float visibleHeight = std::max(0.0f, state.windowHeight - 52.0f);
+    float minScroll = std::min(0.0f, visibleHeight - totalHeight);
+    state.templateScrollY = std::clamp(state.templateScrollY, minScroll, 0.0f);
+
+    float drawY = 44.0f + state.templateScrollY;
     for (Block& b : state.templatePaneBlocks)
     {
         float naturalW = 60.0f;
@@ -389,8 +395,7 @@ static void drawStatusBar(SDL_Renderer* renderer, EditorState& state, const std:
 }
 
 // Recursively walk a Block chain and push indented C++ lines + matching Block IDs
-static void collectCodeLines(const EditorState& state, int startId, int indent,
-                             std::vector<std::string>& outLines, std::vector<int>& outIds)
+static void collectCodeLines(const EditorState& state, int startId, int indent, std::vector<std::string>& outLines, std::vector<int>& outIds)
 {
     std::string pad(indent * 2, ' ');
     int loopedId = startId;
@@ -533,12 +538,6 @@ void drawCodePane(SDL_Renderer* renderer, EditorState& state)
     // Draw fixed C++ header lines
     drawCachedText(state.textEngine, state.uiFont, state.codeTitleTextCache, "Generated C++ :3", state.dividerX + 16.0f, 14.0f, { 255, 255, 0, 255 });
 
-    float lineY = 48.0f;
-    drawCachedText(state.textEngine, state.codeFont, state.codeIncludeTextCache, "#include <raylib.h>", state.dividerX + 16.0f, lineY, { 160, 225, 255, 255 });
-    lineY += state.lineStep;
-    drawCachedText(state.textEngine, state.codeFont, state.codeMainTextCache, "int main() {", state.dividerX + 16.0f, lineY, { 255, 255, 255, 255 });
-    lineY += state.lineStep;
-
     // Collect root stacks (blocks not attached under or inside anything) and sort roots by Y
     std::vector<int> rootIndices = getSortedRootIndices(state);
 
@@ -547,6 +546,26 @@ void drawCodePane(SDL_Renderer* renderer, EditorState& state)
     state.codeOrder.clear();
     for (int rootIndex : rootIndices)
         collectCodeLines(state, state.blocks[rootIndex].id, 1, lines, state.codeOrder);
+
+    float totalCodeHeight = float(lines.size() + 3) * state.lineStep;
+    float minCodeScroll = std::min(0.0f, (state.windowHeight - 64.0f) - totalCodeHeight);
+    state.codeScrollY = std::clamp(state.codeScrollY, minCodeScroll, 0.0f);
+
+    // Clip code lines below the "Generated C++" header and inside the codePane width
+    SDL_Rect codeClip = {
+        int(state.dividerX + 2.0f),
+        44,
+        std::max(0, int(state.codePane.w - 2.0f)),
+        std::max(0, int(state.windowHeight - 44.0f)),
+    };
+    SDL_SetRenderClipRect(renderer, &codeClip);
+
+    float lineY = 48.0f + state.codeScrollY;
+
+    drawCachedText(state.textEngine, state.codeFont, state.codeIncludeTextCache, "#include <raylib.h>", state.dividerX + 16.0f, lineY, { 160, 225, 255, 255 });
+    lineY += state.lineStep;
+    drawCachedText(state.textEngine, state.codeFont, state.codeMainTextCache, "int main() {", state.dividerX + 16.0f, lineY, { 255, 255, 255, 255 });
+    lineY += state.lineStep;
 
     // Safely shrink or grow cached code line objects without leaking TTF_Text*
     while (state.codeLineTextCaches.size() > lines.size())
@@ -573,6 +592,8 @@ void drawCodePane(SDL_Renderer* renderer, EditorState& state)
     }
 
     drawCachedText(state.textEngine, state.codeFont, state.codeCloseTextCache, "}", state.dividerX + 16.0f, lineY, {255, 255, 255, 255});
+    SDL_SetRenderClipRect(renderer, nullptr);
+
     drawRunButton(renderer, state);
 }
 
@@ -617,6 +638,15 @@ void drawTemplatePaneBlocks(SDL_Renderer* renderer, EditorState& state)
         state.templateBlockTextCaches.resize(state.templatePaneBlocks.size());
     }
 
+    SDL_Rect listClip = {
+        0,
+        44,
+        std::max(0, int(state.templatePane.w - 2.0f)),
+        std::max(0, int(state.windowHeight - 44.0f))
+    };
+    // Applying Clip
+    SDL_SetRenderClipRect(renderer, &listClip);
+
     // Draw scaled block rectangles!
     for (const Block& b : state.templatePaneBlocks)
     {
@@ -626,7 +656,18 @@ void drawTemplatePaneBlocks(SDL_Renderer* renderer, EditorState& state)
     }
 
     // Draw template labels scaled by `templateScale` so nothing overflows :D
-    SDL_SetRenderScale(renderer, state.templateScale, state.templateScale);
+    float scale = state.templateScale;
+    SDL_SetRenderScale(renderer, scale, scale);
+
+    // SDL3 multiplies clip_rect by render scale => dividing by `scale` to keep the same screen box :D
+    SDL_Rect scaledClip = {
+        0,
+        int(std::ceil(44.0f / scale)),
+        std::max(0, int(std::floor((state.templatePane.w - 2.0f) / scale))),
+        std::max(0, int(std::floor((state.windowHeight - 44.0f) / scale)))
+    };
+    SDL_SetRenderClipRect(renderer, &scaledClip);
+
     for (int i = 0; i < int(state.templatePaneBlocks.size()); i++)
     {
         const Block& b = state.templatePaneBlocks[i];
@@ -634,7 +675,9 @@ void drawTemplatePaneBlocks(SDL_Renderer* renderer, EditorState& state)
         float textY = (b.rect.y / state.templateScale) + 14.0f;
         drawCachedText(state.textEngine, state.blockFont, state.templateBlockTextCaches[i], b.label, textX, textY, { 255, 255, 255, 255 });
     }
+    
     SDL_SetRenderScale(renderer, 1.0f, 1.0f);
+    SDL_SetRenderClipRect(renderer, nullptr);
 }
 
 // Create/update cached TTF_Text objects for each static part & editable pill
@@ -1114,6 +1157,18 @@ int spawnBlock(std::vector<Block>& blocks, const BlockTemplate& tmplt, EditorSta
     return b.id;
 }
 
+void setBlockArguments(EditorState& state, int blockId, std::vector<std::string> newArguments)
+{
+    int index = findBlockIndexById(state, blockId);
+    if (index == -1)
+        return;
+
+    Block& b = state.blocks[index];
+    b.arguments = std::move(newArguments);
+    b.label = buildBlockCode(b.codeFormat, b.arguments);
+    b.partsNeedToUpdate = true;
+}
+
 // Delete the selected Blocks
 static void deleteBlock(EditorState& state)
 {
@@ -1183,10 +1238,11 @@ static void deleteStackById(EditorState& state, int rootId)
 // Select Blocks by clicking on the code lines in the Code Pane
 static void selectBlockFromCodePane(float clickY, EditorState& state)
 {
-    if (clickY < state.codeStartY)
+    float firstLineY = state.codeStartY + state.codeScrollY;
+    if (clickY < 44.0f || clickY < firstLineY)
         return;
 
-    int row = int((clickY - state.codeStartY) / (state.lineStep));
+    int row = int((clickY - firstLineY) / (state.lineStep));
     if (row < 0 || row >= int(state.codeOrder.size()))
         return;
     
@@ -1362,7 +1418,7 @@ static void handleLeftMouseDown(const SDL_MouseButtonEvent& button, EditorState&
     }
 
     // If clicked in the Template Pane zone -> spawn Block under cursor and drag it out :3
-    if (button.x <= state.templatePane.w)
+    if (button.x <= state.templatePane.w && button.y >= 44.0f)
     {
         for (int i = int(state.templatePaneBlocks.size()) - 1; i >= 0; i--)
         {
@@ -1396,6 +1452,7 @@ static void handleLeftMouseDown(const SDL_MouseButtonEvent& button, EditorState&
         }
         return;
     }
+    if (button.x <= state.templatePane.w && button.y < 44.0f) return;
 
     // If clicked in the Blocks zone: panning if SPACE is held (do not interact with Blocks)
     if (SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_SPACE])
@@ -1541,10 +1598,22 @@ static void handleMouseMotion(const SDL_MouseMotionEvent& motion, EditorState& s
 // Mouse Wheel handle
 static void handleMouseWheel(const SDL_MouseWheelEvent& wheel, EditorState& state)
 {
-    // Zoom only works in the Blocks zone
-    if (wheel.mouse_x >= state.dividerX)
+    // Template Pane Scroll when mouse is over the left sidebar
+    if (wheel.mouse_x <= state.templatePane.w)
+    {
+        state.templateScrollY += wheel.y * 32.0f;
+        syncTemplatePane(state);
         return;
+    }
 
+    // Code Pane Scroll when the mouse is over the right sidebar
+    if (wheel.mouse_x >= state.dividerX)
+    {
+        state.codeScrollY += wheel.y * 32.0f;
+        return;
+    }
+
+    // Zoom only works in the Blocks canvas zone
     SDL_FPoint canvasBeforeZoom = screenToWorld(wheel.mouse_x, wheel.mouse_y, state);
     state.zoom = std::clamp(state.zoom + wheel.y * 0.1f, 0.25f, 2.5f);
 
