@@ -17,24 +17,33 @@ if (MSVC)
 endif()
 
 # 2. Embed assets into the executable
-set(FONT_FILE "${CMAKE_CURRENT_SOURCE_DIR}/assets/JetBrainsMono-Regular.ttf")
-if (NOT EXISTS "${FONT_FILE}")
-	message(FATAL_ERROR "Font file not found: ${FONT_FILE}")
-endif()
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${FONT_FILE}")
+function(embed_font TARGET_LIST_VAR FONT_PATH SYMBOL_NAME OUT_NAME)
+	if (NOT EXISTS "${FONT_PATH}")
+		message(FATAL_ERROR "Font file not found: ${FONT_PATH}")
+	endif()
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${FONT_PATH}")
 
-file(READ "${FONT_FILE}" FONT_HEX HEX)
-string(REGEX REPLACE "(................................)" "\\1\n" FONT_BYTES "${FONT_HEX}")
-string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," FONT_BYTES "${FONT_BYTES}")
+	file(READ "${FONT_PATH}" FONT_HEX HEX)
+	string(REGEX REPLACE "(................................)" "\\1\n" FONT_BYTES "${FONT_HEX}")
+	string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," FONT_BYTES "${FONT_BYTES}")
 
-file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated")
-set(EMBEDDED_FONT_CPP "${CMAKE_CURRENT_BINARY_DIR}/generated/EmbeddedFont.cpp")
-file(CONFIGURE OUTPUT "${EMBEDDED_FONT_CPP}" CONTENT [[#include <cstddef>
-extern const unsigned char kJetBrainsMonoTtf[] = {
+	file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated")
+	set(OUT_CPP "${CMAKE_CURRENT_BINARY_DIR}/generated/${OUT_NAME}.cpp")
+	file(CONFIGURE OUTPUT "${OUT_CPP}" CONTENT [[#include <cstddef>
+extern const unsigned char @SYMBOL_NAME@[] = {
 @FONT_BYTES@
 };
-extern const std::size_t kJetBrainsMonoTtfSize = sizeof(kJetBrainsMonoTtf);
+extern const std::size_t @SYMBOL_NAME@Size = sizeof(@SYMBOL_NAME@);
 ]] @ONLY)
+
+	list(APPEND ${TARGET_LIST_VAR} "${OUT_CPP}")
+	set(${TARGET_LIST_VAR} "${${TARGET_LIST_VAR}}" PARENT_SCOPE)
+endfunction()
+
+set(EMBEDDED_FONTS "")
+embed_font(EMBEDDED_FONTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/JetBrainsMono-Regular.ttf" kJetBrainsMonoTtf EmbeddedJetBrainsMono)
+embed_font(EMBEDDED_FONTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/Nunito-SemiBold.ttf" kNunitoTtf EmbeddedNunito)
+embed_font(EMBEDDED_FONTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/Fredoka-Medium.ttf" kUiFontTtf EmbeddedUiFont)
 
 # Add source to this project's executable.
 add_executable (CuteeBlocks 
@@ -43,7 +52,7 @@ add_executable (CuteeBlocks
 	"Editor.h"
 	"Compiler.cpp"
 	"Compiler.h" 
-	"${EMBEDDED_FONT_CPP}"
+	"${EMBEDDED_FONTS}"
 )
 
 set_target_properties(CuteeBlocks PROPERTIES

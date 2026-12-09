@@ -250,6 +250,39 @@ static SnapTarget findSnapTarget(const EditorState& state, int draggedId)
     return best;
 }
 
+static void destroyCachedText(CachedText& cache)
+{
+    if (cache.obj)
+    {
+        TTF_DestroyText(cache.obj);
+        cache.obj = nullptr;
+    }
+    cache.text.clear();
+}
+
+static void drawCachedText(TTF_TextEngine* engine, TTF_Font* font, CachedText& cache, const std::string& text, float x, float y, SDL_Color color)
+{
+    if (!engine || !font || text.empty())
+        return;
+
+    if (!cache.obj)
+    {
+        cache.obj = TTF_CreateText(engine, font, text.c_str(), text.size());
+        cache.text = text;
+    }
+    else if (cache.text != text)
+    {
+        TTF_SetTextString(cache.obj, text.c_str(), text.size());
+        cache.text = text;
+    }
+
+    if (cache.obj)
+    {
+        TTF_SetTextColor(cache.obj, color.r, color.g, color.b, color.a);
+        TTF_DrawRendererText(cache.obj, x, y);
+    }
+}
+
 #pragma endregion
 
 #pragma region Sync
@@ -266,15 +299,55 @@ static void syncRunButton(EditorState& state)
 static void syncCodePane(EditorState& state)
 {
     // Divider is always 10px+ away from the sides of the window
-    float dividerMargin = 10.0f;
-    state.dividerX = std::clamp(
-        state.dividerX,
-        dividerMargin, 
-        std::max(dividerMargin, state.windowWidth - dividerMargin)
-    );
+    float minDividerX = std::min(state.windowWidth - 10.0f, state.templatePaneDividerX + 120.0f);
+    float maxDividerX = std::max(minDividerX, state.windowWidth - 10.0f);
+    state.dividerX = std::clamp(state.dividerX, minDividerX, maxDividerX);
 
     state.codePane = { state.dividerX, 0.0f, state.windowWidth - state.dividerX, state.windowHeight };
     syncRunButton(state);
+}
+
+// Update templatePane width; Scale template blocks so that they don't stick out :3
+static void syncTemplatePane(EditorState& state)
+{
+    float minW = 140.0f;
+    float maxW = std::max(minW, std::min(state.windowWidth * 0.45f, state.dividerX - 120.0f));
+    state.templatePaneDividerX = std::clamp(state.templatePaneDividerX, minW, maxW);
+    state.templatePane = { 0.0f, 0.0f, state.templatePaneDividerX, state.windowHeight };
+
+    // Measure the widest template block using `blockFont`
+    float maxNaturalW = 60.0f;
+    for (const Block& b : state.templatePaneBlocks)
+    {
+        int textW = 0, textH = 0;
+        if (state.blockFont && TTF_GetStringSize(state.blockFont, b.label.c_str(), b.label.size(), &textW, &textH))
+            maxNaturalW = std::max(maxNaturalW, std::max(60.0f, float(textW) + 24.0f));
+        else
+            maxNaturalW = std::max(maxNaturalW, std::max(60.0f, float(b.label.size()) * 9.5f + 24.0f));
+    }
+
+    // Shrink templateScale proportionally if templatePane becomes narrower than the widest block :o
+    float availableW = std::max(40.0f, state.templatePane.w - 32.0f);
+    state.templateScale = std::min(1.0f, availableW / maxNaturalW);
+
+    float drawY = 44.0f;
+    for (Block& b : state.templatePaneBlocks)
+    {
+        float naturalW = 60.0f;
+        int textW = 0, textH = 0;
+        if (state.blockFont && TTF_GetStringSize(state.blockFont, b.label.c_str(), b.label.size(), &textW, &textH))
+            naturalW = std::max(60.0f, float(textW) + 24.0f);
+        else
+            naturalW = std::max(60.0f, float(b.label.size()) * 9.5f + 24.0f);
+
+        b.rect = {
+            16.0f,
+            drawY,
+            naturalW * state.templateScale,
+            BLOCK_HEIGHT * state.templateScale
+        };
+        drawY += 52.0f * state.templateScale;
+    }
 }
 
 // Update descriptionBar values
@@ -286,14 +359,8 @@ static void syncDescriptionBar(EditorState& state)
     state.descriptionBar = { barX, barY, barW, 30.0f };
 }
 
-// Update templatePane values
-static void syncTemplatePane(EditorState& state)
-{
-    state.templatePane = { 0.0f, 0.0f, state.windowWidth * 0.25f, state.windowHeight };
-}
-
-// Sync sizes of all the UI panes and pop-ups
-static void syncUI(EditorState& state)
+// Sync sizes of all the UI panes
+void syncUI(EditorState& state)
 {
     syncTemplatePane(state);
     syncCodePane(state);
@@ -304,14 +371,21 @@ static void syncUI(EditorState& state)
 
 #pragma region Rendering
 
-
 // Drawing Description Bar & Build Status Bar at the bottom
-static void drawStatusBar(SDL_Renderer* renderer, const EditorState& state, const std::string& text, SDL_Color textColor)
+static void drawStatusBar(SDL_Renderer* renderer, EditorState& state, const std::string& text, SDL_Color textColor)
 {
     SDL_SetRenderDrawColor(renderer, 0, 0, 67, 255);
     SDL_RenderFillRect(renderer, &state.descriptionBar);
-    SDL_SetRenderDrawColor(renderer, textColor.r, textColor.g, textColor.b, textColor.a);
-    SDL_RenderDebugText(renderer, state.descriptionBar.x + 6.0f, state.descriptionBar.y + 11.0f, text.c_str());
+
+    SDL_Rect clip = {
+        int(state.descriptionBar.x),
+        int(state.descriptionBar.y),
+        std::max(0, int(state.descriptionBar.w)),
+        std::max(0, int(state.descriptionBar.h))
+    };
+    SDL_SetRenderClipRect(renderer, &clip);
+    drawCachedText(state.textEngine, state.uiFont, state.statusBarTextCache, text, state.descriptionBar.x + 8.0f, state.descriptionBar.y + 5.0f, textColor);
+    SDL_SetRenderClipRect(renderer, nullptr);
 }
 
 // Recursively walk a Block chain and push indented C++ lines + matching Block IDs
@@ -393,7 +467,7 @@ static std::string generateCppSource(const EditorState& state)
 }
 
 // Cute tactile Run button with drop shadow, hover highlight and a cool triangle icon! :D
-static void drawRunButton(SDL_Renderer* renderer, const EditorState& state)
+static void drawRunButton(SDL_Renderer* renderer, EditorState& state)
 {
     SDL_FPoint mousePos = { state.mousePosX, state.mousePosY };
     bool hovered = SDL_PointInRectFloat(&mousePos, &state.runButton);
@@ -438,8 +512,7 @@ static void drawRunButton(SDL_Renderer* renderer, const EditorState& state)
     SDL_RenderGeometry(renderer, nullptr, triangle, 3, nullptr, 0);
 
     // "Run" label next to the triangle
-    SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-    SDL_RenderDebugText(renderer, button.x + 42.0f, button.y + 12.0f, "Run");
+    drawCachedText(state.textEngine, state.uiFont, state.runButtonTextCache, "Run", button.x + 40.0f, button.y + 6.0f, { 255, 255, 255, 255 });
 }
 
 // ===================================================================
@@ -451,15 +524,19 @@ void drawCodePane(SDL_Renderer* renderer, EditorState& state)
     SDL_SetRenderDrawColor(renderer, 0, 0, 67, 255);
     SDL_RenderFillRect(renderer, &state.codePane);
 
+    // Draggable divider border that lights up when hovered/dragged!
+    bool dividerHovered = state.draggingCodePaneDivider || std::abs(state.mousePosX - state.dividerX) <= 6.0f;
+    SDL_FRect border = { state.dividerX, 0.0f, 2.0f, state.windowHeight };
+    SDL_SetRenderDrawColor(renderer, dividerHovered ? 160 : 50, dividerHovered ? 200 : 60, dividerHovered ? 255 : 120, 255);
+    SDL_RenderFillRect(renderer, &border);
+
     // Draw fixed C++ header lines
-    SDL_SetRenderDrawColor(renderer, 255, 255, 0, 255);
-    SDL_RenderDebugText(renderer, state.dividerX + 16.0f, 16.0f, "// Generated C++:");
-    SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+    drawCachedText(state.textEngine, state.uiFont, state.codeTitleTextCache, "Generated C++ :3", state.dividerX + 16.0f, 14.0f, { 255, 255, 0, 255 });
 
     float lineY = 48.0f;
-    SDL_RenderDebugText(renderer, state.dividerX + 16.0f, lineY, "#include <raylib.h>");
+    drawCachedText(state.textEngine, state.codeFont, state.codeIncludeTextCache, "#include <raylib.h>", state.dividerX + 16.0f, lineY, { 160, 225, 255, 255 });
     lineY += state.lineStep;
-    SDL_RenderDebugText(renderer, state.dividerX + 16.0f, lineY, "int main() {");
+    drawCachedText(state.textEngine, state.codeFont, state.codeMainTextCache, "int main() {", state.dividerX + 16.0f, lineY, { 255, 255, 255, 255 });
     lineY += state.lineStep;
 
     // Collect root stacks (blocks not attached under or inside anything) and sort roots by Y
@@ -471,23 +548,31 @@ void drawCodePane(SDL_Renderer* renderer, EditorState& state)
     for (int rootIndex : rootIndices)
         collectCodeLines(state, state.blocks[rootIndex].id, 1, lines, state.codeOrder);
 
+    // Safely shrink or grow cached code line objects without leaking TTF_Text*
+    while (state.codeLineTextCaches.size() > lines.size())
+    {
+        destroyCachedText(state.codeLineTextCaches.back());
+        state.codeLineTextCaches.pop_back();
+    }
+    if (state.codeLineTextCaches.size() < lines.size())
+        state.codeLineTextCaches.resize(lines.size());
+
     // Draw every generated line and highlight selected Blocks
     for (int i = 0; i < int(lines.size()); i++)
     {
         int blockIndex = findBlockIndexById(state, state.codeOrder[i]);
         if (blockIndex != -1 && state.blocks[blockIndex].selected)
         {
-            SDL_FRect lineBg = { state.dividerX + 8.0f, lineY - 3.0f, state.windowWidth - state.dividerX - 16.0f, 14.0f };
+            SDL_FRect lineBg = { state.dividerX + 8.0f, lineY - 1.0f, state.windowWidth - state.dividerX - 16.0f, state.lineStep };
             SDL_SetRenderDrawColor(renderer, 70, 78, 115, 255);
             SDL_RenderFillRect(renderer, &lineBg);
         }
 
-        SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-        SDL_RenderDebugText(renderer, state.dividerX + 16.0f, lineY, lines[i].c_str());
+        drawCachedText(state.textEngine, state.codeFont, state.codeLineTextCaches[i], lines[i], state.dividerX + 16.0f, lineY, { 255, 255, 255, 255 });
         lineY += state.lineStep;
     }
 
-    SDL_RenderDebugText(renderer, state.dividerX + 16.0f, lineY, "}");
+    drawCachedText(state.textEngine, state.codeFont, state.codeCloseTextCache, "}", state.dividerX + 16.0f, lineY, {255, 255, 255, 255});
     drawRunButton(renderer, state);
 }
 
@@ -504,37 +589,52 @@ void drawTemplatePane(SDL_Renderer* renderer, EditorState& state)
         SDL_SetRenderDrawColor(renderer, 0, 0, 67, 255);
     SDL_RenderFillRect(renderer, &state.templatePane);
 
+    // Draggable right border that lights up on hover/drag :3
+    bool dividerHovered = state.draggingTemplatePaneDivider || std::abs(state.mousePosX - state.templatePaneDividerX) <= 6.0f;
+    SDL_FRect border = { state.templatePaneDividerX - 2.0f, 0.0f, 2.0, state.windowHeight };
+    SDL_SetRenderDrawColor(renderer, dividerHovered ? 160 : 50, dividerHovered ? 200 : 60, dividerHovered ? 255 : 120, 255);
+    SDL_RenderFillRect(renderer, &border);
+
+    SDL_Rect clip = { 0, 0, std::max(0, int(state.templatePane.w - 4.0f)), 44 };
+    SDL_SetRenderClipRect(renderer, &clip);
     if (isDeleteZone)
     {
-        SDL_SetRenderDrawColor(renderer, 255, 130,145, 255);
-        SDL_RenderDebugText(renderer, 16.0f, 16.0f, "Drop here to delete! :3");
+        drawCachedText(state.textEngine, state.uiFont, state.templateHeaderTextCache, "Drop here to delete! :3", 16.0f, 12.0f, { 255, 130, 145, 255 });
     }
     else
     {
-        SDL_SetRenderDrawColor(renderer, 255, 255, 0, 255);
-        SDL_RenderDebugText(renderer, 16.0f, 16.0f, "Block templates that you can take :D");
+        drawCachedText(state.textEngine, state.uiFont, state.templateHeaderTextCache, "Block templates:", 16.0f, 12.0f, { 255, 255, 0, 255 });
     }
+    SDL_SetRenderClipRect(renderer, nullptr);
 }
-void drawTemplatePaneBlocks(SDL_Renderer* renderer, const EditorState& state)
+
+void drawTemplatePaneBlocks(SDL_Renderer* renderer, EditorState& state)
 {
-    // Repeat for template Blocks but without cameraShift and zoom :3
+    if (state.templateBlockTextCaches.size() != state.templatePaneBlocks.size())
+    {
+        for (CachedText& cachedText : state.templateBlockTextCaches)
+            destroyCachedText(cachedText);
+        state.templateBlockTextCaches.resize(state.templatePaneBlocks.size());
+    }
+
+    // Draw scaled block rectangles!
     for (const Block& b : state.templatePaneBlocks)
     {
         // Block body
         SDL_SetRenderDrawColor(renderer, b.color.r, b.color.g, b.color.b, b.color.a);
         SDL_RenderFillRect(renderer, &b.rect);
-
-        // White outline & Description bar if selected
-        if (b.selected)
-        {
-            SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-            SDL_RenderRect(renderer, &b.rect);
-        }
-
-        // Block label text
-        SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-        SDL_RenderDebugText(renderer, b.rect.x + 12.0f, b.rect.y + 20.0f, b.label.c_str());
     }
+
+    // Draw template labels scaled by `templateScale` so nothing overflows :D
+    SDL_SetRenderScale(renderer, state.templateScale, state.templateScale);
+    for (int i = 0; i < int(state.templatePaneBlocks.size()); i++)
+    {
+        const Block& b = state.templatePaneBlocks[i];
+        float textX = (b.rect.x / state.templateScale) + 12.0f;
+        float textY = (b.rect.y / state.templateScale) + 14.0f;
+        drawCachedText(state.textEngine, state.blockFont, state.templateBlockTextCaches[i], b.label, textX, textY, { 255, 255, 255, 255 });
+    }
+    SDL_SetRenderScale(renderer, 1.0f, 1.0f);
 }
 
 // Create/update cached TTF_Text objects for each static part & editable pill
@@ -760,10 +860,14 @@ void drawBlocks(SDL_Renderer* renderer, EditorState& state, TTF_TextEngine* text
     // Reset scale back to 1.0x so UI elements draw at normal screen size!
     SDL_SetRenderScale(renderer, 1.0f, 1.0f);
 
-    // Drawing Description bar for last selected/hovered block, or Drawing lates build status :3
+    // Drawing Description bar for last selected/hovered block, or Drawing latest build status :3
     int descIndex = findBlockIndexById(state, state.selectedIdLast);
     if (descIndex == -1)
         descIndex = findBlockIndexById(state, state.hoveredId);
+
+    if (!state.buildStatusText.empty() && !state.buildStatusError)
+        if (SDL_GetTicks() - state.buildStatusTimestamp > 5000) // Hide status text after 5 seconds :)
+            state.buildStatusText.clear();
 
     if (descIndex != -1)
         drawStatusBar(renderer, state, state.blocks[descIndex].info, {255, 0, 255, 255 });
@@ -816,6 +920,7 @@ static void stopEditingArgument(EditorState& state)
 
     state.editingBlockId = -1;
     state.editingArgumentIndex = -1;
+    state.buildStatusText.clear();
 }
 
 // Update `parentId` for a block and every block snapped below it in the same chain
@@ -1041,6 +1146,8 @@ static void deleteBlock(EditorState& state)
     state.draggedId = -1;
     state.selectedIdLast = -1;
 
+    state.buildStatusText.clear();
+
     // Reposition all the existing blocks
     layoutAllBlocks(state);
 }
@@ -1069,6 +1176,7 @@ static void deleteStackById(EditorState& state, int rootId)
     state.hoveredId = -1;
     state.draggedId = -1;
     state.selectedIdLast = -1;
+    state.buildStatusText.clear();
     layoutAllBlocks(state);
 }
 
@@ -1111,6 +1219,8 @@ static void startDraggingBlock(EditorState& state, int index, SDL_FPoint worldCl
     state.draggedId = clickedId;
     state.hoveredId = clickedId;
     state.selectedIdLast = clickedId;
+
+    state.buildStatusText.clear();
 }
 
 // Snap the dragged Block (and its attached stack, if there's any) into the best nearby target!
@@ -1172,6 +1282,7 @@ static void triggerBuildAndRun(EditorState& state)
     BuildResult result = buildAndRunCpp(cppSource, state.runningGameProcess);
     state.buildStatusText = result.statusText;
     state.buildStatusError = !result.success;
+    state.buildStatusTimestamp = SDL_GetTicks();
 }
 
 // Unload Block's Text objects from memory
@@ -1190,6 +1301,18 @@ void cleanupEditor(EditorState& state)
         SDL_DestroyProcess(state.runningGameProcess);
         state.runningGameProcess = nullptr;
     }
+
+    destroyCachedText(state.codeMainTextCache);
+    destroyCachedText(state.codeCloseTextCache);
+    destroyCachedText(state.codeIncludeTextCache);
+    destroyCachedText(state.codeTitleTextCache);
+    destroyCachedText(state.runButtonTextCache);
+    destroyCachedText(state.statusBarTextCache);
+    destroyCachedText(state.templateHeaderTextCache);
+    for (int i = 0; i < state.templateBlockTextCaches.size(); i++)
+        destroyCachedText(state.templateBlockTextCaches[i]);
+    for (int i = 0; i < state.codeLineTextCaches.size(); i++)
+        destroyCachedText(state.codeLineTextCaches[i]);
 }
 
 #pragma endregion
@@ -1228,6 +1351,13 @@ static void handleLeftMouseDown(const SDL_MouseButtonEvent& button, EditorState&
     if (button.x >= state.dividerX)
     {
         selectBlockFromCodePane(button.y, state);
+        return;
+    }
+
+    // If clicked on the Template Pane Divider
+    if (std::abs(button.x - state.templatePaneDividerX) <= 10.0f)
+    {
+        state.draggingTemplatePaneDivider = true;
         return;
     }
 
@@ -1323,6 +1453,7 @@ static void handleLeftMouseUp(const SDL_MouseButtonEvent& button, EditorState& s
         return;
     }
 
+    state.draggingTemplatePaneDivider = false;
     state.draggingCodePaneDivider = false;
     state.panning = false;
 
@@ -1352,8 +1483,14 @@ static void handleMouseMotion(const SDL_MouseMotionEvent& motion, EditorState& s
     if (state.draggingCodePaneDivider) 
     {
         state.dividerX = motion.x;
-        syncCodePane(state);
-        syncDescriptionBar(state);
+        syncUI(state);
+    }
+
+    // Drag templatePane divider
+    if (state.draggingTemplatePaneDivider)
+    {
+        state.templatePaneDividerX = motion.x;
+        syncUI(state);
     }
 
     // Calculate camera-shifted canvas position while panning

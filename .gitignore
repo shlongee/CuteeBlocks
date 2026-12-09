@@ -364,4 +364,4 @@ FodyWeavers.xsd
 
 # Raylib & w64devkit
 toolchain/
-generated_project/
+Compiled_Project/

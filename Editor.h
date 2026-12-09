@@ -53,6 +53,13 @@ struct BlockTemplate
     BlockKind kind = BlockKind::Statement;
 };
 
+// Keeps a TTF_Text cached and only updates it when the text string actually changes :3
+struct CachedText
+{
+    std::string text;
+    TTF_Text* obj = nullptr;
+};
+
 #pragma endregion
 
 #pragma region Editor State
@@ -86,6 +93,7 @@ struct EditorState
     float pressMouseX = 0.0f;
     float pressMouseY = 0.0f;
     bool draggingCodePaneDivider = false;
+    bool draggingTemplatePaneDivider = false;
 
     // --- Editing a Block's argument pill ---
     int editingBlockId = -1;
@@ -100,10 +108,12 @@ struct EditorState
     bool panning = false;
 
     // --- UI Layout ---
-    float lineStep = 18.0f;
-    float codeStartY = 84.0f;
+    float lineStep = 20.0f;
+    float codeStartY = 88.0f;
+    float templatePaneDividerX = windowWidth * 0.25f;
+    float templateScale = 1.0f;
     float dividerX = windowWidth * 0.8f;
-    SDL_FRect templatePane = { 0.0f, 0.0f, windowWidth * 0.25f, windowHeight };
+    SDL_FRect templatePane = { 0.0f, 0.0f, templatePaneDividerX, windowHeight };
     SDL_FRect codePane = { dividerX, 0.0f, windowWidth - dividerX, windowHeight };
     SDL_FRect descriptionBar = { templatePane.w + 12.0f, windowHeight - 42.0f, dividerX - templatePane.w - 24.0f, 30.0f };
     SDL_FRect runButton = { dividerX - 116.0f, 10.0f, 104.0f, 32.0f };
@@ -112,7 +122,24 @@ struct EditorState
     // --- Compiler / Build Status ---
     std::string buildStatusText;
     bool buildStatusError = false;
+    Uint64 buildStatusTimestamp = 0; // Used to auto-hide success text after 5 seconds :D
     SDL_Process* runningGameProcess = nullptr;
+
+    // --- Fonts & Cached UI Text ---
+    TTF_TextEngine* textEngine = nullptr;
+    TTF_Font* blockFont = nullptr; // Blocks & pills
+    TTF_Font* codeFont = nullptr; // Code Pane
+    TTF_Font* uiFont = nullptr; // Headers, Run button, Status bar
+
+    CachedText statusBarTextCache;
+    CachedText templateHeaderTextCache;
+    CachedText runButtonTextCache;
+    CachedText codeTitleTextCache;
+    CachedText codeIncludeTextCache;
+    CachedText codeMainTextCache;
+    CachedText codeCloseTextCache;
+    std::vector<CachedText> codeLineTextCaches;
+    std::vector<CachedText> templateBlockTextCaches;
 };
 
 #pragma endregion
@@ -124,7 +151,7 @@ void drawCodePane(SDL_Renderer* renderer, EditorState& state);
 
 // Draw the list of existing templates in pane on the left side of the window!
 void drawTemplatePane(SDL_Renderer* renderer, EditorState& state);
-void drawTemplatePaneBlocks(SDL_Renderer* renderer, const EditorState& state);
+void drawTemplatePaneBlocks(SDL_Renderer* renderer, EditorState& state);
 
 // Draw all Blocks on the canvas + the hover description bar :)
 void drawBlocks(SDL_Renderer* renderer, EditorState& state, TTF_TextEngine* textEngine, TTF_Font* font);
@@ -143,5 +170,7 @@ void handleEvent(const SDL_Event& event, EditorState& state, bool& running);
 
 // Free cached TTF_Text onjects before shutting down SDL_ttf
 void cleanupEditor(EditorState& state);
+
+void syncUI(EditorState& state);
 
 #pragma endregion

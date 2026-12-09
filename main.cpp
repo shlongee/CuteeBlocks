@@ -11,7 +11,22 @@
 extern const unsigned char kJetBrainsMonoTtf[];
 extern const std::size_t kJetBrainsMonoTtfSize;
 
+extern const unsigned char kNunitoTtf[];
+extern const std::size_t kNunitoTtfSize;
+
+extern const unsigned char kUiFontTtf[];
+extern const std::size_t kUiFontTtfSize;
+
 #pragma region Setup
+
+static TTF_Font* openEmbeddedFont(const unsigned char* data, std::size_t size, float ptSize)
+{
+    SDL_IOStream* stream = SDL_IOFromConstMem(data, size);
+    TTF_Font* font = stream ? TTF_OpenFontIO(stream, true, ptSize) : nullptr;
+    if (!font)
+        SDL_Log("Failed to load embedded font: %s", SDL_GetError());
+    return font;
+}
 
 // Loads all available Block templates!
 static void initBlockTemplates(EditorState& state)
@@ -213,14 +228,14 @@ static void drawDebugOverlay(SDL_Renderer* renderer, const EditorState& state)
 }
 
 // Clears the screen and draws one full frame (Blocks -> Code Pane -> Debug HUD)
-static void renderFrame(SDL_Renderer* renderer, EditorState& state, TTF_TextEngine* textEngine, TTF_Font* font)
+static void renderFrame(SDL_Renderer* renderer, EditorState& state, TTF_TextEngine* textEngine)
 {
     // Dark navy background
     SDL_SetRenderDrawColor(renderer, 0, 0, 48, 255);
     SDL_RenderClear(renderer);
 
     // Block and Description drawing :)
-    drawBlocks(renderer, state, textEngine, font);
+    drawBlocks(renderer, state, textEngine, state.blockFont);
 
     // Code pane in the right side of the window :>
     drawCodePane(renderer, state);
@@ -228,12 +243,12 @@ static void renderFrame(SDL_Renderer* renderer, EditorState& state, TTF_TextEngi
     // Template pane in the left side of the window :o
     drawTemplatePane(renderer, state);
     drawTemplatePaneBlocks(renderer, state);
-    drawDraggedStack(renderer, state, textEngine, font);
+    drawDraggedStack(renderer, state, textEngine, state.blockFont);
 
     // Just for Mouse position coordinates :D
     drawDebugOverlay(renderer, state);
 
-    // Flip the backbuffer to show everything we just drew!
+    // Flip the backbuffer to show everything that was drawn!
     SDL_RenderPresent(renderer);
 }
 
@@ -281,17 +296,18 @@ int main(int argc, char* argv[])
     if (!textEngine) {
         SDL_Log("TextEngine failed: %s", SDL_GetError());
     }
+    else
+        state.textEngine = textEngine;
 
-    SDL_IOStream* fontStream = SDL_IOFromConstMem(kJetBrainsMonoTtf, kJetBrainsMonoTtfSize);
-    TTF_Font* font = fontStream ? TTF_OpenFontIO(fontStream, true, 16.0f) : nullptr;
-    if (!font) {
-        SDL_Log("Failed to load embedded font: %s", SDL_GetError());
-    }
+    state.blockFont = openEmbeddedFont(kNunitoTtf, kNunitoTtfSize, 16.0f);
+    state.codeFont = openEmbeddedFont(kJetBrainsMonoTtf, kJetBrainsMonoTtfSize, 14.0f);
+    state.uiFont = openEmbeddedFont(kUiFontTtf, kUiFontTtfSize, 15.0f);
 
     // Set up Block templates and spawn starter Blocks
     initBlockTemplates(state);
     spawnStarterBlocks(state);
     spawnTemplateBlocks(state);
+    syncUI(state);
 
     SDL_Event event{};
     bool running = true;
@@ -306,12 +322,14 @@ int main(int argc, char* argv[])
             handleEvent(event, state, running);
 
         // 2. Render everything onto the window
-        renderFrame(renderer, state, textEngine, font);
+        renderFrame(renderer, state, textEngine);
     }
 
     // Clean up SDL resources in reverse creation order
     cleanupEditor(state);
-    TTF_CloseFont(font);
+    TTF_CloseFont(state.blockFont);
+    TTF_CloseFont(state.codeFont);
+    TTF_CloseFont(state.uiFont);
     TTF_DestroyRendererTextEngine(textEngine);
     TTF_Quit();
     SDL_DestroyRenderer(renderer);

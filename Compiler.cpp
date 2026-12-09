@@ -157,19 +157,19 @@ BuildResult buildAndRunCpp(const std::string& cppSource, SDL_Process*& runningGa
 		runningGameProcess = nullptr;
 	}
 
-	// Create generated_project/ and write main.cpp
-	filesystem::path projectDir = toolchain.toolchainDir.parent_path() / "generated_project";
+	// Create Compiled_Project/ and write main.cpp
+	filesystem::path projectDir = toolchain.toolchainDir.parent_path() / "Compiled_Project";
 	std::error_code errorCode;
 	filesystem::create_directories(projectDir, errorCode);
 
 	filesystem::path mainCppPath = projectDir / "main.cpp";
-	filesystem::path gameExePath = projectDir / "game.exe";
+	filesystem::path gameExePath = projectDir / "Game.exe";
 
 	// These funny braces are actuallu important for g++ to work properly :D
 	{
 		std::ofstream outFile(mainCppPath, std::ios::binary);
 		if (!outFile)
-			return { false, "Failed to write generated_project/main.cpp :c", "" };
+			return { false, "Failed to write Compiled_Project/main.cpp :c", "" };
 		outFile << cppSource;
 	}
 
@@ -249,9 +249,9 @@ BuildResult buildAndRunCpp(const std::string& cppSource, SDL_Process*& runningGa
 	SDL_DestroyProperties(runProperties);
 
 	if (!runningGameProcess)
-		return { false, std::string("Compiled succesfully!... but.. failed to launch game.exe: ") + SDL_GetError(), compileLog };
+		return { false, std::string("Compiled succesfully!... but.. failed to launch Game.exe: ") + SDL_GetError(), compileLog };
 
-	return { true, "Built & launched generated_project/game.exe! :D", compileLog };
+	return { true, "Compiled and launched Game.exe! :D", compileLog };
 }
 
 #pragma endregion
