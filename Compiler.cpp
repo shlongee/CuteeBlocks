@@ -191,6 +191,7 @@ BuildResult buildAndRunCpp(const std::string& cppSource, SDL_Process*& runningGa
 		"-lgdi32",
 		"-lwinmm",
 		"-static",
+		"-mwindows",
 		"-o",
 		gameExeStr.c_str(),
 		nullptr

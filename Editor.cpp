@@ -1008,6 +1008,84 @@ static void detachFromAbove(EditorState& state, int blockId)
     setParentForChain(state, blockId, -1);
 }
 
+// Remove 'blockId' from its stack while connecting 'above' <-> 'below' so the stack stays whole :D
+static void removeBlockAndSpliceItsStack(EditorState& state, int blockId, bool keepInnerChildren)
+{
+    int index = findBlockIndexById(state, blockId);
+    if (index == -1)
+        return;
+
+    int prevId = state.blocks[index].prevId;
+    int parentId = state.blocks[index].parentId;
+    int nextId = state.blocks[index].nextId;
+    int childId = state.blocks[index].firstChildId;
+
+    // When Backspace on a Container with blocks inside it
+    if (keepInnerChildren && childId != -1)
+    {
+        int childIndex = findBlockIndexById(state, childId);
+        int lowestBlockId = findLowestInChainId(state, childId);
+        int lowestBlockIndex = findBlockIndexById(state, lowestBlockId);
+
+        setParentForChain(state, childId, parentId);
+
+        if (childIndex != -1)
+            state.blocks[childIndex].prevId = prevId;
+
+        if (prevId != -1)
+        {
+            int prevIndex = findBlockIndexById(state, prevId);
+            if (prevIndex != -1)
+                state.blocks[prevIndex].nextId = childId;
+        }
+        else if (parentId != -1)
+        {
+            int parentIndex = findBlockIndexById(state, parentId);
+            if (parentIndex != -1 && state.blocks[parentIndex].firstChildId == blockId)
+                state.blocks[parentIndex].firstChildId = childId;
+        }
+
+        if (lowestBlockIndex != -1)
+            state.blocks[lowestBlockIndex].nextId = nextId;
+
+        if (nextId != -1)
+        {
+            int nextIndex = findBlockIndexById(state, nextId);
+            if (nextIndex != -1)
+                state.blocks[nextIndex].prevId = lowestBlockId;
+        }
+
+        state.blocks[index].firstChildId = -1;
+    }
+    else
+    {
+        // Connect `nextIndex` block (below) directly to `prevIndex` block (above)
+        if (nextId != -1)
+        {
+            int nextIndex = findBlockIndexById(state, nextId);
+            if (nextIndex != -1)
+                state.blocks[nextIndex].prevId = prevId;
+        }
+
+        if (prevId != -1)
+        {
+            int prevIndex = findBlockIndexById(state, prevId);
+            if (prevIndex != -1)
+                state.blocks[prevIndex].nextId = nextId;
+        }
+        else if (parentId != -1)
+        {
+            int parentIndex = findBlockIndexById(state, parentId);
+            if (parentIndex != -1 && state.blocks[parentIndex].firstChildId == blockId)
+                state.blocks[parentIndex].firstChildId = nextId;
+        }
+    }
+
+    state.blocks[index].prevId = -1;
+    state.blocks[index].nextId = -1;
+    state.blocks[index].parentId = -1;
+}
+
 // Cut all links related to `blockId` so deleting it doesn't leave any leftover IDs
 static void unlinkBlockCompletely(EditorState& state, int blockId)
 {
@@ -1169,42 +1247,113 @@ void setBlockArguments(EditorState& state, int blockId, std::vector<std::string>
     b.partsNeedToUpdate = true;
 }
 
-// Delete the selected Blocks
-static void deleteBlock(EditorState& state)
+// Spawn a template block in the middle of the visibe canvas (on double-click only)
+static void spawnTemplateInCenter(EditorState& state, int templateIndex)
+{
+    if (templateIndex < 0 || templateIndex >= int(state.blockTemplates.size()))
+        return;
+
+    float centerScreenX = state.templatePane.w + (state.dividerX - state.templatePane.w) * 0.5f;
+    float centerScreenY = state.windowHeight * 0.5;
+    SDL_FPoint worldCenter = screenToWorld(centerScreenX, centerScreenY, state);
+
+    int newId = spawnBlock(
+        state.blocks,
+        state.blockTemplates[templateIndex],
+        state,
+        worldCenter.x - 100.0f,
+        worldCenter.y - (BLOCK_HEIGHT * 0.5f)
+    );
+    layoutAllBlocks(state);
+    bringStackToFront(state, newId);
+
+    for (Block& b : state.blocks)
+        b.selected = (b.id == newId);
+
+    state.selectedIdLast = newId;
+    state.hoveredId = newId;
+    state.buildStatusText.clear();
+}
+
+// Delete the selected Block(s) without breaking the surrounding stack :>
+// If deleteContainedChildren == false (Backspace): deletes only the selected block
+// If deleteContainedChildren == true (Delete): deletes the block and everythinh inside its {...}
+static void deleteSelectedBlocks(EditorState& state, bool deleteContainedChildren)
 {
     // Add every selected block to the vector array
-    std::vector<int> toDeleteIds;
+    std::vector<int> selectedIds;
     for (const Block& b : state.blocks)
         if (b.selected)
-            toDeleteIds.push_back(b.id);
+            selectedIds.push_back(b.id);
+
+    if (selectedIds.empty())
+        return;
+
+    std::vector<int> allDeleteIds;
 
     // For every Block that was selected
-    for (int id : toDeleteIds)
+    for (int id : selectedIds)
+    {
+        if (std::find(allDeleteIds.begin(), allDeleteIds.end(), id) != allDeleteIds.end())
+            continue;
+
+        if (deleteContainedChildren)
+        {
+            removeBlockAndSpliceItsStack(state, id, false);
+            allDeleteIds.push_back(id);
+
+            int index = findBlockIndexById(state, id);
+            if (index != -1 && state.blocks[index].firstChildId != -1)
+            {
+                collectStackIds(state, state.blocks[index].firstChildId, allDeleteIds);
+                state.blocks[index].firstChildId = -1;
+            }
+        }
+        else
+        {
+            removeBlockAndSpliceItsStack(state, id, true);
+            allDeleteIds.push_back(id);
+        }
+    }
+    
+    for (int id : allDeleteIds)
     {
         if (id == state.editingBlockId)
             stopEditingArgument(state);
 
-        // Unlink Block from everything
-        unlinkBlockCompletely(state, id);
-        // Free its cached SDL_ttf text objects
         int index = findBlockIndexById(state, id);
         if (index != -1)
+        {
+            state.blocks[index].prevId = -1;
+            state.blocks[index].nextId = -1;
+            state.blocks[index].parentId = -1;
+            state.blocks[index].firstChildId = -1;
             destroyBlockTexts(state.blocks[index]);
+        }
     }
 
-    std::erase_if(state.blocks, [](const Block& block) { return block.selected; });
-    //            └─────┬────┘           └─────┬─────┘          └───────┬─────┘
-    //  Delete    [from blocks]             [block]      if it's   [selected]
+    std::erase_if(state.blocks, [&](const Block& block) { 
+        return std::find(allDeleteIds.begin(), allDeleteIds.end(), block.id) != allDeleteIds.end(); 
+    });
 
     // Reset index-based fields, because array indexes shrink after erasing a thing from it
     state.hoveredId = -1;
     state.draggedId = -1;
     state.selectedIdLast = -1;
+    state.pendingDragId = -1;
 
     state.buildStatusText.clear();
 
     // Reposition all the existing blocks
     layoutAllBlocks(state);
+
+    // Keep draw order valid (Container parents behind their children)
+    std::vector<int> rootIds;
+    for (const Block& b : state.blocks)
+        if (b.prevId == -1 && b.parentId == -1)
+            rootIds.push_back(b.id);
+    for (int rootId : rootIds)
+        bringStackToFront(state, rootId);
 }
 
 // Deletes `rootId` and all blocks attached below/inside it
@@ -1258,7 +1407,7 @@ static void selectBlockFromCodePane(float clickY, EditorState& state)
     }
 }
 
-// Pop clicked Block to front (end of vector array) and start dragging it
+// Pop clicked Block(s) to front (end of vector array) and start dragging it/them
 static void startDraggingBlock(EditorState& state, int index, SDL_FPoint worldClickPos)
 {
     int clickedId = state.blocks[index].id;
@@ -1276,6 +1425,24 @@ static void startDraggingBlock(EditorState& state, int index, SDL_FPoint worldCl
     state.hoveredId = clickedId;
     state.selectedIdLast = clickedId;
 
+    state.buildStatusText.clear();
+}
+
+// Pop only single Block (and all it contains in {...}) out of stack
+static void startDraggingSingleBlock(EditorState& state, int index, SDL_FPoint worldClickPos)
+{
+    int clickedId = state.blocks[index].id;
+    state.blocks[index].selected = true;
+    state.grabOffsetX = worldClickPos.x - state.blocks[index].rect.x;
+    state.grabOffsetY = worldClickPos.y - state.blocks[index].rect.y;
+
+    removeBlockAndSpliceItsStack(state, clickedId, false);
+    layoutAllBlocks(state);
+    bringStackToFront(state, clickedId);
+
+    state.draggedId = clickedId;
+    state.hoveredId = clickedId;
+    state.selectedIdLast = clickedId;
     state.buildStatusText.clear();
 }
 
@@ -1417,7 +1584,7 @@ static void handleLeftMouseDown(const SDL_MouseButtonEvent& button, EditorState&
         return;
     }
 
-    // If clicked in the Template Pane zone -> spawn Block under cursor and drag it out :3
+    // If clicked in the Template Pane zone
     if (button.x <= state.templatePane.w && button.y >= 44.0f)
     {
         for (int i = int(state.templatePaneBlocks.size()) - 1; i >= 0; i--)
@@ -1425,28 +1592,18 @@ static void handleLeftMouseDown(const SDL_MouseButtonEvent& button, EditorState&
             const SDL_FRect& templateRect = state.templatePaneBlocks[i].rect;
             if (SDL_PointInRectFloat(&clickPos, &templateRect))
             {
-                SDL_FPoint worldClickPos = screenToWorld(button.x, button.y, state);
-                float offsetX = (button.x - templateRect.x) / state.zoom;
-                float offsetY = (button.y - templateRect.y) / state.zoom;
-
-                int newId = spawnBlock(
-                    state.blocks,
-                    state.blockTemplates[i],
-                    state,
-                    worldClickPos.x - offsetX,
-                    worldClickPos.y - offsetY
-                );
-                layoutAllBlocks(state);
-
-                int newIndex = findBlockIndexById(state, newId);
-                if (newIndex != -1)
-                    state.blocks[newIndex].selected = true;
-
-                state.grabOffsetX = offsetX;
-                state.grabOffsetY = offsetY;
-                state.draggedId = newId;
-                state.hoveredId = newId;
-                state.selectedIdLast = newId;
+                // if Double-click on a template block
+                if (button.clicks >= 2)
+                {
+                    state.pendingTemplateIndex = -1;
+                    spawnTemplateInCenter(state, i);
+                }
+                else
+                {
+                    state.pendingTemplateIndex = i;
+                    state.pressMouseX = button.x;
+                    state.pressMouseY = button.y;
+                }
                 break;
             }
         }
@@ -1486,12 +1643,14 @@ static void handleLeftMouseDown(const SDL_MouseButtonEvent& button, EditorState&
             return;
         }
 
-    // Just select the Block first; only detach & drag once the mouse moves >= 5 px! :D
+    // Select the Block first; only detach & drag once the mouse moves >= 5 px! :D
     hitBlock.selected = true;
     state.selectedIdLast = hitBlock.id;
     state.grabOffsetX = worldClickPos.x - hitBlock.rect.x;
     state.grabOffsetY = worldClickPos.y - hitBlock.rect.y;
     state.pendingDragId = hitBlock.id;
+    // Double-click hold to extract 1 single Block!
+    state.pendingDragSingle = (button.clicks >= 2);
     state.pressMouseX = button.x;
     state.pressMouseY = button.y;
 }
@@ -1500,6 +1659,8 @@ static void handleLeftMouseDown(const SDL_MouseButtonEvent& button, EditorState&
 static void handleLeftMouseUp(const SDL_MouseButtonEvent& button, EditorState& state)
 {
     state.pendingDragId = -1;
+    state.pendingDragSingle = false;
+    state.pendingTemplateIndex = -1;
 
     if (state.runButtonPressed)
     {
@@ -1557,7 +1718,46 @@ static void handleMouseMotion(const SDL_MouseMotionEvent& motion, EditorState& s
         state.camY -= motion.yrel / state.zoom;
     }
 
-    // Start drag and detach from stack when mouse moves 5+ pixels
+    // Start dragging a new block out of Template Pane when mouse moves 5+ pixels
+    if (state.pendingTemplateIndex != -1 && state.draggedId == -1)
+    {
+        float dist = std::hypot(motion.x - state.pressMouseX, motion.y - state.pressMouseY);
+        if (dist >= 5.0f)
+        {
+            int templateIndex = state.pendingTemplateIndex;
+            state.pendingTemplateIndex = -1;
+
+            if (templateIndex >= 0 && templateIndex < int(state.templatePaneBlocks.size()))
+            {
+                const SDL_FRect& templateRect = state.templatePaneBlocks[templateIndex].rect;
+                SDL_FPoint worldPressPos = screenToWorld(state.pressMouseX, state.pressMouseY, state);
+                float offsetX = (state.pressMouseX - templateRect.x) / state.zoom;
+                float offsetY = (state.pressMouseY - templateRect.y) / state.zoom;
+
+                int newId = spawnBlock(
+                    state.blocks,
+                    state.blockTemplates[templateIndex],
+                    state,
+                    worldPressPos.x - offsetX,
+                    worldPressPos.y - offsetY
+                );
+                layoutAllBlocks(state);
+                bringStackToFront(state, newId);
+
+                for (Block& b : state.blocks)
+                    b.selected = (b.id == newId);
+
+                state.grabOffsetX = offsetX;
+                state.grabOffsetY = offsetY;
+                state.draggedId = newId;
+                state.hoveredId = newId;
+                state.selectedIdLast = newId;
+                state.buildStatusText.clear();
+            }
+        }
+    }
+    
+    // Start dragging a canvas block once mouse moves 5+ pixel (single block if double-click-held!)
     if (state.pendingDragId != -1 && state.draggedId == -1)
     {
         float dist = std::hypot(motion.x - state.pressMouseX, motion.y - state.pressMouseY);
@@ -1568,11 +1768,16 @@ static void handleMouseMotion(const SDL_MouseMotionEvent& motion, EditorState& s
             {
                 SDL_FPoint startWorldPos = {
                     state.blocks[pendingIndex].rect.x + state.grabOffsetX,
-                    state.blocks[pendingIndex].rect.y + state.grabOffsetY,
+                    state.blocks[pendingIndex].rect.y + state.grabOffsetY
                 };
-                startDraggingBlock(state, pendingIndex, startWorldPos);
+
+                if (state.pendingDragSingle)
+                    startDraggingSingleBlock(state, pendingIndex, startWorldPos);
+                else
+                    startDraggingBlock(state, pendingIndex, startWorldPos);
             }
             state.pendingDragId = -1;
+            state.pendingDragSingle = false;
         }
     }
 
@@ -1750,8 +1955,8 @@ static void handleKeyDown(const SDL_KeyboardEvent& key, EditorState& state)
         case SDLK_1: templateNumber = 3; break;
         case SDLK_2: templateNumber = 4; break;
         case SDLK_3: templateNumber = 5; break;
-        case SDLK_DELETE:
-        case SDLK_BACKSPACE: deleteBlock(state); break;
+        case SDLK_BACKSPACE: deleteSelectedBlocks(state, false); break; // Delete single Block and splice its stack
+        case SDLK_DELETE: deleteSelectedBlocks(state, true); break; // Delete Block with its contents and splice its stack
         case SDLK_R:
             if (SDL_GetModState() & SDL_KMOD_CTRL)
                 triggerBuildAndRun(state);

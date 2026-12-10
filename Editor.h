@@ -90,6 +90,8 @@ struct EditorState
     float grabOffsetX = 0.0f;
     float grabOffsetY = 0.0f;
     int pendingDragId = -1; // Clicked Block waiting to see if mouse moves :)
+    bool pendingDragSingle = false; // True when double-click-holding to pop just 1 Block
+    int pendingTemplateIndex = -1; // Clicked Template waiting to see if mouse drags
     float pressMouseX = 0.0f;
     float pressMouseY = 0.0f;
     bool draggingCodePaneDivider = false;

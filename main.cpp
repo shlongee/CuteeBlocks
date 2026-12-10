@@ -106,7 +106,7 @@ static void initBlockTemplates(EditorState& state)
         },
         { // [9]
             "if (IsKeyDown({}))",
-            { "KEY_RIGHT" },
+            { "KEY_SPACE" },
             "Runs blocks inside it while a key is held (KEY_LEFT, KEY_UP, KEY_SPACE...)",
             "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
             { 215, 135, 35, 255 },
@@ -227,23 +227,25 @@ static void spawnStarterBlocks(EditorState& state)
 
     int bWhile = spawnBlock(state.blocks, state.blockTemplates[7], state, startX, startY);
 
-    int bIfR = spawnBlock(state.blocks, state.blockTemplates[9], state, startX, startY);
-    int bAddR = spawnBlock(state.blocks, state.blockTemplates[5], state, startX, startY);
+    int bIfU = spawnBlock(state.blocks, state.blockTemplates[9], state, startX, startY);
+    int bAddU = spawnBlock(state.blocks, state.blockTemplates[5], state, startX, startY);
+    setBlockArguments(state, bIfU, { "KEY_W" });
+    setBlockArguments(state, bAddU, { "y", "-5" });
 
     int bIfL = spawnBlock(state.blocks, state.blockTemplates[9], state, startX, startY);
     int bAddL = spawnBlock(state.blocks, state.blockTemplates[5], state, startX, startY);
-    setBlockArguments(state, bIfL, { "KEY_LEFT" });
+    setBlockArguments(state, bIfL, { "KEY_A" });
     setBlockArguments(state, bAddL, { "x", "-5" });
-
-    int bIfU = spawnBlock(state.blocks, state.blockTemplates[9], state, startX, startY);
-    int bAddU = spawnBlock(state.blocks, state.blockTemplates[5], state, startX, startY);
-    setBlockArguments(state, bIfU, { "KEY_UP" });
-    setBlockArguments(state, bAddU, { "y", "-5" });
 
     int bIfD = spawnBlock(state.blocks, state.blockTemplates[9], state, startX, startY);
     int bAddD = spawnBlock(state.blocks, state.blockTemplates[5], state, startX, startY);
-    setBlockArguments(state, bIfD, { "KEY_DOWN" });
+    setBlockArguments(state, bIfD, { "KEY_S" });
     setBlockArguments(state, bAddD, { "y", "5" });
+
+    int bIfR = spawnBlock(state.blocks, state.blockTemplates[9], state, startX, startY);
+    int bAddR = spawnBlock(state.blocks, state.blockTemplates[5], state, startX, startY);
+    setBlockArguments(state, bIfR, { "KEY_D" });
+    setBlockArguments(state, bAddR, { "x", "5" });
 
     int bIfTouch = spawnBlock(state.blocks, state.blockTemplates[8], state, startX, startY);
     int bAddScore = spawnBlock(state.blocks, state.blockTemplates[5], state, startX, startY);
@@ -264,7 +266,7 @@ static void spawnStarterBlocks(EditorState& state)
 
     setBlockArguments(state, bCoin, { "coinX", "coinY", "20", "GOLD" });
     setBlockArguments(state, bPlayer, { "x", "y", "40", "MAGENTA" });
-    setBlockArguments(state, bHint, { "Arrows to catch coins!", "20", "20", "22", "DARKGRAY" });
+    setBlockArguments(state, bHint, { "Use WASD to catch the coin!", "20", "20", "22", "DARKGRAY" });
 
     connectBelow(state, bInit, bFps);
     connectBelow(state, bFps, bVarX);
