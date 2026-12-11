@@ -363,5 +363,5 @@ MigrationBackup/
 FodyWeavers.xsd
 
 # Raylib & w64devkit
-toolchain/
-Compiled_Project/
+Compilers+Libraries/
+Your Project/

@@ -352,6 +352,8 @@ static void renderFrame(SDL_Renderer* renderer, EditorState& state, TTF_TextEngi
     // Just for Mouse position coordinates :D
     drawDebugOverlay(renderer, state);
 
+    drawSetupPlaque(renderer, state);
+
     // Flip the backbuffer to show everything that was drawn!
     SDL_RenderPresent(renderer);
 }
@@ -421,11 +423,13 @@ int main(int argc, char* argv[])
     // ===================================================================
     while (running)
     {
-        // 1. Handle all queued input & window events
+        // Handle all queued input & window events
         while (SDL_PollEvent(&event))
             handleEvent(event, state, running);
 
-        // 2. Render everything onto the window
+        updateSetupPlaque(state);
+
+        // Render everything onto the window
         renderFrame(renderer, state, textEngine);
     }
 

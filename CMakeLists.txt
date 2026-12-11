@@ -58,6 +58,7 @@ add_executable (CuteeBlocks
 set_target_properties(CuteeBlocks PROPERTIES
 	CXX_STANDARD 20
 	CXX_STANDARD_REQUIRED ON
+	OUTPUT_NAME "CuteeBlocks!"
 )
 
 # Hide the console window in Release/RelWithDebInfo; Keep in Debug
@@ -105,4 +106,8 @@ target_link_libraries(CuteeBlocks PRIVATE
 
 if (MINGW)
 	target_link_options(CuteeBlocks PRIVATE -static -static-libgcc -static-libstdc++)
+endif()
+
+if (WIN32)
+	target_link_libraries(CuteeBlocks PRIVATE winhttp)
 endif()

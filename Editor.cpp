@@ -2,6 +2,7 @@
 #include "Compiler.h"
 #include <algorithm>
 #include <cmath>
+#include <sstream>
 #include <SDL3_ttf/SDL_ttf.h>
 
 #pragma region Constant Expressions
@@ -283,6 +284,133 @@ static void drawCachedText(TTF_TextEngine* engine, TTF_Font* font, CachedText& c
     }
 }
 
+static SetupPlaqueMode getPlaqueMode(EditorState& state)
+{
+    if (!state.setupDownload.mutex)
+        return SetupPlaqueMode::None;
+    SDL_LockMutex(state.setupDownload.mutex);
+    SetupPlaqueMode mode = state.setupDownload.mode;
+    SDL_UnlockMutex(state.setupDownload.mutex);
+    return mode;
+}
+
+// Returns indices of all root stacks sortedd top-to-bottom by their Y position
+static std::vector<int> getSortedRootIndices(const EditorState& state)
+{
+    // Sorting is in range of rootIndices.begin (first) position and rootIndices.end (last position)
+    // [&]... is called the lambda expression. 
+    // It's used as a short unnamed (undefined) function to not define a separate named function outside this place
+    // it actually consists of all the parts of a basic function -> [](`parameter list`) {`body`;}  <- semicolons are used in the body
+    // the symbol in square brackets is called the capture clause, it defines what this unnamed function may access from outside
+    // & -- specifies that this function may read and modify any local variable from the outside function: drawCodePane(SDL_Renderer*, EditorState&)
+    // indexA and indexB are the values from the sortedIndices, that the std::sort decides to compare
+    // std::sort picks values based on the Introsort algorithm, for example: indexA = rootIndices[1]; indexB = rootIndices[0]
+    // `return` sends True or False from the lambda back to the std::sort
+    // True tells std::sort: "indexA belongs Before indexB in the final sorted list" (and False means it does not)
+    std::vector<int> rootIndices;
+    for (int i = 0; i < int(state.blocks.size()); i++)
+        if (state.blocks[i].prevId == -1 && state.blocks[i].parentId == -1)
+            rootIndices.push_back(i);
+
+    std::sort(rootIndices.begin(), rootIndices.end(), [&](int indexA, int indexB) {
+        return state.blocks[indexA].rect.y < state.blocks[indexB].rect.y;
+        });
+
+    return rootIndices;
+}
+
+// Recursively walk a Block chain and push indented C++ lines + matching Block IDs
+static void collectCodeLines(const EditorState& state, int startId, int indent, std::vector<std::string>& outLines, std::vector<int>& outIds)
+{
+    std::string pad(indent * 2, ' ');
+    int loopedId = startId;
+
+    while (loopedId != -1)
+    {
+        int index = findBlockIndexById(state, loopedId);
+        if (index == -1)
+            break;
+
+        const Block& b = state.blocks[index];
+
+        if (b.kind == BlockKind::Container)
+        {
+            outLines.push_back(pad + b.label + " {");
+            outIds.push_back(b.id);
+
+            if (b.firstChildId != -1)
+                collectCodeLines(state, b.firstChildId, indent + 1, outLines, outIds);
+
+            outLines.push_back(pad + "}");
+            outIds.push_back(b.id);
+        }
+        else
+        {
+            outLines.push_back(pad + b.label);
+            outIds.push_back(b.id);
+        }
+
+        loopedId = b.nextId;
+    }
+}
+
+// Build the full compilable C++ file string from all connected Block trees
+static std::string generateCppSource(const EditorState& state)
+{
+    std::vector<int> rootIndices = getSortedRootIndices(state);
+    std::vector<std::string> lines;
+    std::vector<int> dummyIds;
+
+    for (int rootIndex : rootIndices)
+        collectCodeLines(state, state.blocks[rootIndex].id, 1, lines, dummyIds);
+
+    std::string source =
+        "#include <raylib.h>\n\n"
+        "// Auto-added by CuteeBlocks!: makes every game window resizable & fullscreenable (F11 / Alt+Enter)!\n"
+        "static bool cuteWindowShouldClose() {\n"
+        "  if (IsKeyPressed(KEY_F11) || (IsKeyPressed(KEY_ENTER) && (IsKeyDown(KEY_LEFT_ALT) || IsKeyDown(KEY_RIGHT_ALT))))\n"
+        "    ToggleBorderlessWindowed();\n"
+        "  return WindowShouldClose();\n"
+        "}\n"
+        "#define WindowShouldClose cuteWindowShouldClose\n\n"
+        "int main() {\n"
+        "  SetConfigFlags(FLAG_WINDOW_RESIZABLE);\n";
+
+    for (const std::string& line : lines)
+        source += line + "\n";
+
+    source += "  return 0;\n}\n";
+    return source;
+}
+
+// Compile the current Block tree into 'Your Project/Game.exe' and launches it!
+static void triggerBuildAndRun(EditorState& state)
+{
+    ToolchainStatus status = checkToolchainStatus();
+    if (!status.hasCompiler || !status.hasRayLib)
+    {
+        if (!state.setupDownload.mutex)
+            state.setupDownload.mutex = SDL_CreateMutex();
+
+        SDL_LockMutex(state.setupDownload.mutex);
+        state.setupDownload.needCompiler = !status.hasCompiler;
+        state.setupDownload.needRaylib = !status.hasRayLib;
+        state.setupDownload.folderExists = status.folderExists;
+        state.setupDownload.errorMessage.clear();
+        state.setupDownload.finishedSuccess = false;
+        state.setupDownload.mode = SetupPlaqueMode::ConfirmDownload;
+        SDL_UnlockMutex(state.setupDownload.mutex);
+        return;
+    }
+
+    std::string cppSource = generateCppSource(state);
+    BuildResult result = buildAndRunCpp(cppSource, state.runningGameProcess);
+    state.buildStatusText = result.statusText;
+    state.buildStatusError = !result.success;
+    state.buildStatusTimestamp = SDL_GetTicks();
+}
+
+
 #pragma endregion
 
 #pragma region Sync
@@ -377,6 +505,230 @@ void syncUI(EditorState& state)
 
 #pragma region Rendering
 
+struct PlaqueLayout
+{
+    SDL_FRect box{};
+    SDL_FRect buttonPrimary{};
+    SDL_FRect buttonSecondary{};
+};
+
+static PlaqueLayout getPlaqueLayout(const EditorState& state, SetupPlaqueMode mode)
+{
+    float boxW = std::min(680.0f, state.windowWidth - 40.0f);
+    float boxH = (mode == SetupPlaqueMode::Downloading) ? 250.0f : 230.0f;
+    float boxX = (state.windowWidth - boxW) * 0.5f;
+    float boxY = (state.windowHeight - boxH) * 0.5f;
+
+    PlaqueLayout layout;
+    layout.box = { boxX, boxY, boxW, boxH };
+
+    float buttonW = 136.0f;
+    float buttonH = 38.0f;
+    float buttonY = boxY + boxH - buttonH - 22.0f;
+
+    if (mode == SetupPlaqueMode::Downloading)
+    {
+        layout.buttonSecondary = { boxX + (boxW - buttonW) * 0.5f, buttonY, buttonW, buttonH };
+    }
+    else
+    {
+        layout.buttonPrimary = { boxX + boxW - (buttonW * 2.0f) - 36.0f, buttonY, buttonW, buttonH };
+        layout.buttonSecondary = { boxX + boxW - buttonW - 22.0f, buttonY, buttonW, buttonH };
+    }
+    return layout;
+}
+
+static std::vector<std::string> wrapTextLines(TTF_Font* font, const std::string& text, float maxWidth)
+{
+    std::vector<std::string> lines;
+    std::istringstream words(text);
+    std::string word, current;
+
+    while (words >> word)
+    {
+        std::string test = current.empty() ? word : (current + " " + word);
+        int w = 0, h = 0;
+        if (font && TTF_GetStringSize(font, test.c_str(), test.size(), &w, &h) && float(w) > maxWidth && !current.empty())
+        {
+            lines.push_back(current);
+            current = word;
+        }
+        else
+        {
+            current = test;
+        }
+    }
+    if (!current.empty())
+        lines.push_back(current);
+    return lines;
+}
+
+static void drawPlaqueButton(SDL_Renderer* renderer, EditorState& state, CachedText& cache,
+                             const SDL_FRect& rect, const std::string& text, SDL_Color fill, bool pressed)
+{
+    SDL_FPoint mousePos = { state.mousePosX, state.mousePosY };
+    bool hovered = SDL_PointInRectFloat(&mousePos, &rect);
+
+    SDL_FRect b = { rect.x, rect.y + ((pressed && hovered) ? 2.0f : 0.0f), rect.w, rect.h };
+    Uint8 red = Uint8(std::min(255, int(fill.r) + (hovered ? 25 : 0)));
+    Uint8 green = Uint8(std::min(255, int(fill.g) + (hovered ? 25 : 0)));
+    Uint8 blue = Uint8(std::min(255, int(fill.b) + (hovered ? 25 : 0)));
+
+    SDL_SetRenderDrawColor(renderer, red, green, blue, 255);
+    SDL_RenderFillRect(renderer, &b);
+    SDL_SetRenderDrawColor(renderer, hovered ? 255 : 210, hovered ? 255 : 220, 255, 255);
+    SDL_RenderRect(renderer, &b);
+
+    int textW = 0, textH = 0;
+    if (state.uiFont)
+        TTF_GetStringSize(state.uiFont, text.c_str(), text.size(), &textW, &textH);
+    drawCachedText(state.textEngine, state.uiFont, cache, text,
+                   b.x + (b.w - float(textW)) * 0.5f, b.y + 9.0f, { 255, 255, 255, 255 });
+}
+
+void updateSetupPlaque(EditorState& state)
+{
+    if (pollToolchainDownload(state.setupDownload))
+        triggerBuildAndRun(state); // Auto-compile & launch right after download finishes! :D
+}
+
+void drawSetupPlaque(SDL_Renderer* renderer, EditorState& state)
+{
+    if (!state.setupDownload.mutex)
+        return;
+
+    SDL_LockMutex(state.setupDownload.mutex);
+    SetupPlaqueMode mode = state.setupDownload.mode;
+    bool needCompiler = state.setupDownload.needCompiler;
+    bool needRaylib = state.setupDownload.needRaylib;
+    bool folderExists = state.setupDownload.folderExists;
+    std::string errorMessage = state.setupDownload.errorMessage;
+    std::vector<DownloadItemProgress> items = state.setupDownload.items;
+    SDL_UnlockMutex(state.setupDownload.mutex);
+
+    if (mode == SetupPlaqueMode::None)
+        return;
+
+    // Dim background :o
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(renderer, 5, 8, 25, 180);
+    SDL_RenderFillRect(renderer, nullptr);
+
+    PlaqueLayout layout = getPlaqueLayout(state, mode);
+
+    // Shadow + Cozy plaque box
+    SDL_FRect shadow = { layout.box.x + 6.0f, layout.box.y + 8.0f, layout.box.w, layout.box.h };
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 150); 
+    SDL_RenderFillRect(renderer, &shadow);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+
+    SDL_SetRenderDrawColor(renderer, 18, 24, 72, 255);
+    SDL_RenderFillRect(renderer, &layout.box);
+    SDL_SetRenderDrawColor(renderer, 175, 155, 255, 255);
+    SDL_RenderRect(renderer, &layout.box);
+
+    float textX = layout.box.x + 24.0f;
+    float maxTextW = layout.box.w - 48.0f;
+    std::vector<std::string> bodyLines;
+
+    if (mode == SetupPlaqueMode::ConfirmDownload)
+    {
+        drawCachedText(state.textEngine, state.uiFont, state.plaqueTitleCache, "Missing tools :c", textX, layout.box.y + 20.0f, { 255, 230, 115, 255 });
+
+        std::string line1;
+        if (needCompiler && needRaylib)
+            line1 = "Required Compiler and Raylib library not found, click Download to auto-download it :3";
+        else if (needCompiler)
+            line1 = "Required Compiler not found, click Download to auto-download it :3";
+        else
+            line1 = "Required Raylib library not found, click Download to auto-download it :3";
+
+        std::string line2;
+        if (!folderExists)
+            line2 = "A new folder named \"Compilers+Libraries\" will be created with all the required components!";
+        else if (needCompiler && needRaylib)
+            line2 = "Compiler and Raylib will be downloaded to the \"Compilers+Libraries\" folder!";
+        else if (needCompiler)
+            line2 = "Compiler will be downloaded to the \"Compilers+Libraries\" folder!";
+        else
+            line2 = "Raylib will be downloaded to the \"Compilers+Libraries\" folder!";
+
+        bodyLines = wrapTextLines(state.uiFont, line1, maxTextW);
+        auto extraLines = wrapTextLines(state.uiFont, line2, maxTextW);
+        bodyLines.push_back(""); // Gap between paragraphs
+        bodyLines.insert(bodyLines.end(), extraLines.begin(), extraLines.end());
+
+        drawPlaqueButton(renderer, state, state.plaqueButton1Cache, layout.buttonPrimary, "Download", { 50, 195, 130, 255 }, state.plaquePressedButton == 1);
+        drawPlaqueButton(renderer, state, state.plaqueButton2Cache, layout.buttonSecondary, "Cancel", { 95, 100, 145, 255 }, state.plaquePressedButton == 2);
+    }
+    else if (mode == SetupPlaqueMode::Downloading)
+    {
+        drawCachedText(state.textEngine, state.uiFont, state.plaqueTitleCache, "Download started!", textX, layout.box.y + 20.0f, { 110, 240, 185, 255 });
+
+        float rowY = layout.box.y + 62.0f;
+        for (int i = 0; i < int(items.size()); i++)
+        {
+            const auto& item = items[i];
+            int percent = int(item.progress * 100.0f + 0.5f);
+            std::string label = item.name + " - " + item.phase;
+            if (item.bytesTotal > 0)
+                label += " " + std::to_string(percent) + "% (" +
+                std::to_string(item.bytesDone / (1024 * 1024)) + "/" +
+                std::to_string(std::max<Uint64>(1, item.bytesTotal / (1024 * 1024))) + " MB)";
+            else if (item.bytesDone > 0)
+                label += " (" + std::to_string(item.bytesDone / (1024 * 1024)) + " MB)";
+
+            bodyLines.push_back(label);
+
+            // Epic progress bar :D
+            SDL_FRect track = { textX, rowY + 24.0f, maxTextW, 16.0f };
+            SDL_SetRenderDrawColor(renderer, 8, 12, 38, 255);
+            SDL_RenderFillRect(renderer, &track);
+            SDL_FRect fill = { track.x, track.y, track.w * std::clamp(item.progress, 0.0f, 1.0f), track.h };
+            SDL_SetRenderDrawColor(renderer, 75, 225, 175, 255);
+            SDL_RenderFillRect(renderer, &fill);
+            SDL_SetRenderDrawColor(renderer, 150, 180, 255, 255);
+            SDL_RenderRect(renderer, &track);
+
+            rowY += 60.0f;
+        }
+
+        drawPlaqueButton(renderer, state, state.plaqueButton2Cache, layout.buttonSecondary,
+                         "Cancel", { 165, 65, 90, 255 }, state.plaquePressedButton == 2);
+    }
+    else if (mode == SetupPlaqueMode::Error)
+    {
+        drawCachedText(state.textEngine, state.uiFont, state.plaqueTitleCache,
+                       "Download Failed :c", textX, layout.box.y + 20.0f, { 255, 115, 125, 255 });
+
+        bodyLines = wrapTextLines(state.uiFont, errorMessage, maxTextW);
+
+        drawPlaqueButton(renderer, state, state.plaqueButton1Cache, layout.buttonPrimary,
+                         "Retry", { 50, 195, 130, 255 }, state.plaquePressedButton == 1);
+        drawPlaqueButton(renderer, state, state.plaqueButton2Cache, layout.buttonSecondary,
+                         "Cancel", { 95, 100, 145, 255 }, state.plaquePressedButton == 2);
+    }
+
+    // Resize body texts & draw lines
+    while (state.plaqueBodyCaches.size() > bodyLines.size())
+    {
+        destroyCachedText(state.plaqueBodyCaches.back());
+        state.plaqueBodyCaches.pop_back();
+    }
+    if (state.plaqueBodyCaches.size() < bodyLines.size())
+        state.plaqueBodyCaches.resize(bodyLines.size());
+
+    float lineY = layout.box.y + 60.0f;
+    for (int i = 0; i < int(bodyLines.size()); i++)
+    {
+        if (!bodyLines[i].empty())
+        {
+            drawCachedText(state.textEngine, state.uiFont, state.plaqueBodyCaches[i], bodyLines[i], textX, lineY, { 235, 240, 255, 255 });
+        }
+        lineY += (mode == SetupPlaqueMode::Downloading) ? 60.0f : 24.0f;
+    }
+}
+
 // Drawing Description Bar & Build Status Bar at the bottom
 static void drawStatusBar(SDL_Renderer* renderer, EditorState& state, const std::string& text, SDL_Color textColor)
 {
@@ -392,83 +744,6 @@ static void drawStatusBar(SDL_Renderer* renderer, EditorState& state, const std:
     SDL_SetRenderClipRect(renderer, &clip);
     drawCachedText(state.textEngine, state.uiFont, state.statusBarTextCache, text, state.descriptionBar.x + 8.0f, state.descriptionBar.y + 5.0f, textColor);
     SDL_SetRenderClipRect(renderer, nullptr);
-}
-
-// Recursively walk a Block chain and push indented C++ lines + matching Block IDs
-static void collectCodeLines(const EditorState& state, int startId, int indent, std::vector<std::string>& outLines, std::vector<int>& outIds)
-{
-    std::string pad(indent * 2, ' ');
-    int loopedId = startId;
-
-    while (loopedId != -1)
-    {
-        int index = findBlockIndexById(state, loopedId);
-        if (index == -1)
-            break;
-
-        const Block& b = state.blocks[index];
-
-        if (b.kind == BlockKind::Container)
-        {
-            outLines.push_back(pad + b.label + " {");
-            outIds.push_back(b.id);
-
-            if (b.firstChildId != -1)
-                collectCodeLines(state, b.firstChildId, indent + 1, outLines, outIds);
-
-            outLines.push_back(pad + "}");
-            outIds.push_back(b.id);
-        }
-        else
-        {
-            outLines.push_back(pad + b.label);
-            outIds.push_back(b.id);
-        }
-
-        loopedId = b.nextId;
-    }
-}
-
-// Returns indices of all root stacks sortedd top-to-bottom by their Y position
-static std::vector<int> getSortedRootIndices(const EditorState& state)
-{
-    // Sorting is in range of rootIndices.begin (first) position and rootIndices.end (last position)
-    // [&]... is called the lambda expression. 
-    // It's used as a short unnamed (undefined) function to not define a separate named function outside this place
-    // it actually consists of all the parts of a basic function -> [](`parameter list`) {`body`;}  <- semicolons are used in the body
-    // the symbol in square brackets is called the capture clause, it defines what this unnamed function may access from outside
-    // & -- specifies that this function may read and modify any local variable from the outside function: drawCodePane(SDL_Renderer*, EditorState&)
-    // indexA and indexB are the values from the sortedIndices, that the std::sort decides to compare
-    // std::sort picks values based on the Introsort algorithm, for example: indexA = rootIndices[1]; indexB = rootIndices[0]
-    // `return` sends True or False from the lambda back to the std::sort
-    // True tells std::sort: "indexA belongs Before indexB in the final sorted list" (and False means it does not)
-    std::vector<int> rootIndices;
-    for (int i = 0; i < int(state.blocks.size()); i++)
-        if (state.blocks[i].prevId == -1 && state.blocks[i].parentId == -1)
-            rootIndices.push_back(i);
-
-    std::sort(rootIndices.begin(), rootIndices.end(), [&](int indexA, int indexB) {
-        return state.blocks[indexA].rect.y < state.blocks[indexB].rect.y;
-    });
-
-    return rootIndices;
-}
-
-// Build the full compilable C++ file string from all connected Block trees
-static std::string generateCppSource(const EditorState& state)
-{
-    std::vector<int> rootIndices = getSortedRootIndices(state);
-    std::vector<std::string> lines;
-    std::vector<int> dummyIds;
-
-    for (int rootIndex : rootIndices)
-        collectCodeLines(state, state.blocks[rootIndex].id, 1, lines, dummyIds);
-
-    std::string source = "#include <raylib.h>\n\nint main() {\n";
-    for (const std::string& line : lines)
-        source += line + "\n";
-    source += " return 0;\n}\n";
-    return source;
 }
 
 // Cute tactile Run button with drop shadow, hover highlight and a cool triangle icon! :D
@@ -1498,16 +1773,6 @@ static void snapDraggedBlock(EditorState& state)
     bringStackToFront(state, findRootId(state, snap.targetId));
 }
 
-// Compiles the current Block tree into generated_project/game.exe and launches it!
-static void triggerBuildAndRun(EditorState& state)
-{
-    std::string cppSource = generateCppSource(state);
-    BuildResult result = buildAndRunCpp(cppSource, state.runningGameProcess);
-    state.buildStatusText = result.statusText;
-    state.buildStatusError = !result.success;
-    state.buildStatusTimestamp = SDL_GetTicks();
-}
-
 // Unload Block's Text objects from memory
 void cleanupEditor(EditorState& state)
 {
@@ -1536,6 +1801,19 @@ void cleanupEditor(EditorState& state)
         destroyCachedText(state.templateBlockTextCaches[i]);
     for (int i = 0; i < state.codeLineTextCaches.size(); i++)
         destroyCachedText(state.codeLineTextCaches[i]);
+
+    cancelToolchainDownload(state.setupDownload);
+    if (state.setupDownload.mutex)
+    {
+        SDL_DestroyMutex(state.setupDownload.mutex);
+        state.setupDownload.mutex = nullptr;
+    }
+
+    destroyCachedText(state.plaqueTitleCache);
+    destroyCachedText(state.plaqueButton1Cache);
+    destroyCachedText(state.plaqueButton2Cache);
+    for (CachedText& cachedText : state.plaqueBodyCaches)
+        destroyCachedText(cachedText);
 }
 
 #pragma endregion
@@ -1546,6 +1824,19 @@ void cleanupEditor(EditorState& state)
 static void handleLeftMouseDown(const SDL_MouseButtonEvent& button, EditorState& state)
 {
     stopEditingArgument(state);
+
+    SetupPlaqueMode plaqueMode = getPlaqueMode(state);
+    if (plaqueMode != SetupPlaqueMode::None)
+    {
+        PlaqueLayout layout = getPlaqueLayout(state, plaqueMode);
+        SDL_FPoint clickPos = { button.x, button.y };
+        state.plaquePressedButton = 0;
+        if (plaqueMode != SetupPlaqueMode::Downloading && SDL_PointInRectFloat(&clickPos, &layout.buttonPrimary))
+            state.plaquePressedButton = 1;
+        else if (SDL_PointInRectFloat(&clickPos, &layout.buttonSecondary))
+            state.plaquePressedButton = 2;
+        return;
+    }
 
     // Reset Blocks selection if shift is not being held
     if (!(SDL_GetModState() & SDL_KMOD_SHIFT))
@@ -1658,6 +1949,21 @@ static void handleLeftMouseDown(const SDL_MouseButtonEvent& button, EditorState&
 // Left Mouse Button Click UP
 static void handleLeftMouseUp(const SDL_MouseButtonEvent& button, EditorState& state)
 {
+    SetupPlaqueMode plaqueMode = getPlaqueMode(state);
+    if (plaqueMode != SetupPlaqueMode::None)
+    {
+        PlaqueLayout layout = getPlaqueLayout(state, plaqueMode);
+        SDL_FPoint releasePos = { button.x, button.y };
+        int pressed = state.plaquePressedButton;
+        state.plaquePressedButton = 0;
+
+        if (pressed == 1 && plaqueMode != SetupPlaqueMode::Downloading && SDL_PointInRectFloat(&releasePos, &layout.buttonPrimary))
+            startToolchainDownload(state.setupDownload);
+        else if (pressed == 2 && SDL_PointInRectFloat(&releasePos, &layout.buttonSecondary))
+            cancelToolchainDownload(state.setupDownload);
+        return;
+    }
+
     state.pendingDragId = -1;
     state.pendingDragSingle = false;
     state.pendingTemplateIndex = -1;
@@ -1803,6 +2109,8 @@ static void handleMouseMotion(const SDL_MouseMotionEvent& motion, EditorState& s
 // Mouse Wheel handle
 static void handleMouseWheel(const SDL_MouseWheelEvent& wheel, EditorState& state)
 {
+    if (getPlaqueMode(state) != SetupPlaqueMode::None) return;
+
     // Template Pane Scroll when mouse is over the left sidebar
     if (wheel.mouse_x <= state.templatePane.w)
     {
@@ -1830,6 +2138,16 @@ static void handleMouseWheel(const SDL_MouseWheelEvent& wheel, EditorState& stat
 // Keyboard Key DOWN handle (spawn Blocks with 1 / 2 / 3 at the cursor!)
 static void handleKeyDown(const SDL_KeyboardEvent& key, EditorState& state)
 {
+    SetupPlaqueMode plaqueMode = getPlaqueMode(state);
+    if (plaqueMode != SetupPlaqueMode::None)
+    {
+        if (key.key == SDLK_ESCAPE)
+            cancelToolchainDownload(state.setupDownload);
+        else if ((key.key == SDLK_RETURN || key.key == SDLK_KP_ENTER) && plaqueMode != SetupPlaqueMode::Downloading)
+            startToolchainDownload(state.setupDownload);
+        return;
+    }
+
     // If currently typing inside a pill box, handle text-editing keys first
     if (state.editingBlockId != -1)
     {

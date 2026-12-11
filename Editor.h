@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Compiler.h"
 #include <SDL3/SDL.h>
 #include <SDL3_ttf/SDL_ttf.h>
 #include <string>
@@ -129,6 +130,14 @@ struct EditorState
     Uint64 buildStatusTimestamp = 0; // Used to auto-hide success text after 5 seconds :D
     SDL_Process* runningGameProcess = nullptr;
 
+    // --- Missing Toolchain / Download Plaque ---
+    SetupDownloadState setupDownload;
+    int plaquePressedButton = 0; // 0 = none, 1 = primary (Download/Retry), 2 = secondary (Cancel)
+    CachedText plaqueTitleCache;
+    CachedText plaqueButton1Cache;
+    CachedText plaqueButton2Cache;
+    std::vector<CachedText> plaqueBodyCaches;
+
     // --- Fonts & Cached UI Text ---
     TTF_TextEngine* textEngine = nullptr;
     TTF_Font* blockFont = nullptr; // Blocks & pills
@@ -179,5 +188,9 @@ void handleEvent(const SDL_Event& event, EditorState& state, bool& running);
 void cleanupEditor(EditorState& state);
 
 void syncUI(EditorState& state);
+
+// Update & Draw the auto-download popup plaque
+void updateSetupPlaque(EditorState& state);
+void drawSetupPlaque(SDL_Renderer* renderer, EditorState& state);
 
 #pragma endregion
