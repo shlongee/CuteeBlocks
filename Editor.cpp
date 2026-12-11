@@ -3,16 +3,18 @@
 #include <algorithm>
 #include <cmath>
 #include <sstream>
+#include <vector>
 #include <SDL3_ttf/SDL_ttf.h>
 
 #pragma region Constant Expressions
 
-// Block dimensions with constant expressions (No runtime memory needed for allocation, because the values are baked into compiled machine code)
-constexpr float BLOCK_HEIGHT = 48.0f;
-constexpr float CONTAINER_HEADER_H = 44.0f;
-constexpr float CONTAINER_SPINE_W = 24.0f;
-constexpr float CONTAINER_FOOTER_H = 20.0f;
+// Block dimensions & UI offsets with constant expressions (Baked straight into compiled machine code!)
+constexpr float BLOCK_HEIGHT          = 48.0f;
+constexpr float CONTAINER_HEADER_H    = 44.0f;
+constexpr float CONTAINER_SPINE_W     = 24.0f;
+constexpr float CONTAINER_FOOTER_H    = 20.0f;
 constexpr float CONTAINER_MIN_INNER_H = 40.0f;
+constexpr float CODE_LIST_START_Y     = 48.0f;
 
 #pragma endregion
 
@@ -24,17 +26,39 @@ static SDL_FPoint screenToWorld(float screenX, float screenY, const EditorState&
     return { screenX / state.zoom + state.camX, screenY / state.zoom + state.camY };
 }
 
-// Find Block's current vector array index using its unique ID, or return -1 if it doesn't exist :D
-static int findBlockIndexById(const EditorState& state, int id)
+// Look up a Block by ID in O(1) time, or return nullptr if it doesn't exist
+static Block* findBlock(EditorState& state, int id)
 {
     if (id == -1)
-        return -1;
+        return nullptr;
 
-    for (int i = 0; i < int(state.blocks.size()); i++)
-        if (state.blocks[i].id == id)
-            return i;
+    auto iterator = state.blocks.find(id);
+    return (iterator != state.blocks.end()) ? &iterator->second : nullptr;
+}
 
-    return -1;
+static const Block* findBlock(const EditorState& state, int id)
+{
+    if (id == -1)
+        return nullptr;
+
+    auto iterator = state.blocks.find(id);
+    return (iterator != state.blocks.end()) ? &iterator->second : nullptr;
+}
+
+const BlockTemplate* findTemplateById(const EditorState& state, const std::string& templateId)
+{
+    for (const BlockTemplate& tmplt : state.blockTemplates)
+        if (tmplt.id == templateId)
+            return &tmplt;
+    return nullptr;
+}
+
+// Mark generated C++ cache as needing to update; Clears temporary green status text while keeping errors visible!
+static void markCodeNeedToUpdate(EditorState& state)
+{
+    state.codeCache.needToUpdate = true;
+    if (!state.buildStatusError)
+        state.buildStatusText.clear();
 }
 
 // Check if `searchId` is inside `rootId`s chain or children
@@ -46,16 +70,16 @@ static bool isInSubtree(const EditorState& state, int rootId, int searchId)
     while (loopedId != -1)
     {
         if (loopedId == searchId) // Don't snap to itself
-            return true; // `True` means that block shouldn't be snapped
+            return true; // `True` means that block shouldn't snap
 
-        int index = findBlockIndexById(state, loopedId);
-        if (index == -1)
+        const Block* block = findBlock(state, loopedId);
+        if (!block)
             break; // This block don't have any index position yet, so it is not in a subTree and don't have anything inside itself
         // If this block has an index position, then check if it has any children
-        if (state.blocks[index].firstChildId != -1 && isInSubtree(state, state.blocks[index].firstChildId, searchId))
+        if (block->firstChildId != -1 && isInSubtree(state, block->firstChildId, searchId))
             return true; // If this block have any children, then it must be in a subtree
 
-        loopedId = state.blocks[index].nextId; // Proceed checks for the next block inside the rootId
+        loopedId = block->nextId; // Proceed checks for the next block below inside the rootId
     }
     return false;
 }
@@ -66,14 +90,14 @@ static int findRootId(const EditorState& state, int blockId)
     int loopedId = blockId;
     while (loopedId != -1)
     {
-        int index = findBlockIndexById(state, loopedId);
-        if (index == -1)
+        const Block* block = findBlock(state, loopedId);
+        if (!block)
             break;
 
-        if (state.blocks[index].prevId != -1)
-            loopedId = state.blocks[index].prevId;
-        else if (state.blocks[index].parentId != -1)
-            loopedId = state.blocks[index].parentId;
+        if (block->prevId != -1)
+            loopedId = block->prevId;
+        else if (block->parentId != -1)
+            loopedId = block->parentId;
         else
             return loopedId; // It is not the previous or parent, so this is the root!
     }
@@ -86,15 +110,15 @@ static int findLowestInChainId(const EditorState& state, int blockId)
     int loopedId = blockId;
     while (loopedId != -1)
     {
-        int index = findBlockIndexById(state, loopedId);
-        if (index == -1 || state.blocks[index].nextId == -1)
+        const Block* block = findBlock(state, loopedId);
+        if (!block || block->nextId == -1)
             return loopedId;
-        loopedId = state.blocks[index].nextId;
+        loopedId = block->nextId;
     }
     return blockId;
 }
 
-// Check whether a world coordinate touches Block's solid body
+// Check whether a world coordinate touches a Block's solid body
 static bool hitTestBlock(const Block& b, SDL_FPoint worldPos)
 {
     // If this is a regular block, then just check the basic rect hit
@@ -103,7 +127,7 @@ static bool hitTestBlock(const Block& b, SDL_FPoint worldPos)
 
     // If this is a Container, then check hit on the Header, Left Spine and Footer
     SDL_FRect header = { b.rect.x, b.rect.y, b.rect.w, CONTAINER_HEADER_H };
-    SDL_FRect spine = { b.rect.x, b.rect.y + CONTAINER_HEADER_H, CONTAINER_SPINE_W, b.innerHeight };
+    SDL_FRect spine  = { b.rect.x, b.rect.y + CONTAINER_HEADER_H, CONTAINER_SPINE_W, b.innerHeight };
     SDL_FRect footer = { b.rect.x, b.rect.y + CONTAINER_HEADER_H + b.innerHeight, b.rect.w, CONTAINER_FOOTER_H };
 
     return SDL_PointInRectFloat(&worldPos, &header)
@@ -111,20 +135,20 @@ static bool hitTestBlock(const Block& b, SDL_FPoint worldPos)
         || SDL_PointInRectFloat(&worldPos, &footer);
 }
 
-// Check Blocks top-to-bottom (back of vector first) and return the hit index, or -1 if none!
+// Check Blocks top-to-bottom (back of zOrder first) and return the hit Block ID, or -1 if none!
 static int findTopBlockAt(const EditorState& state, SDL_FPoint worldPos)
 {
-    for (int i = int(state.blocks.size()) - 1; i >= 0; i--)
+    for (int i = int(state.zOrder.size()) - 1; i >= 0; i--)
     {
-        if ( hitTestBlock(state.blocks[i], worldPos) )
-            return i;
+        int id = state.zOrder[i];
+        const Block* block = findBlock(state, id);
+        if (block && hitTestBlock(*block, worldPos))
+            return id;
     }
-
     return -1;
 }
 
-// Split `format` at every "{}" into static pieces 
-// (always returns args.size() + 1 strings!)
+// Split `format` at every "{}" into static pieces (always returns arguments.size() + 1 strings!)
 static void splitFormatParts(const std::string& format, std::vector<std::string>& outStaticParts)
 {
     outStaticParts.clear();
@@ -142,7 +166,7 @@ static void splitFormatParts(const std::string& format, std::vector<std::string>
     }
 }
 
-// Plugs `argmunets` into `format`s "{}" placeholders to build the C++ line
+// Plugs `arguments` into `format`s "{}" placeholders to build the C++ line
 static std::string buildBlockCode(const std::string& format, const std::vector<std::string>& arguments)
 {
     std::vector<std::string> parts;
@@ -157,18 +181,7 @@ static std::string buildBlockCode(const std::string& format, const std::vector<s
     return result;
 }
 
-// Free all cached SDL_ttf text objects owned by a Block
-static void destroyBlockTexts(Block& b)
-{
-    for (TTF_Text* text : b.staticTexts)
-        if (text) TTF_DestroyText(text);
-    b.staticTexts.clear();
-
-    for (TTF_Text* text : b.argumentTexts)
-        if (text) TTF_DestroyText(text);
-    b.argumentTexts.clear();
-}
-
+// Step one UTF-8 character left inside an argument string (for Left Arrow / Backspace)
 static int moveCursorLeftUtf8(const std::string& string, int pos)
 {
     if (pos <= 0)
@@ -179,6 +192,7 @@ static int moveCursorLeftUtf8(const std::string& string, int pos)
     return pos;
 }
 
+// Step one UTF-8 character right inside an argument string (for Right Arrow / Delete)
 static int moveCursorRightUtf8(const std::string& string, int pos)
 {
     int length = int(string.size());
@@ -190,20 +204,11 @@ static int moveCursorRightUtf8(const std::string& string, int pos)
     return pos;
 }
 
-// Remove the last UTF-8 character from a string (for Backspace :3)
-static void eraseLastUtf8Char(std::string& string)
-{
-    while (!string.empty() && (static_cast<unsigned char>(string.back()) & 0xC0) == 0x80)
-        string.pop_back();
-    if (!string.empty())
-        string.pop_back();
-}
-
 struct SnapTarget
 {
     bool valid = false;
     int targetId = -1;
-    bool insideContainer = false; // True means snap inside Container; False means snap underneath it
+    bool insideContainer = false; // True = snap inside Container; False = snap underneath it
     float previewX = 0.0f;
     float previewY = 0.0f;
     float previewW = 160.0f;
@@ -214,38 +219,40 @@ struct SnapTarget
 static SnapTarget findSnapTarget(const EditorState& state, int draggedId)
 {
     SnapTarget best; // "Best possible snap position"!
-    int draggedIndex = findBlockIndexById(state, draggedId);
-    if (draggedIndex == -1)
+    const Block* dragged = findBlock(state, draggedId);
+    if (!dragged)
         return best;
 
-    const Block& dragged = state.blocks[draggedIndex];
-
-    for (const Block& target : state.blocks)
+    for (int targetId : state.zOrder)
     {
         // Never snap to itself or any block attached inside/below
-        if (isInSubtree(state, draggedId, target.id))
+        if (isInSubtree(state, draggedId, targetId))
+            continue;
+
+        const Block* target = findBlock(state, targetId);
+        if (!target)
             continue;
 
         // 1. Check snapping INSIDE a Container
-        if (target.kind == BlockKind::Container)
+        if (target->kind == BlockKind::Container)
         {
-            float snapX = target.rect.x + CONTAINER_SPINE_W;
-            float snapY = target.rect.y + CONTAINER_HEADER_H;
-            float dx = std::abs(dragged.rect.x - snapX);
-            float dy = std::abs(dragged.rect.y - snapY);
+            float snapX = target->rect.x + CONTAINER_SPINE_W;
+            float snapY = target->rect.y + CONTAINER_HEADER_H;
+            float dx = std::abs(dragged->rect.x - snapX);
+            float dy = std::abs(dragged->rect.y - snapY);
 
             if (dx < 40.0f && dy < 28.0f && (dx + dy) < best.bestDist)
-                best = { true, target.id, true, snapX, snapY, std::max(120.0f, target.rect.w - CONTAINER_SPINE_W), dx + dy };
+                best = { true, targetId, true, snapX, snapY, std::max(120.0f, target->rect.w - CONTAINER_SPINE_W), dx + dy };
         }
 
         // 2. Check snapping BELOW any Block
-        float snapX = target.rect.x;
-        float snapY = target.rect.y + target.rect.h;
-        float dx = std::abs(dragged.rect.x - snapX);
-        float dy = std::abs(dragged.rect.y - snapY);
+        float snapX = target->rect.x;
+        float snapY = target->rect.y + target->rect.h;
+        float dx = std::abs(dragged->rect.x - snapX);
+        float dy = std::abs(dragged->rect.y - snapY);
 
         if (dx < 40.0f && dy < 28.0f && (dx + dy) < best.bestDist)
-            best = { true, target.id, false, snapX, snapY, target.rect.w, dx + dy };
+            best = { true, targetId, false, snapX, snapY, target->rect.w, dx + dy };
     }
 
     return best;
@@ -253,37 +260,41 @@ static SnapTarget findSnapTarget(const EditorState& state, int draggedId)
 
 static void destroyCachedText(CachedText& cache)
 {
-    if (cache.obj)
-    {
-        TTF_DestroyText(cache.obj);
-        cache.obj = nullptr;
-    }
+    cache.obj.reset();
     cache.text.clear();
 }
 
+// Create or update a CachedText object only when its string changes, then draw it
 static void drawCachedText(TTF_TextEngine* engine, TTF_Font* font, CachedText& cache, const std::string& text, float x, float y, SDL_Color color)
 {
-    if (!engine || !font || text.empty())
+    if (!engine || !font)
         return;
+
+    if (text.empty())
+    {
+        destroyCachedText(cache);
+        return;
+    }
 
     if (!cache.obj)
     {
-        cache.obj = TTF_CreateText(engine, font, text.c_str(), text.size());
+        cache.obj.reset(TTF_CreateText(engine, font, text.c_str(), text.size()));
         cache.text = text;
     }
     else if (cache.text != text)
     {
-        TTF_SetTextString(cache.obj, text.c_str(), text.size());
+        TTF_SetTextString(cache.obj.get(), text.c_str(), text.size());
         cache.text = text;
     }
 
     if (cache.obj)
     {
-        TTF_SetTextColor(cache.obj, color.r, color.g, color.b, color.a);
-        TTF_DrawRendererText(cache.obj, x, y);
+        TTF_SetTextColor(cache.obj.get(), color.r, color.g, color.b, color.a);
+        TTF_DrawRendererText(cache.obj.get(), x, y);
     }
 }
 
+// Read current popup mode safely across threads
 static SetupPlaqueMode getPlaqueMode(EditorState& state)
 {
     if (!state.setupDownload.mutex)
@@ -294,29 +305,26 @@ static SetupPlaqueMode getPlaqueMode(EditorState& state)
     return mode;
 }
 
-// Returns indices of all root stacks sortedd top-to-bottom by their Y position
-static std::vector<int> getSortedRootIndices(const EditorState& state)
+// Returns IDs of all root stacks sorted top-to-bottom by their Y position
+static std::vector<int> getSortedRootIds(const EditorState& state)
 {
-    // Sorting is in range of rootIndices.begin (first) position and rootIndices.end (last position)
-    // [&]... is called the lambda expression. 
-    // It's used as a short unnamed (undefined) function to not define a separate named function outside this place
-    // it actually consists of all the parts of a basic function -> [](`parameter list`) {`body`;}  <- semicolons are used in the body
-    // the symbol in square brackets is called the capture clause, it defines what this unnamed function may access from outside
-    // & -- specifies that this function may read and modify any local variable from the outside function: drawCodePane(SDL_Renderer*, EditorState&)
-    // indexA and indexB are the values from the sortedIndices, that the std::sort decides to compare
-    // std::sort picks values based on the Introsort algorithm, for example: indexA = rootIndices[1]; indexB = rootIndices[0]
-    // `return` sends True or False from the lambda back to the std::sort
-    // True tells std::sort: "indexA belongs Before indexB in the final sorted list" (and False means it does not)
-    std::vector<int> rootIndices;
-    for (int i = 0; i < int(state.blocks.size()); i++)
-        if (state.blocks[i].prevId == -1 && state.blocks[i].parentId == -1)
-            rootIndices.push_back(i);
+    std::vector<int> rootIds;
+    for (int id : state.zOrder)
+    {
+        const Block* block = findBlock(state, id);
+        if (block && block->prevId == -1 && block->parentId == -1)
+            rootIds.push_back(id);
+    }
 
-    std::sort(rootIndices.begin(), rootIndices.end(), [&](int indexA, int indexB) {
-        return state.blocks[indexA].rect.y < state.blocks[indexB].rect.y;
-        });
+    std::sort(rootIds.begin(), rootIds.end(), [&](int idA, int idB) {
+        const Block* a = findBlock(state, idA);
+        const Block* b = findBlock(state, idB);
+        float yA = a ? a->rect.y : 0.0f;
+        float yB = b ? b->rect.y : 0.0f;
+        return yA < yB;
+    });
 
-    return rootIndices;
+    return rootIds;
 }
 
 // Recursively walk a Block chain and push indented C++ lines + matching Block IDs
@@ -327,63 +335,68 @@ static void collectCodeLines(const EditorState& state, int startId, int indent, 
 
     while (loopedId != -1)
     {
-        int index = findBlockIndexById(state, loopedId);
-        if (index == -1)
+        const Block* b = findBlock(state, loopedId);
+        if (!b)
             break;
 
-        const Block& b = state.blocks[index];
-
-        if (b.kind == BlockKind::Container)
+        if (b->kind == BlockKind::Container)
         {
-            outLines.push_back(pad + b.label + " {");
-            outIds.push_back(b.id);
+            outLines.push_back(pad + b->label + " {");
+            outIds.push_back(b->id);
 
-            if (b.firstChildId != -1)
-                collectCodeLines(state, b.firstChildId, indent + 1, outLines, outIds);
+            if (b->firstChildId != -1)
+                collectCodeLines(state, b->firstChildId, indent + 1, outLines, outIds);
 
             outLines.push_back(pad + "}");
-            outIds.push_back(b.id);
+            outIds.push_back(b->id);
         }
         else
         {
-            outLines.push_back(pad + b.label);
-            outIds.push_back(b.id);
+            outLines.push_back(pad + b->label);
+            outIds.push_back(b->id);
         }
 
-        loopedId = b.nextId;
+        loopedId = b->nextId;
     }
 }
 
-// Build the full compilable C++ file string from all connected Block trees
-static std::string generateCppSource(const EditorState& state)
+// Rebuild `state.codeCache` only when blocks chaned (`needToUpdate = true`), keeping Code Pane & Compiler 1:1!
+static void rebuildCodeCacheIfNeeded(EditorState& state)
 {
-    std::vector<int> rootIndices = getSortedRootIndices(state);
-    std::vector<std::string> lines;
-    std::vector<int> dummyIds;
+    if (!state.codeCache.needToUpdate)
+        return;
 
-    for (int rootIndex : rootIndices)
-        collectCodeLines(state, state.blocks[rootIndex].id, 1, lines, dummyIds);
+    state.codeCache.displayLines.clear();
+    state.codeCache.lineBlockIds.clear();
 
-    std::string source =
-        "#include <raylib.h>\n\n"
-        "// Auto-added by CuteeBlocks!: makes every game window resizable & fullscreenable (F11 / Alt+Enter)!\n"
-        "static bool cuteWindowShouldClose() {\n"
-        "  if (IsKeyPressed(KEY_F11) || (IsKeyPressed(KEY_ENTER) && (IsKeyDown(KEY_LEFT_ALT) || IsKeyDown(KEY_RIGHT_ALT))))\n"
-        "    ToggleBorderlessWindowed();\n"
-        "  return WindowShouldClose();\n"
-        "}\n"
-        "#define WindowShouldClose cuteWindowShouldClose\n\n"
-        "int main() {\n"
-        "  SetConfigFlags(FLAG_WINDOW_RESIZABLE);\n";
+    auto pushBoilerplate = [&](const std::string& line) {
+        state.codeCache.displayLines.push_back(line);
+        state.codeCache.lineBlockIds.push_back(-1);
+    };
 
-    for (const std::string& line : lines)
-        source += line + "\n";
+    pushBoilerplate("#include <raylib.h>");
+    pushBoilerplate("#include \"cuteeblocks_window.h\"");
+    pushBoilerplate("");
+    pushBoilerplate("int main() {");
 
-    source += "  return 0;\n}\n";
-    return source;
+    std::vector<int> rootIds = getSortedRootIds(state);
+    for (int rootId : rootIds)
+        collectCodeLines(state, rootId, 1, state.codeCache.displayLines, state.codeCache.lineBlockIds);
+        
+    pushBoilerplate("  return 0;");
+    pushBoilerplate("}");
+
+    state.codeCache.fullSource.clear();
+    for (const std::string& line : state.codeCache.displayLines)
+    {
+        state.codeCache.fullSource += line;
+        state.codeCache.fullSource.push_back('\n');
+    }
+
+    state.codeCache.needToUpdate = false;
 }
 
-// Compile the current Block tree into 'Your Project/Game.exe' and launches it!
+// Compile the current Block tree into 'Your Project/Game.exe' and launch it!
 static void triggerBuildAndRun(EditorState& state)
 {
     ToolchainStatus status = checkToolchainStatus();
@@ -403,8 +416,8 @@ static void triggerBuildAndRun(EditorState& state)
         return;
     }
 
-    std::string cppSource = generateCppSource(state);
-    BuildResult result = buildAndRunCpp(cppSource, state.runningGameProcess);
+    rebuildCodeCacheIfNeeded(state);
+    BuildResult result = buildAndRunCpp(state.codeCache.fullSource, state.runningGameProcess);
     state.buildStatusText = result.statusText;
     state.buildStatusError = !result.success;
     state.buildStatusTimestamp = SDL_GetTicks();
@@ -435,7 +448,7 @@ static void syncCodePane(EditorState& state)
     syncRunButton(state);
 }
 
-// Update templatePane width; Scale template blocks so that they don't stick out :3
+// Update templatePane width & Scale template preview rects so nothing sticks out :3
 static void syncTemplatePane(EditorState& state)
 {
     float minW = 140.0f;
@@ -443,38 +456,41 @@ static void syncTemplatePane(EditorState& state)
     state.templatePaneDividerX = std::clamp(state.templatePaneDividerX, minW, maxW);
     state.templatePane = { 0.0f, 0.0f, state.templatePaneDividerX, state.windowHeight };
 
-    // Measure the widest template block using `blockFont`
+    // Build & Measure each template's preview label using `blockFont`
     float maxNaturalW = 60.0f;
-    for (const Block& b : state.templatePaneBlocks)
+    for (BlockTemplate& tmplt : state.blockTemplates)
     {
+        if (tmplt.previewLabel.empty())
+            tmplt.previewLabel = buildBlockCode(tmplt.codeFormat, tmplt.defaultArguments);
+
         int textW = 0, textH = 0;
-        if (state.blockFont && TTF_GetStringSize(state.blockFont, b.label.c_str(), b.label.size(), &textW, &textH))
+        if (state.blockFont && TTF_GetStringSize(state.blockFont, tmplt.previewLabel.c_str(), tmplt.previewLabel.size(), &textW, &textH))
             maxNaturalW = std::max(maxNaturalW, std::max(60.0f, float(textW) + 24.0f));
         else
-            maxNaturalW = std::max(maxNaturalW, std::max(60.0f, float(b.label.size()) * 9.5f + 24.0f));
+            maxNaturalW = std::max(maxNaturalW, std::max(60.0f, float(tmplt.previewLabel.size()) * 9.5f + 24.0f));
     }
 
     // Shrink templateScale proportionally if templatePane becomes narrower than the widest block :o
     float availableW = std::max(40.0f, state.templatePane.w - 32.0f);
     state.templateScale = std::min(1.0f, availableW / maxNaturalW);
 
-    // Calculate total height of the list
-    float totalHeight = float(state.templatePaneBlocks.size()) * 52.0f * state.templateScale;
+    // Calculate total height of the sidebar list & clamp scroll
+    float totalHeight = float(state.blockTemplates.size()) * 52.0f * state.templateScale;
     float visibleHeight = std::max(0.0f, state.windowHeight - 52.0f);
     float minScroll = std::min(0.0f, visibleHeight - totalHeight);
     state.templateScrollY = std::clamp(state.templateScrollY, minScroll, 0.0f);
 
     float drawY = 44.0f + state.templateScrollY;
-    for (Block& b : state.templatePaneBlocks)
+    for (BlockTemplate& tmplt : state.blockTemplates)
     {
         float naturalW = 60.0f;
         int textW = 0, textH = 0;
-        if (state.blockFont && TTF_GetStringSize(state.blockFont, b.label.c_str(), b.label.size(), &textW, &textH))
+        if (state.blockFont && TTF_GetStringSize(state.blockFont, tmplt.previewLabel.c_str(), tmplt.previewLabel.size(), &textW, &textH))
             naturalW = std::max(60.0f, float(textW) + 24.0f);
         else
-            naturalW = std::max(60.0f, float(b.label.size()) * 9.5f + 24.0f);
+            naturalW = std::max(60.0f, float(tmplt.previewLabel.size()) * 9.5f + 24.0f);
 
-        b.rect = {
+        tmplt.sidebarRect = {
             16.0f,
             drawY,
             naturalW * state.templateScale,
@@ -538,6 +554,7 @@ static PlaqueLayout getPlaqueLayout(const EditorState& state, SetupPlaqueMode mo
     return layout;
 }
 
+// Split a long string into lines that fit inside `maxWidth pixels
 static std::vector<std::string> wrapTextLines(TTF_Font* font, const std::string& text, float maxWidth)
 {
     std::vector<std::string> lines;
@@ -598,10 +615,10 @@ void drawSetupPlaque(SDL_Renderer* renderer, EditorState& state)
         return;
 
     SDL_LockMutex(state.setupDownload.mutex);
-    SetupPlaqueMode mode = state.setupDownload.mode;
-    bool needCompiler = state.setupDownload.needCompiler;
-    bool needRaylib = state.setupDownload.needRaylib;
-    bool folderExists = state.setupDownload.folderExists;
+    SetupPlaqueMode mode     = state.setupDownload.mode;
+    bool needCompiler        = state.setupDownload.needCompiler;
+    bool needRaylib          = state.setupDownload.needRaylib;
+    bool folderExists        = state.setupDownload.folderExists;
     std::string errorMessage = state.setupDownload.errorMessage;
     std::vector<DownloadItemProgress> items = state.setupDownload.items;
     SDL_UnlockMutex(state.setupDownload.mutex);
@@ -709,27 +726,20 @@ void drawSetupPlaque(SDL_Renderer* renderer, EditorState& state)
                          "Cancel", { 95, 100, 145, 255 }, state.plaquePressedButton == 2);
     }
 
-    // Resize body texts & draw lines
-    while (state.plaqueBodyCaches.size() > bodyLines.size())
-    {
-        destroyCachedText(state.plaqueBodyCaches.back());
-        state.plaqueBodyCaches.pop_back();
-    }
-    if (state.plaqueBodyCaches.size() < bodyLines.size())
+    // Resize body text caches & draw lines
+    if (state.plaqueBodyCaches.size() != bodyLines.size())
         state.plaqueBodyCaches.resize(bodyLines.size());
 
     float lineY = layout.box.y + 60.0f;
     for (int i = 0; i < int(bodyLines.size()); i++)
     {
         if (!bodyLines[i].empty())
-        {
             drawCachedText(state.textEngine, state.uiFont, state.plaqueBodyCaches[i], bodyLines[i], textX, lineY, { 235, 240, 255, 255 });
-        }
         lineY += (mode == SetupPlaqueMode::Downloading) ? 60.0f : 24.0f;
     }
 }
 
-// Drawing Description Bar & Build Status Bar at the bottom
+// Draw Description Bar & Build Status Bar at the bottom
 static void drawStatusBar(SDL_Renderer* renderer, EditorState& state, const std::string& text, SDL_Color textColor)
 {
     SDL_SetRenderDrawColor(renderer, 0, 0, 67, 255);
@@ -781,13 +791,13 @@ static void drawRunButton(SDL_Renderer* renderer, EditorState& state)
         SDL_SetRenderDrawColor(renderer, 120, 240, 185, 255);
     SDL_RenderRect(renderer, &button);
 
-    // Cute "Play" triangle using 3 gpu vertices
+    // Cute "Play" triangle using 3 GPU vertices
     float triangleX = button.x + 18.0f;
     float triangleY = button.y + 9.0f;
     SDL_Vertex triangle[3] = {
-        { { triangleX, triangleY },{ 1.0f, 1.0f, 1.0f, 1.0f },{ 0.0f, 0.0f } },
-        { { triangleX, triangleY + 14.0f },{ 1.0f, 1.0f, 1.0f, 1.0f },{ 0.0f, 0.0f } },
-        { { triangleX + 12.0f, triangleY + 7.0f },{ 1.0f, 1.0f, 1.0f, 1.0f },{ 0.0f, 0.0f } }
+        { { triangleX, triangleY },                 { 1.0f, 1.0f, 1.0f, 1.0f }, { 0.0f, 0.0f } },
+        { { triangleX, triangleY + 14.0f },         { 1.0f, 1.0f, 1.0f, 1.0f }, { 0.0f, 0.0f } },
+        { { triangleX + 12.0f, triangleY + 7.0f },  { 1.0f, 1.0f, 1.0f, 1.0f }, { 0.0f, 0.0f } }
     };
     SDL_RenderGeometry(renderer, nullptr, triangle, 3, nullptr, 0);
 
@@ -810,19 +820,16 @@ void drawCodePane(SDL_Renderer* renderer, EditorState& state)
     SDL_SetRenderDrawColor(renderer, dividerHovered ? 160 : 50, dividerHovered ? 200 : 60, dividerHovered ? 255 : 120, 255);
     SDL_RenderFillRect(renderer, &border);
 
-    // Draw fixed C++ header lines
+    // Draw fixed C++ pane header
     drawCachedText(state.textEngine, state.uiFont, state.codeTitleTextCache, "Generated C++ :3", state.dividerX + 16.0f, 14.0f, { 255, 255, 0, 255 });
 
-    // Collect root stacks (blocks not attached under or inside anything) and sort roots by Y
-    std::vector<int> rootIndices = getSortedRootIndices(state);
+    // Rebuild C++ code lines only if blocks actually changed!
+    rebuildCodeCacheIfNeeded(state);
 
-    // Generate indented C++ lines from each root stack's tree! :D
-    std::vector<std::string> lines;
-    state.codeOrder.clear();
-    for (int rootIndex : rootIndices)
-        collectCodeLines(state, state.blocks[rootIndex].id, 1, lines, state.codeOrder);
+    const auto& lines = state.codeCache.displayLines;
+    const auto& lineIds = state.codeCache.lineBlockIds;
 
-    float totalCodeHeight = float(lines.size() + 3) * state.lineStep;
+    float totalCodeHeight = float(lines.size()) * state.lineStep;
     float minCodeScroll = std::min(0.0f, (state.windowHeight - 64.0f) - totalCodeHeight);
     state.codeScrollY = std::clamp(state.codeScrollY, minCodeScroll, 0.0f);
 
@@ -835,45 +842,37 @@ void drawCodePane(SDL_Renderer* renderer, EditorState& state)
     };
     SDL_SetRenderClipRect(renderer, &codeClip);
 
-    float lineY = 48.0f + state.codeScrollY;
-
-    drawCachedText(state.textEngine, state.codeFont, state.codeIncludeTextCache, "#include <raylib.h>", state.dividerX + 16.0f, lineY, { 160, 225, 255, 255 });
-    lineY += state.lineStep;
-    drawCachedText(state.textEngine, state.codeFont, state.codeMainTextCache, "int main() {", state.dividerX + 16.0f, lineY, { 255, 255, 255, 255 });
-    lineY += state.lineStep;
-
-    // Safely shrink or grow cached code line objects without leaking TTF_Text*
-    while (state.codeLineTextCaches.size() > lines.size())
-    {
-        destroyCachedText(state.codeLineTextCaches.back());
-        state.codeLineTextCaches.pop_back();
-    }
-    if (state.codeLineTextCaches.size() < lines.size())
+    // Safely resize cached code line objects (OwnedText cleans up extras)
+    if (state.codeLineTextCaches.size() != lines.size())
         state.codeLineTextCaches.resize(lines.size());
-
+    
+    float lineY = CODE_LIST_START_Y + state.codeScrollY;
     // Draw every generated line and highlight selected Blocks
     for (int i = 0; i < int(lines.size()); i++)
     {
-        int blockIndex = findBlockIndexById(state, state.codeOrder[i]);
-        if (blockIndex != -1 && state.blocks[blockIndex].selected)
+        const Block* b = findBlock(state, lineIds[i]);
+        if (b && b->selected)
         {
             SDL_FRect lineBg = { state.dividerX + 8.0f, lineY - 1.0f, state.windowWidth - state.dividerX - 16.0f, state.lineStep };
             SDL_SetRenderDrawColor(renderer, 70, 78, 115, 255);
             SDL_RenderFillRect(renderer, &lineBg);
         }
 
-        drawCachedText(state.textEngine, state.codeFont, state.codeLineTextCaches[i], lines[i], state.dividerX + 16.0f, lineY, { 255, 255, 255, 255 });
+        SDL_Color lineColor = (lines[i].rfind("#include", 0) == 0)
+            ? SDL_Color{ 160, 225, 255, 255 }
+            : SDL_Color{ 255, 255, 255, 255 };
+
+        drawCachedText(state.textEngine, state.codeFont, state.codeLineTextCaches[i], lines[i], state.dividerX + 16.0f, lineY, lineColor);
         lineY += state.lineStep;
     }
 
-    drawCachedText(state.textEngine, state.codeFont, state.codeCloseTextCache, "}", state.dividerX + 16.0f, lineY, {255, 255, 255, 255});
     SDL_SetRenderClipRect(renderer, nullptr);
 
     drawRunButton(renderer, state);
 }
 
 // ===================================================================
-// Template Pane function
+// Template Pane functions
 // ===================================================================
 void drawTemplatePane(SDL_Renderer* renderer, EditorState& state)
 {
@@ -887,31 +886,23 @@ void drawTemplatePane(SDL_Renderer* renderer, EditorState& state)
 
     // Draggable right border that lights up on hover/drag :3
     bool dividerHovered = state.draggingTemplatePaneDivider || std::abs(state.mousePosX - state.templatePaneDividerX) <= 6.0f;
-    SDL_FRect border = { state.templatePaneDividerX - 2.0f, 0.0f, 2.0, state.windowHeight };
+    SDL_FRect border = { state.templatePaneDividerX - 2.0f, 0.0f, 2.0f, state.windowHeight };
     SDL_SetRenderDrawColor(renderer, dividerHovered ? 160 : 50, dividerHovered ? 200 : 60, dividerHovered ? 255 : 120, 255);
     SDL_RenderFillRect(renderer, &border);
 
     SDL_Rect clip = { 0, 0, std::max(0, int(state.templatePane.w - 4.0f)), 44 };
     SDL_SetRenderClipRect(renderer, &clip);
     if (isDeleteZone)
-    {
         drawCachedText(state.textEngine, state.uiFont, state.templateHeaderTextCache, "Drop here to delete! :3", 16.0f, 12.0f, { 255, 130, 145, 255 });
-    }
     else
-    {
         drawCachedText(state.textEngine, state.uiFont, state.templateHeaderTextCache, "Block templates:", 16.0f, 12.0f, { 255, 255, 0, 255 });
-    }
     SDL_SetRenderClipRect(renderer, nullptr);
 }
 
 void drawTemplatePaneBlocks(SDL_Renderer* renderer, EditorState& state)
 {
-    if (state.templateBlockTextCaches.size() != state.templatePaneBlocks.size())
-    {
-        for (CachedText& cachedText : state.templateBlockTextCaches)
-            destroyCachedText(cachedText);
-        state.templateBlockTextCaches.resize(state.templatePaneBlocks.size());
-    }
+    if (state.templateBlockTextCaches.size() != state.blockTemplates.size())
+        state.templateBlockTextCaches.resize(state.blockTemplates.size());
 
     SDL_Rect listClip = {
         0,
@@ -922,19 +913,19 @@ void drawTemplatePaneBlocks(SDL_Renderer* renderer, EditorState& state)
     // Applying Clip
     SDL_SetRenderClipRect(renderer, &listClip);
 
-    // Draw scaled block rectangles!
-    for (const Block& b : state.templatePaneBlocks)
+    // Draw scaled block rectangles directly from BlockTemplate data!
+    for (const BlockTemplate& tmplt : state.blockTemplates)
     {
         // Block body
-        SDL_SetRenderDrawColor(renderer, b.color.r, b.color.g, b.color.b, b.color.a);
-        SDL_RenderFillRect(renderer, &b.rect);
+        SDL_SetRenderDrawColor(renderer, tmplt.color.r, tmplt.color.g, tmplt.color.b, tmplt.color.a);
+        SDL_RenderFillRect(renderer, &tmplt.sidebarRect);
     }
 
     // Draw template labels scaled by `templateScale` so nothing overflows :D
     float scale = state.templateScale;
     SDL_SetRenderScale(renderer, scale, scale);
 
-    // SDL3 multiplies clip_rect by render scale => dividing by `scale` to keep the same screen box :D
+    // SDL3 multiplies clip_rect by render scale => divide by `scale` to keep the same screen box :D
     SDL_Rect scaledClip = {
         0,
         int(std::ceil(44.0f / scale)),
@@ -943,19 +934,19 @@ void drawTemplatePaneBlocks(SDL_Renderer* renderer, EditorState& state)
     };
     SDL_SetRenderClipRect(renderer, &scaledClip);
 
-    for (int i = 0; i < int(state.templatePaneBlocks.size()); i++)
+    for (int i = 0; i < int(state.blockTemplates.size()); i++)
     {
-        const Block& b = state.templatePaneBlocks[i];
-        float textX = (b.rect.x / state.templateScale) + 12.0f;
-        float textY = (b.rect.y / state.templateScale) + 14.0f;
-        drawCachedText(state.textEngine, state.blockFont, state.templateBlockTextCaches[i], b.label, textX, textY, { 255, 255, 255, 255 });
+        const BlockTemplate& tmplt = state.blockTemplates[i];
+        float textX = (tmplt.sidebarRect.x / state.templateScale) + 12.0f;
+        float textY = (tmplt.sidebarRect.y / state.templateScale) + 14.0f;
+        drawCachedText(state.textEngine, state.blockFont, state.templateBlockTextCaches[i], tmplt.previewLabel, textX, textY, { 255, 255, 255, 255 });
     }
     
     SDL_SetRenderScale(renderer, 1.0f, 1.0f);
     SDL_SetRenderClipRect(renderer, nullptr);
 }
 
-// Create/update cached TTF_Text objects for each static part & editable pill
+// Create/update cached TTF_Text objects for each static part & editable pills
 // (also measures exact pixel positions and auto-fits the Block's width! :D)
 static void syncBlockVisualParts(Block& b, TTF_TextEngine* textEngine, TTF_Font* font)
 {
@@ -968,33 +959,33 @@ static void syncBlockVisualParts(Block& b, TTF_TextEngine* textEngine, TTF_Font*
     // Create static text objects once
     if (b.staticTexts.size() != staticStrings.size())
     {
-        for (TTF_Text* text : b.staticTexts)
-            if (text) TTF_DestroyText(text);
-        b.staticTexts.assign(staticStrings.size(), nullptr);
+        b.staticTexts.clear();
+        b.staticTexts.resize(staticStrings.size());
 
         for (int i = 0; i < int(staticStrings.size()); i++)
+        {
             if (!staticStrings[i].empty())
             {
-                b.staticTexts[i] = TTF_CreateText(textEngine, font, staticStrings[i].c_str(), staticStrings[i].size());
+                b.staticTexts[i].reset(TTF_CreateText(textEngine, font, staticStrings[i].c_str(), staticStrings[i].size()));
                 if (b.staticTexts[i])
-                    TTF_SetTextColor(b.staticTexts[i], 255, 255, 255, 255);
+                    TTF_SetTextColor(b.staticTexts[i].get(), 255, 255, 255, 255);
             }
+        }
     }
 
-    // Create or update text objects of editable argument pill 
+    // Create or update text objects of editable argument pills
     if (b.argumentTexts.size() != b.arguments.size())
     {
-        for (TTF_Text* text : b.argumentTexts)
-            if (text) TTF_DestroyText(text);
-        b.argumentTexts.assign(b.arguments.size(), nullptr);
+        b.argumentTexts.clear();
+        b.argumentTexts.resize(b.arguments.size());
     }
 
     for (int i = 0; i < int(b.arguments.size()); i++)
     {
         if (!b.argumentTexts[i])
-            b.argumentTexts[i] = TTF_CreateText(textEngine, font, b.arguments[i].c_str(), b.arguments[i].size());
+            b.argumentTexts[i].reset(TTF_CreateText(textEngine, font, b.arguments[i].c_str(), b.arguments[i].size()));
         else
-            TTF_SetTextString(b.argumentTexts[i], b.arguments[i].c_str(), b.arguments[i].size());
+            TTF_SetTextString(b.argumentTexts[i].get(), b.arguments[i].c_str(), b.arguments[i].size());
     }
 
     // Measure left-to-right and record local offsets relative to (b.rect.x, b.rect.y)
@@ -1011,7 +1002,7 @@ static void syncBlockVisualParts(Block& b, TTF_TextEngine* textEngine, TTF_Font*
         if (b.staticTexts[i])
         {
             int w = 0, h = 0;
-            if (TTF_GetTextSize(b.staticTexts[i], &w, &h))
+            if (TTF_GetTextSize(b.staticTexts[i].get(), &w, &h))
                 currentX += float(w);
         }
 
@@ -1020,7 +1011,7 @@ static void syncBlockVisualParts(Block& b, TTF_TextEngine* textEngine, TTF_Font*
             currentX += 4.0f;
             int argumentW = 0, argumentH = 0;
             if (b.argumentTexts[i] && !b.arguments[i].empty())
-                TTF_GetTextSize(b.argumentTexts[i], &argumentW, &argumentH);
+                TTF_GetTextSize(b.argumentTexts[i].get(), &argumentW, &argumentH);
 
             float pillW = std::max(26.0f, float(argumentW) + 12.0f);
             b.argumentLocalRects[i] = { currentX, pillY, pillW, pillH };
@@ -1032,10 +1023,10 @@ static void syncBlockVisualParts(Block& b, TTF_TextEngine* textEngine, TTF_Font*
     b.partsNeedToUpdate = false;
 }
 
-static void drawSingleBlock(SDL_Renderer* renderer, const EditorState& state, Block& b, TTF_TextEngine* textEngine, TTF_Font* font)
+static void drawSingleBlock(SDL_Renderer* renderer, EditorState& state, Block& b)
 {
     if (b.partsNeedToUpdate)
-        syncBlockVisualParts(b, textEngine, font);
+        syncBlockVisualParts(b, state.textEngine, state.blockFont);
 
     // Camera-shifted view :)
     SDL_FRect camRect = { b.rect.x - state.camX, b.rect.y - state.camY, b.rect.w, b.rect.h };
@@ -1045,7 +1036,7 @@ static void drawSingleBlock(SDL_Renderer* renderer, const EditorState& state, Bl
     {
         // Draw C-shape out of 3 filled rectangles: Header + Left Spine + Footer
         SDL_FRect header = { camRect.x, camRect.y, camRect.w, CONTAINER_HEADER_H };
-        SDL_FRect spine = { camRect.x, camRect.y + CONTAINER_HEADER_H, CONTAINER_SPINE_W, b.innerHeight };
+        SDL_FRect spine =  { camRect.x, camRect.y + CONTAINER_HEADER_H, CONTAINER_SPINE_W, b.innerHeight };
         SDL_FRect footer = { camRect.x, camRect.y + CONTAINER_HEADER_H + b.innerHeight, camRect.w, CONTAINER_FOOTER_H };
 
         SDL_RenderFillRect(renderer, &header);
@@ -1089,7 +1080,7 @@ static void drawSingleBlock(SDL_Renderer* renderer, const EditorState& state, Bl
     for (int i = 0; i < int(b.staticTexts.size()); i++)
     {
         if (b.staticTexts[i])
-            TTF_DrawRendererText(b.staticTexts[i], camRect.x + b.staticLocalX[i], camRect.y + textOffsetY);
+            TTF_DrawRendererText(b.staticTexts[i].get(), camRect.x + b.staticLocalX[i], camRect.y + textOffsetY);
     }
 
     for (int i = 0; i < int(b.argumentLocalRects.size()); i++)
@@ -1108,18 +1099,18 @@ static void drawSingleBlock(SDL_Renderer* renderer, const EditorState& state, Bl
 
             if (b.argumentTexts[i])
             {
-                TTF_SetTextColor(b.argumentTexts[i], 20, 24, 55, 255);
-                TTF_DrawRendererText(b.argumentTexts[i], pill.x + 6.0f, camRect.y + textOffsetY);
+                TTF_SetTextColor(b.argumentTexts[i].get(), 20, 24, 55, 255);
+                TTF_DrawRendererText(b.argumentTexts[i].get(), pill.x + 6.0f, camRect.y + textOffsetY);
             }
 
             // Blinking caret at the `editingCursorPos`
             if (((SDL_GetTicks() - state.cursorResetTick) / 500) % 2 == 0)
             {
                 int prefixW = 0, prefixH = 0;
-                if (font && state.editingCursorPos > 0)
+                if (state.blockFont && state.editingCursorPos > 0)
                 {
                     int clampedPos = std::clamp(state.editingCursorPos, 0, int(b.arguments[i].size()));
-                    TTF_GetStringSize(font, b.arguments[i].c_str(), size_t(clampedPos), &prefixW, &prefixH);
+                    TTF_GetStringSize(state.blockFont, b.arguments[i].c_str(), size_t(clampedPos), &prefixW, &prefixH);
                 }
 
                 float cursorX = pill.x + 6.0f + float(prefixW);
@@ -1140,8 +1131,8 @@ static void drawSingleBlock(SDL_Renderer* renderer, const EditorState& state, Bl
 
             if (b.argumentTexts[i])
             {
-                TTF_SetTextColor(b.argumentTexts[i], 255, 255, 255, 255);
-                TTF_DrawRendererText(b.argumentTexts[i], pill.x + 6.0f, camRect.y + textOffsetY);
+                TTF_SetTextColor(b.argumentTexts[i].get(), 255, 255, 255, 255);
+                TTF_DrawRendererText(b.argumentTexts[i].get(), pill.x + 6.0f, camRect.y + textOffsetY);
             }
         }
     }
@@ -1150,20 +1141,21 @@ static void drawSingleBlock(SDL_Renderer* renderer, const EditorState& state, Bl
 // ===================================================================
 // Block rendering function!
 // ===================================================================
-void drawBlocks(SDL_Renderer* renderer, EditorState& state, TTF_TextEngine* textEngine, TTF_Font* font)
+void drawBlocks(SDL_Renderer* renderer, EditorState& state)
 {
     // Zoom in/out before drawing world-space Blocks
     SDL_SetRenderScale(renderer, state.zoom, state.zoom);
 
-    for (Block& b : state.blocks) // for each b in blocks
+    for (int id : state.zOrder)
     {
-        if (state.draggedId != -1 && isInSubtree(state, state.draggedId, b.id))
+        if (state.draggedId != -1 && isInSubtree(state, state.draggedId, id))
             continue; // Drawn on top of sidebars later by drawDraggedStack :)
 
-        drawSingleBlock(renderer, state, b, textEngine, font);
+        if (Block* b = findBlock(state, id))
+            drawSingleBlock(renderer, state, *b);
     }
 
-    // Draw a glowing (in the future with epic bloom) snap preview bar while dragging near a valid slot :D
+    // Draw a glowing (later with epic bloom) snap preview bar while dragging near a valid slot :D
     if (state.draggedId != -1)
     {
         SnapTarget preview = findSnapTarget(state, state.draggedId);
@@ -1178,17 +1170,17 @@ void drawBlocks(SDL_Renderer* renderer, EditorState& state, TTF_TextEngine* text
     // Reset scale back to 1.0x so UI elements draw at normal screen size!
     SDL_SetRenderScale(renderer, 1.0f, 1.0f);
 
-    // Drawing Description bar for last selected/hovered block, or Drawing latest build status :3
-    int descIndex = findBlockIndexById(state, state.selectedIdLast);
-    if (descIndex == -1)
-        descIndex = findBlockIndexById(state, state.hoveredId);
+    // Draw Description bar for last selected/hovered block, or show latest build status :)
+    const Block* descBlock = findBlock(state, state.selectedIdLast);
+    if (!descBlock)
+        descBlock = findBlock(state, state.hoveredId);
 
     if (!state.buildStatusText.empty() && !state.buildStatusError)
         if (SDL_GetTicks() - state.buildStatusTimestamp > 5000) // Hide status text after 5 seconds :)
             state.buildStatusText.clear();
 
-    if (descIndex != -1)
-        drawStatusBar(renderer, state, state.blocks[descIndex].info, {255, 0, 255, 255 });
+    if (descBlock)
+        drawStatusBar(renderer, state, descBlock->info, {255, 0, 255, 255 });
     else if (!state.buildStatusText.empty())
     {
         SDL_Color statusColor = state.buildStatusError 
@@ -1198,16 +1190,21 @@ void drawBlocks(SDL_Renderer* renderer, EditorState& state, TTF_TextEngine* text
     }
 }
 
-void drawDraggedStack(SDL_Renderer* renderer, EditorState& state, TTF_TextEngine* textEngine, TTF_Font* font)
+void drawDraggedStack(SDL_Renderer* renderer, EditorState& state)
 {
     if (state.draggedId == -1)
         return;
 
     SDL_SetRenderScale(renderer, state.zoom, state.zoom);
 
-    for (Block& b : state.blocks)
-        if (isInSubtree(state, state.draggedId, b.id))
-            drawSingleBlock(renderer, state, b, textEngine, font);
+    for (int id : state.zOrder)
+    {
+        if (isInSubtree(state, state.draggedId, id))
+        {
+            if (Block* b = findBlock(state, id))
+                drawSingleBlock(renderer, state, *b);
+        }
+    }
 
     SDL_SetRenderScale(renderer, 1.0f, 1.0f);
 }
@@ -1221,9 +1218,9 @@ static void startEditingArgument(EditorState& state, int blockId, int argumentIn
     state.editingBlockId = blockId;
     state.editingArgumentIndex = argumentIndex;
 
-    int index = findBlockIndexById(state, blockId);
-    if (index != -1 && argumentIndex >= 0 && argumentIndex < int(state.blocks[index].arguments.size()))
-        state.editingCursorPos = int(state.blocks[index].arguments[argumentIndex].size());
+    const Block* b = findBlock(state, blockId);
+    if (b && argumentIndex >= 0 && argumentIndex < int(b->arguments.size()))
+        state.editingCursorPos = int(b->arguments[argumentIndex].size());
 
     state.cursorResetTick = SDL_GetTicks();
 
@@ -1233,12 +1230,14 @@ static void startEditingArgument(EditorState& state, int blockId, int argumentIn
 
 static void stopEditingArgument(EditorState& state)
 {
-    if (state.editingBlockId != -1 && state.window)
+    if (state.editingBlockId == -1)
+        return; // Nothing was being edited -- leave build error/status text alone
+
+    if (state.window)
         SDL_StopTextInput(state.window);
 
     state.editingBlockId = -1;
     state.editingArgumentIndex = -1;
-    state.buildStatusText.clear();
 }
 
 // Update `parentId` for a block and every block snapped below it in the same chain
@@ -1247,118 +1246,110 @@ static void setParentForChain(EditorState& state, int startId, int newParentId)
     int loopedId = startId;
     while (loopedId != -1)
     {
-        int index = findBlockIndexById(state, loopedId);
-        if (index == -1)
+        Block* b = findBlock(state, loopedId);
+        if (!b)
             break;
 
-        state.blocks[index].parentId = newParentId;
-        loopedId = state.blocks[index].nextId;
+        b->parentId = newParentId;
+        loopedId = b->nextId;
     }
 }
 
 // Unsnap `blockId` and everything attached to it from the block above
 static void detachFromAbove(EditorState& state, int blockId)
 {
-    int index = findBlockIndexById(state, blockId);
-    if (index == -1)
+    Block* b = findBlock(state, blockId);
+    if (!b)
         return;
 
-    int prevId = state.blocks[index].prevId;
-    int parentId = state.blocks[index].parentId;
+    int prevId = b->prevId;
+    int parentId = b->parentId;
 
     if (prevId != -1)
     {
-        int prevIndex = findBlockIndexById(state, prevId);
-        if (prevIndex != -1)
-            state.blocks[prevIndex].nextId = -1;
+        if (Block* prev = findBlock(state, prevId))
+            prev->nextId = -1;
     }
     else if (parentId != -1)
     {
-        int parentIndex = findBlockIndexById(state, parentId);
-        if (parentIndex != -1 && state.blocks[parentIndex].firstChildId == blockId)
-            state.blocks[parentIndex].firstChildId = -1;
+        if (Block* parent = findBlock(state, parentId); parent && parent->firstChildId == blockId)
+            parent->firstChildId = -1;
     }
 
-    state.blocks[index].prevId = -1;
+    b->prevId = -1;
     setParentForChain(state, blockId, -1);
 }
 
 // Remove 'blockId' from its stack while connecting 'above' <-> 'below' so the stack stays whole :D
 static void removeBlockAndSpliceItsStack(EditorState& state, int blockId, bool keepInnerChildren)
 {
-    int index = findBlockIndexById(state, blockId);
-    if (index == -1)
+    Block* b = findBlock(state, blockId);
+    if (!b)
         return;
 
-    int prevId = state.blocks[index].prevId;
-    int parentId = state.blocks[index].parentId;
-    int nextId = state.blocks[index].nextId;
-    int childId = state.blocks[index].firstChildId;
+    int prevId   = b->prevId;
+    int parentId = b->parentId;
+    int nextId   = b->nextId;
+    int childId  = b->firstChildId;
 
-    // When Backspace on a Container with blocks inside it
+    // When Backspace is pressed on a Container with blocks inside it
     if (keepInnerChildren && childId != -1)
     {
-        int childIndex = findBlockIndexById(state, childId);
+        Block* child = findBlock(state, childId);
         int lowestBlockId = findLowestInChainId(state, childId);
-        int lowestBlockIndex = findBlockIndexById(state, lowestBlockId);
+        Block* lowestBlock = findBlock(state, lowestBlockId);
 
         setParentForChain(state, childId, parentId);
 
-        if (childIndex != -1)
-            state.blocks[childIndex].prevId = prevId;
+        if (child)
+            child->prevId = prevId;
 
         if (prevId != -1)
         {
-            int prevIndex = findBlockIndexById(state, prevId);
-            if (prevIndex != -1)
-                state.blocks[prevIndex].nextId = childId;
+            if (Block* prev = findBlock(state, prevId))
+                prev->nextId = childId;
         }
         else if (parentId != -1)
         {
-            int parentIndex = findBlockIndexById(state, parentId);
-            if (parentIndex != -1 && state.blocks[parentIndex].firstChildId == blockId)
-                state.blocks[parentIndex].firstChildId = childId;
+            if (Block* parent = findBlock(state, parentId); parent && parent->firstChildId == blockId)
+                parent->firstChildId = childId;
         }
 
-        if (lowestBlockIndex != -1)
-            state.blocks[lowestBlockIndex].nextId = nextId;
+        if (lowestBlock)
+            lowestBlock->nextId = nextId;
 
         if (nextId != -1)
         {
-            int nextIndex = findBlockIndexById(state, nextId);
-            if (nextIndex != -1)
-                state.blocks[nextIndex].prevId = lowestBlockId;
+            if (Block* next = findBlock(state, nextId))
+                next->prevId = lowestBlockId;
         }
 
-        state.blocks[index].firstChildId = -1;
+        b->firstChildId = -1;
     }
     else
     {
-        // Connect `nextIndex` block (below) directly to `prevIndex` block (above)
+        // Connect `next` block (below) directly to `prev` block (above)
         if (nextId != -1)
         {
-            int nextIndex = findBlockIndexById(state, nextId);
-            if (nextIndex != -1)
-                state.blocks[nextIndex].prevId = prevId;
+            if (Block* next = findBlock(state, nextId))
+                next->prevId = prevId;
         }
 
         if (prevId != -1)
         {
-            int prevIndex = findBlockIndexById(state, prevId);
-            if (prevIndex != -1)
-                state.blocks[prevIndex].nextId = nextId;
+            if (Block* prev = findBlock(state, prevId))
+                prev->nextId = nextId;
         }
         else if (parentId != -1)
         {
-            int parentIndex = findBlockIndexById(state, parentId);
-            if (parentIndex != -1 && state.blocks[parentIndex].firstChildId == blockId)
-                state.blocks[parentIndex].firstChildId = nextId;
+            if (Block* parent = findBlock(state, parentId); parent && parent->firstChildId == blockId)
+                parent->firstChildId = nextId;
         }
     }
 
-    state.blocks[index].prevId = -1;
-    state.blocks[index].nextId = -1;
-    state.blocks[index].parentId = -1;
+    b->prevId = -1;
+    b->nextId = -1;
+    b->parentId = -1;
 }
 
 // Cut all links related to `blockId` so deleting it doesn't leave any leftover IDs
@@ -1366,29 +1357,27 @@ static void unlinkBlockCompletely(EditorState& state, int blockId)
 {
     detachFromAbove(state, blockId);
 
-    int index = findBlockIndexById(state, blockId);
-    if (index == -1)
+    Block* b = findBlock(state, blockId);
+    if (!b)
         return;
 
-    int nextId = state.blocks[index].nextId;
-    int childId = state.blocks[index].firstChildId;
+    int nextId = b->nextId;
+    int childId = b->firstChildId;
 
-    state.blocks[index].nextId = -1;
-    state.blocks[index].firstChildId = -1;
+    b->nextId = -1;
+    b->firstChildId = -1;
 
     if (nextId != -1)
     {
-        int nextIndex = findBlockIndexById(state, nextId);
-        if (nextIndex != -1)
-            state.blocks[nextIndex].prevId = -1;
+        if (Block* next = findBlock(state, nextId))
+            next->prevId = -1;
         setParentForChain(state, nextId, -1);
     }
 
     if (childId != -1)
     {
-        int childIndex = findBlockIndexById(state, childId);
-        if (childIndex != -1)
-            state.blocks[childIndex].prevId = -1;
+        if (Block* child = findBlock(state, childId))
+            child->prevId = -1;
         setParentForChain(state, childId, -1);
     }
 }
@@ -1400,38 +1389,30 @@ static void collectStackIds(const EditorState& state, int startId, std::vector<i
     while (loopedId != -1)
     {
         outIds.push_back(loopedId);
-        int index = findBlockIndexById(state, loopedId);
-        if (index == -1)
+        const Block* b = findBlock(state, loopedId);
+        if (!b)
             break;
 
-        if (state.blocks[index].firstChildId != -1)
-            collectStackIds(state, state.blocks[index].firstChildId, outIds);
+        if (b->firstChildId != -1)
+            collectStackIds(state, b->firstChildId, outIds);
 
-        loopedId = state.blocks[index].nextId;
+        loopedId = b->nextId;
     }
 }
 
-// Move entire connected stack to the back of `state.blocks` so it draws on top
-// and ensure that children always draw on top of their Container parent :]
-static void bringStackToFront(EditorState& state, int rootId)
+// Move an entire connected stack to the back of `state.zOrder` so it draws on top
+// (also ensures that children always draw in front of their Container parent :]
+void bringStackToFront(EditorState& state, int rootId)
 {
     std::vector<int> stackIds;
     collectStackIds(state, rootId, stackIds);
 
-    std::vector<Block> moved;
-    for (int id : stackIds)
-    {
-        int index = findBlockIndexById(state, id);
-        if (index != -1)
-            moved.push_back(state.blocks[index]);
-    }
-
-    std::erase_if(state.blocks, [&](const Block& b) {
-        return std::find(stackIds.begin(), stackIds.end(), b.id) != stackIds.end();
+    std::erase_if(state.zOrder, [&](int id) {
+        return std::find(stackIds.begin(), stackIds.end(), id) != stackIds.end();
     });
 
-    for (const Block& b : moved)
-        state.blocks.push_back(b);
+    for (int id : stackIds)
+        state.zOrder.push_back(id);
 }
 
 // Recursively position a vertical chain starting at (x, y) and return its total pixel height
@@ -1442,35 +1423,35 @@ static float layoutChain(EditorState& state, int startId, float x, float y)
 
     while (loopedId != -1)
     {
-        int index = findBlockIndexById(state, loopedId);
-        if (index == -1)
+        Block* b = findBlock(state, loopedId);
+        if (!b)
             break;
 
-        state.blocks[index].rect.x = x;
-        state.blocks[index].rect.y = y + totalH;
+        b->rect.x = x;
+        b->rect.y = y + totalH;
 
-        if (state.blocks[index].kind == BlockKind::Container)
+        if (b->kind == BlockKind::Container)
         {
             float innerH = 0.0f;
-            if (state.blocks[index].firstChildId != -1)
+            if (b->firstChildId != -1)
                 innerH = layoutChain(
                     state, 
-                    state.blocks[index].firstChildId, 
+                    b->firstChildId, 
                     x + CONTAINER_SPINE_W, 
                     y + totalH + CONTAINER_HEADER_H
                 );
 
             innerH = std::max(CONTAINER_MIN_INNER_H, innerH);
-            state.blocks[index].innerHeight = innerH;
-            state.blocks[index].rect.h = CONTAINER_HEADER_H + innerH + CONTAINER_FOOTER_H;
+            b->innerHeight = innerH;
+            b->rect.h = CONTAINER_HEADER_H + innerH + CONTAINER_FOOTER_H;
         }
         else
         {
-            state.blocks[index].rect.h = BLOCK_HEIGHT;
+            b->rect.h = BLOCK_HEIGHT;
         }
 
-        totalH += state.blocks[index].rect.h;
-        loopedId = state.blocks[index].nextId;
+        totalH += b->rect.h;
+        loopedId = b->nextId;
     }
 
     return totalH;
@@ -1479,47 +1460,57 @@ static float layoutChain(EditorState& state, int startId, float x, float y)
 // Re-calculate positions & heights for every connected stack on the canvas!
 void layoutAllBlocks(EditorState& state)
 {
-    for (int i = 0; i < int(state.blocks.size()); i++)
+    for (int id : state.zOrder)
     {
-        if (state.blocks[i].prevId == -1 && state.blocks[i].parentId == -1)
-            layoutChain(state, state.blocks[i].id, state.blocks[i].rect.x, state.blocks[i].rect.y);
+        Block* b = findBlock(state, id);
+        if (b && b->prevId == -1 && b->parentId == -1)
+            layoutChain(state, b->id, b->rect.x, b->rect.y);
     }
 }
 
 // ===================================================================
 // Spawn Blocks function!
 // ===================================================================
-int spawnBlock(std::vector<Block>& blocks, const BlockTemplate& tmplt, EditorState& state, float x, float y)
+int spawnBlock(EditorState& state, const BlockTemplate& tmplt, float x, float y)
 {
-    std::string combinedLabel = buildBlockCode(tmplt.codeFormat, tmplt.defaultArguments);
-    // Fit Block width to its label text: 8px per char + 12px padding on each side, min 60px!
-    float widthAutoFitting = std::max(60.0f, float(combinedLabel.size()) * 8.0f + 24.0f);
+    int id = state.nextId++;
+    Block& b = state.blocks[id]; // Constructed in-place inside the map :>
 
-    Block b{};
-    b.rect = { x, y, widthAutoFitting, BLOCK_HEIGHT };
+    b.id = id;
     b.color = tmplt.color;
-    b.label = combinedLabel;
     b.codeFormat = tmplt.codeFormat;
     b.arguments = tmplt.defaultArguments;
+    b.label = buildBlockCode(tmplt.codeFormat, tmplt.defaultArguments);
     b.info = tmplt.info;
     b.docUrl = tmplt.docUrl;
-    b.id = state.nextId++;
     b.kind = tmplt.kind;
+    b.rect = { x, y, 60.0f, (tmplt.kind == BlockKind::Container) ? (CONTAINER_HEADER_H + CONTAINER_MIN_INNER_H + CONTAINER_FOOTER_H) : BLOCK_HEIGHT };
 
-    blocks.push_back(b);
-    return b.id;
+    // Measure exact pixel width immediately so hit-testing & snapping are accurate on frame 1
+    if (state.textEngine && state.blockFont)
+        syncBlockVisualParts(b, state.textEngine, state.blockFont);
+    else
+        b.rect.w = std::max(60.0f, float(b.label.size()) * 8.0f + 24.0f);
+
+    state.zOrder.push_back(id);
+    markCodeNeedToUpdate(state);
+    return id;
 }
 
 void setBlockArguments(EditorState& state, int blockId, std::vector<std::string> newArguments)
 {
-    int index = findBlockIndexById(state, blockId);
-    if (index == -1)
+    Block* b = findBlock(state, blockId);
+    if (!b)
         return;
 
-    Block& b = state.blocks[index];
-    b.arguments = std::move(newArguments);
-    b.label = buildBlockCode(b.codeFormat, b.arguments);
-    b.partsNeedToUpdate = true;
+    b->arguments = std::move(newArguments);
+    b->label = buildBlockCode(b->codeFormat, b->arguments);
+    b->partsNeedToUpdate = true;
+
+    if (state.textEngine && state.blockFont)
+        syncBlockVisualParts(*b, state.textEngine, state.blockFont);
+
+    markCodeNeedToUpdate(state);
 }
 
 // Spawn a template block in the middle of the visibe canvas (on double-click only)
@@ -1533,21 +1524,19 @@ static void spawnTemplateInCenter(EditorState& state, int templateIndex)
     SDL_FPoint worldCenter = screenToWorld(centerScreenX, centerScreenY, state);
 
     int newId = spawnBlock(
-        state.blocks,
-        state.blockTemplates[templateIndex],
         state,
+        state.blockTemplates[templateIndex],
         worldCenter.x - 100.0f,
         worldCenter.y - (BLOCK_HEIGHT * 0.5f)
     );
     layoutAllBlocks(state);
     bringStackToFront(state, newId);
 
-    for (Block& b : state.blocks)
-        b.selected = (b.id == newId);
+    for (auto& [id, b] : state.blocks)
+        b.selected = (id == newId);
 
     state.selectedIdLast = newId;
     state.hoveredId = newId;
-    state.buildStatusText.clear();
 }
 
 // Delete the selected Block(s) without breaking the surrounding stack :>
@@ -1555,18 +1544,17 @@ static void spawnTemplateInCenter(EditorState& state, int templateIndex)
 // If deleteContainedChildren == true (Delete): deletes the block and everythinh inside its {...}
 static void deleteSelectedBlocks(EditorState& state, bool deleteContainedChildren)
 {
-    // Add every selected block to the vector array
     std::vector<int> selectedIds;
-    for (const Block& b : state.blocks)
-        if (b.selected)
-            selectedIds.push_back(b.id);
+    for (int id : state.zOrder)
+    {
+        if (const Block* b = findBlock(state, id); b && b->selected)
+            selectedIds.push_back(id);
+    }
 
     if (selectedIds.empty())
         return;
 
     std::vector<int> allDeleteIds;
-
-    // For every Block that was selected
     for (int id : selectedIds)
     {
         if (std::find(allDeleteIds.begin(), allDeleteIds.end(), id) != allDeleteIds.end())
@@ -1577,11 +1565,11 @@ static void deleteSelectedBlocks(EditorState& state, bool deleteContainedChildre
             removeBlockAndSpliceItsStack(state, id, false);
             allDeleteIds.push_back(id);
 
-            int index = findBlockIndexById(state, id);
-            if (index != -1 && state.blocks[index].firstChildId != -1)
+            Block* b = findBlock(state, id);
+            if (b && b->firstChildId != -1)
             {
-                collectStackIds(state, state.blocks[index].firstChildId, allDeleteIds);
-                state.blocks[index].firstChildId = -1;
+                collectStackIds(state, b->firstChildId, allDeleteIds);
+                b->firstChildId = -1;
             }
         }
         else
@@ -1596,37 +1584,29 @@ static void deleteSelectedBlocks(EditorState& state, bool deleteContainedChildre
         if (id == state.editingBlockId)
             stopEditingArgument(state);
 
-        int index = findBlockIndexById(state, id);
-        if (index != -1)
-        {
-            state.blocks[index].prevId = -1;
-            state.blocks[index].nextId = -1;
-            state.blocks[index].parentId = -1;
-            state.blocks[index].firstChildId = -1;
-            destroyBlockTexts(state.blocks[index]);
-        }
+        // OwnedText inside Block automatically frees all TTF_Text* objects on erase! :D
+        state.blocks.erase(id);
     }
 
-    std::erase_if(state.blocks, [&](const Block& block) { 
-        return std::find(allDeleteIds.begin(), allDeleteIds.end(), block.id) != allDeleteIds.end(); 
+    std::erase_if(state.zOrder, [&](int id) { 
+        return std::find(allDeleteIds.begin(), allDeleteIds.end(), id) != allDeleteIds.end(); 
     });
 
-    // Reset index-based fields, because array indexes shrink after erasing a thing from it
     state.hoveredId = -1;
     state.draggedId = -1;
     state.selectedIdLast = -1;
     state.pendingDragId = -1;
 
-    state.buildStatusText.clear();
-
-    // Reposition all the existing blocks
+    markCodeNeedToUpdate(state);
     layoutAllBlocks(state);
 
     // Keep draw order valid (Container parents behind their children)
     std::vector<int> rootIds;
-    for (const Block& b : state.blocks)
-        if (b.prevId == -1 && b.parentId == -1)
-            rootIds.push_back(b.id);
+    for (int id : state.zOrder)
+    {
+        if (const Block* b = findBlock(state, id); b && b->prevId == -1 && b->parentId == -1)
+            rootIds.push_back(id);
+    }
     for (int rootId : rootIds)
         bringStackToFront(state, rootId);
 }
@@ -1643,73 +1623,80 @@ static void deleteStackById(EditorState& state, int rootId)
             stopEditingArgument(state);
 
         unlinkBlockCompletely(state, id);
-        int index = findBlockIndexById(state, id);
-        if (index != -1)
-            destroyBlockTexts(state.blocks[index]);
+        state.blocks.erase(id);
     }
 
-    std::erase_if(state.blocks, [&](const Block& b) {
-        return std::find(toDeleteIds.begin(), toDeleteIds.end(), b.id) != toDeleteIds.end();
+    std::erase_if(state.zOrder, [&](int id) {
+        return std::find(toDeleteIds.begin(), toDeleteIds.end(), id) != toDeleteIds.end();
     });
 
     state.hoveredId = -1;
     state.draggedId = -1;
     state.selectedIdLast = -1;
-    state.buildStatusText.clear();
+    state.pendingDragId = -1;
+
+    markCodeNeedToUpdate(state);
     layoutAllBlocks(state);
 }
 
 // Select Blocks by clicking on the code lines in the Code Pane
 static void selectBlockFromCodePane(float clickY, EditorState& state)
 {
-    float firstLineY = state.codeStartY + state.codeScrollY;
+    rebuildCodeCacheIfNeeded(state);
+
+    float firstLineY = CODE_LIST_START_Y + state.codeScrollY;
     if (clickY < 44.0f || clickY < firstLineY)
         return;
 
-    int row = int((clickY - firstLineY) / (state.lineStep));
-    if (row < 0 || row >= int(state.codeOrder.size()))
+    int row = int((clickY - firstLineY) / state.lineStep);
+    if (row < 0 || row >= int(state.codeCache.lineBlockIds.size()))
         return;
     
-    // Match by ID because `codeOrder` stores IDs sorted by Y, while `blocks` is in draw order
-    int clickedId = state.codeOrder[row];
+    int clickedId = state.codeCache.lineBlockIds[row];
+    if (clickedId == -1)
+        return; // Clicked boilerplate (#include / int main / return 0)
+
     state.selectedIdLast = -1;
-    for (Block& b : state.blocks)
+    for (auto& [id, b] : state.blocks)
     {
-        bool isMatch = (b.id == clickedId);
+        bool isMatch = (id == clickedId);
         b.selected = isMatch;
         if (isMatch)
-            state.selectedIdLast = b.id;
+            state.selectedIdLast = id;
     }
 }
 
-// Pop clicked Block(s) to front (end of vector array) and start dragging it/them
-static void startDraggingBlock(EditorState& state, int index, SDL_FPoint worldClickPos)
+// Pop clicked Block(s) to front and start dragging it/them
+static void startDraggingBlock(EditorState& state, int clickedId, SDL_FPoint worldClickPos)
 {
-    int clickedId = state.blocks[index].id;
-    state.blocks[index].selected = true;
-    state.grabOffsetX = worldClickPos.x - state.blocks[index].rect.x;
-    state.grabOffsetY = worldClickPos.y - state.blocks[index].rect.y;
+    Block* b = findBlock(state, clickedId);
+    if (!b)
+        return;
 
-    // Detach from parent; shrink parent container (if it was in one); bring this block and all the attached to draw in front of other blocks
+    b->selected = true;
+    state.grabOffsetX = worldClickPos.x - b->rect.x;
+    state.grabOffsetY = worldClickPos.y - b->rect.y;
+
     detachFromAbove(state, clickedId);
     layoutAllBlocks(state);
     bringStackToFront(state, clickedId);
 
-    // Save the moved Block's unique ID (which is now at the top of 'blocks')
     state.draggedId = clickedId;
     state.hoveredId = clickedId;
     state.selectedIdLast = clickedId;
-
-    state.buildStatusText.clear();
+    markCodeNeedToUpdate(state);
 }
 
-// Pop only single Block (and all it contains in {...}) out of stack
-static void startDraggingSingleBlock(EditorState& state, int index, SDL_FPoint worldClickPos)
+// Pop only a single Block (and all it contains in {...}) out of a stack
+static void startDraggingSingleBlock(EditorState& state, int clickedId, SDL_FPoint worldClickPos)
 {
-    int clickedId = state.blocks[index].id;
-    state.blocks[index].selected = true;
-    state.grabOffsetX = worldClickPos.x - state.blocks[index].rect.x;
-    state.grabOffsetY = worldClickPos.y - state.blocks[index].rect.y;
+    Block* b = findBlock(state, clickedId);
+    if (!b)
+        return;
+
+    b->selected = true;
+    state.grabOffsetX = worldClickPos.x - b->rect.x;
+    state.grabOffsetY = worldClickPos.y - b->rect.y;
 
     removeBlockAndSpliceItsStack(state, clickedId, false);
     layoutAllBlocks(state);
@@ -1718,7 +1705,7 @@ static void startDraggingSingleBlock(EditorState& state, int index, SDL_FPoint w
     state.draggedId = clickedId;
     state.hoveredId = clickedId;
     state.selectedIdLast = clickedId;
-    state.buildStatusText.clear();
+    markCodeNeedToUpdate(state);
 }
 
 // Snap the dragged Block (and its attached stack, if there's any) into the best nearby target!
@@ -1728,61 +1715,58 @@ static void snapDraggedBlock(EditorState& state)
     if (!snap.valid)
         return;
 
-    int draggedIndex = findBlockIndexById(state, state.draggedId);
-    int targetIndex = findBlockIndexById(state, snap.targetId);
+    Block* dragged = findBlock(state, state.draggedId);
+    Block* target = findBlock(state, snap.targetId);
     int lowestInChainId = findLowestInChainId(state, state.draggedId);
-    int lowestInChainIndex = findBlockIndexById(state, lowestInChainId);
-    if (draggedIndex == -1 || targetIndex == -1 || lowestInChainIndex == -1 )
+    Block* lowestInChain = findBlock(state, lowestInChainId);
+    if (!dragged || !target || !lowestInChain)
         return;
 
     if (snap.insideContainer)
     {
-        int oldFirstId = state.blocks[targetIndex].firstChildId;
+        int oldFirstId = target->firstChildId;
 
-        state.blocks[targetIndex].firstChildId = state.draggedId;
-        state.blocks[draggedIndex].prevId = -1;
+        target->firstChildId = state.draggedId;
+        dragged->prevId = -1;
         setParentForChain(state, state.draggedId, snap.targetId);
 
         if (oldFirstId != -1)
         {
-            int oldFirstIndex = findBlockIndexById(state, oldFirstId);
-            state.blocks[lowestInChainIndex].nextId = oldFirstId;
-            if (oldFirstIndex != -1)
-                state.blocks[oldFirstIndex].prevId = lowestInChainId;
+            lowestInChain->nextId = oldFirstId;
+            if (Block* oldFirst = findBlock(state, oldFirstId))
+                oldFirst->prevId = lowestInChainId;
         }
     }
-    else // If NOT inside Container
+    else // Snap underneath target
     {
-        int oldNextId = state.blocks[targetIndex].nextId;
-        int newParentId = state.blocks[targetIndex].parentId;
+        int oldNextId = target->nextId;
+        int newParentId = target->parentId;
 
-        state.blocks[targetIndex].nextId = state.draggedId;
-        state.blocks[draggedIndex].prevId = snap.targetId;
+        target->nextId = state.draggedId;
+        dragged->prevId = snap.targetId;
         setParentForChain(state, state.draggedId, newParentId);
 
         if (oldNextId != -1)
         {
-            int oldNextIndex = findBlockIndexById(state, oldNextId);
-            state.blocks[lowestInChainIndex].nextId = oldNextId;
-            if (oldNextIndex != -1)
-                state.blocks[oldNextIndex].prevId = lowestInChainId;
+           lowestInChain->nextId = oldNextId;
+            if (Block* oldNext = findBlock(state, oldNextId))
+                oldNext->prevId = lowestInChainId;
         }
     }
 
     layoutAllBlocks(state);
     bringStackToFront(state, findRootId(state, snap.targetId));
+    markCodeNeedToUpdate(state);
 }
 
-// Unload Block's Text objects from memory
+// Clean up Editor resources & stop worker threads safely before shutting down SDL_ttf
 void cleanupEditor(EditorState& state)
 {
     stopEditingArgument(state);
 
-    for (Block& b : state.blocks)
-        destroyBlockTexts(b);
-
-    for (Block& b : state.templatePaneBlocks)
-        destroyBlockTexts(b);
+    // OwnedText automatically destroys every TTF_Text* when clearing maps/vectors! :D
+    state.blocks.clear();
+    state.zOrder.clear();
 
     if (state.runningGameProcess)
     {
@@ -1790,17 +1774,12 @@ void cleanupEditor(EditorState& state)
         state.runningGameProcess = nullptr;
     }
 
-    destroyCachedText(state.codeMainTextCache);
-    destroyCachedText(state.codeCloseTextCache);
-    destroyCachedText(state.codeIncludeTextCache);
     destroyCachedText(state.codeTitleTextCache);
     destroyCachedText(state.runButtonTextCache);
     destroyCachedText(state.statusBarTextCache);
     destroyCachedText(state.templateHeaderTextCache);
-    for (int i = 0; i < state.templateBlockTextCaches.size(); i++)
-        destroyCachedText(state.templateBlockTextCaches[i]);
-    for (int i = 0; i < state.codeLineTextCaches.size(); i++)
-        destroyCachedText(state.codeLineTextCaches[i]);
+    state.templateBlockTextCaches.clear();
+    state.codeLineTextCaches.clear();
 
     cancelToolchainDownload(state.setupDownload);
     if (state.setupDownload.mutex)
@@ -1812,8 +1791,7 @@ void cleanupEditor(EditorState& state)
     destroyCachedText(state.plaqueTitleCache);
     destroyCachedText(state.plaqueButton1Cache);
     destroyCachedText(state.plaqueButton2Cache);
-    for (CachedText& cachedText : state.plaqueBodyCaches)
-        destroyCachedText(cachedText);
+    state.plaqueBodyCaches.clear();
 }
 
 #pragma endregion
@@ -1838,16 +1816,25 @@ static void handleLeftMouseDown(const SDL_MouseButtonEvent& button, EditorState&
         return;
     }
 
-    // Reset Blocks selection if shift is not being held
+    SDL_FPoint clickPos = { button.x, button.y };
+
+    // Clicking the bottom status bar clears any leftover error message cleanly :>
+    if (SDL_PointInRectFloat(&clickPos, &state.descriptionBar) && !state.buildStatusText.empty())
+    {
+        state.buildStatusText.clear();
+        state.buildStatusError = false;
+        return;
+    }
+
+    // Reset Block selection if Shift is not being held
     if (!(SDL_GetModState() & SDL_KMOD_SHIFT))
     {
         state.selectedIdLast = -1;
-        for (Block& b : state.blocks)
+        for (auto& [id, b] : state.blocks)
             b.selected = false;
     }
 
     // Check click on the Run button
-    SDL_FPoint clickPos = { button.x, button.y };
     if (SDL_PointInRectFloat(&clickPos, &state.runButton))
     {
         state.runButtonPressed = true;
@@ -1878,12 +1865,12 @@ static void handleLeftMouseDown(const SDL_MouseButtonEvent& button, EditorState&
     // If clicked in the Template Pane zone
     if (button.x <= state.templatePane.w && button.y >= 44.0f)
     {
-        for (int i = int(state.templatePaneBlocks.size()) - 1; i >= 0; i--)
+        for (int i = int(state.blockTemplates.size()) - 1; i >= 0; i--)
         {
-            const SDL_FRect& templateRect = state.templatePaneBlocks[i].rect;
+            const SDL_FRect& templateRect = state.blockTemplates[i].sidebarRect;
             if (SDL_PointInRectFloat(&clickPos, &templateRect))
             {
-                // if Double-click on a template block
+                // Double-click on a template spawns it right in the center!
                 if (button.clicks >= 2)
                 {
                     state.pendingTemplateIndex = -1;
@@ -1900,48 +1887,50 @@ static void handleLeftMouseDown(const SDL_MouseButtonEvent& button, EditorState&
         }
         return;
     }
-    if (button.x <= state.templatePane.w && button.y < 44.0f) return;
+    if (button.x <= state.templatePane.w && button.y < 44.0f) 
+        return;
 
-    // If clicked in the Blocks zone: panning if SPACE is held (do not interact with Blocks)
+    // If clicked in the canvas zone while holding SPACE: start panning
     if (SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_SPACE])
     {
         state.panning = true;
         return;
     }
 
-    // Interact with Blocks if not holding SPACE
+    // Check if click hit a Block on the canvas
     SDL_FPoint worldClickPos = screenToWorld(button.x, button.y, state);
-    int hitIndex = findTopBlockAt(state, worldClickPos);
-    if (hitIndex == -1)
+    int hitId = findTopBlockAt(state, worldClickPos);
+    Block* hitBlock = findBlock(state, hitId);
+    if (!hitBlock)
         return;
 
     // If clicked while holding ALT, open its docs URL instead of dragging
     if (SDL_GetModState() & SDL_KMOD_ALT)
     {
-        SDL_OpenURL(state.blocks[hitIndex].docUrl.c_str());
+        SDL_OpenURL(hitBlock->docUrl.c_str());
         return;
     }
 
     // Check if clicked directly inside an editable argument pill
-    Block& hitBlock = state.blocks[hitIndex];
-    SDL_FPoint localClick = { worldClickPos.x - hitBlock.rect.x, worldClickPos.y - hitBlock.rect.y };
-    for (int i = 0; i < int(hitBlock.argumentLocalRects.size()); i++)
-        if (SDL_PointInRectFloat(&localClick, &hitBlock.argumentLocalRects[i]))
+    SDL_FPoint localClick = { worldClickPos.x - hitBlock->rect.x, worldClickPos.y - hitBlock->rect.y };
+    for (int i = 0; i < int(hitBlock->argumentLocalRects.size()); i++)
+    {
+        if (SDL_PointInRectFloat(&localClick, &hitBlock->argumentLocalRects[i]))
         {
-            hitBlock.selected = true;
-            state.selectedIdLast = hitBlock.id;
-            startEditingArgument(state, hitBlock.id, i);
+            hitBlock->selected = true;
+            state.selectedIdLast = hitId;
+            startEditingArgument(state, hitId, i);
             return;
         }
+    }
 
     // Select the Block first; only detach & drag once the mouse moves >= 5 px! :D
-    hitBlock.selected = true;
-    state.selectedIdLast = hitBlock.id;
-    state.grabOffsetX = worldClickPos.x - hitBlock.rect.x;
-    state.grabOffsetY = worldClickPos.y - hitBlock.rect.y;
-    state.pendingDragId = hitBlock.id;
-    // Double-click hold to extract 1 single Block!
-    state.pendingDragSingle = (button.clicks >= 2);
+    hitBlock->selected = true;
+    state.selectedIdLast = hitId;
+    state.grabOffsetX = worldClickPos.x - hitBlock->rect.x;
+    state.grabOffsetY = worldClickPos.y - hitBlock->rect.y;
+    state.pendingDragId = hitId;
+    state.pendingDragSingle = (button.clicks >= 2); // Double-click-hold extracts 1 single Block!
     state.pressMouseX = button.x;
     state.pressMouseY = button.y;
 }
@@ -2003,7 +1992,7 @@ static void handleMouseMotion(const SDL_MouseMotionEvent& motion, EditorState& s
     state.worldMouseX = worldMouse.x;
     state.worldMouseY = worldMouse.y;
 
-    // Drag codePande divider
+    // Drag codePane divider
     if (state.draggingCodePaneDivider) 
     {
         state.dividerX = motion.x;
@@ -2017,7 +2006,7 @@ static void handleMouseMotion(const SDL_MouseMotionEvent& motion, EditorState& s
         syncUI(state);
     }
 
-    // Calculate camera-shifted canvas position while panning
+    // Pan camera while panning is active
     if (state.panning)
     {
         state.camX -= motion.xrel / state.zoom;
@@ -2033,32 +2022,30 @@ static void handleMouseMotion(const SDL_MouseMotionEvent& motion, EditorState& s
             int templateIndex = state.pendingTemplateIndex;
             state.pendingTemplateIndex = -1;
 
-            if (templateIndex >= 0 && templateIndex < int(state.templatePaneBlocks.size()))
+            if (templateIndex >= 0 && templateIndex < int(state.blockTemplates.size()))
             {
-                const SDL_FRect& templateRect = state.templatePaneBlocks[templateIndex].rect;
+                const SDL_FRect& templateRect = state.blockTemplates[templateIndex].sidebarRect;
                 SDL_FPoint worldPressPos = screenToWorld(state.pressMouseX, state.pressMouseY, state);
                 float offsetX = (state.pressMouseX - templateRect.x) / state.zoom;
                 float offsetY = (state.pressMouseY - templateRect.y) / state.zoom;
 
                 int newId = spawnBlock(
-                    state.blocks,
-                    state.blockTemplates[templateIndex],
                     state,
+                    state.blockTemplates[templateIndex],
                     worldPressPos.x - offsetX,
                     worldPressPos.y - offsetY
                 );
                 layoutAllBlocks(state);
                 bringStackToFront(state, newId);
 
-                for (Block& b : state.blocks)
-                    b.selected = (b.id == newId);
+                for (auto& [id, b] : state.blocks)
+                    b.selected = (id == newId);
 
                 state.grabOffsetX = offsetX;
                 state.grabOffsetY = offsetY;
                 state.draggedId = newId;
                 state.hoveredId = newId;
                 state.selectedIdLast = newId;
-                state.buildStatusText.clear();
             }
         }
     }
@@ -2069,47 +2056,44 @@ static void handleMouseMotion(const SDL_MouseMotionEvent& motion, EditorState& s
         float dist = std::hypot(motion.x - state.pressMouseX, motion.y - state.pressMouseY);
         if (dist >= 5.0f)
         {
-            int pendingIndex = findBlockIndexById(state, state.pendingDragId);
-            if (pendingIndex != -1)
+            int pendingId = state.pendingDragId;
+            if (Block* pending = findBlock(state, pendingId))
             {
                 SDL_FPoint startWorldPos = {
-                    state.blocks[pendingIndex].rect.x + state.grabOffsetX,
-                    state.blocks[pendingIndex].rect.y + state.grabOffsetY
+                    pending->rect.x + state.grabOffsetX,
+                    pending->rect.y + state.grabOffsetY
                 };
 
                 if (state.pendingDragSingle)
-                    startDraggingSingleBlock(state, pendingIndex, startWorldPos);
+                    startDraggingSingleBlock(state, pendingId, startWorldPos);
                 else
-                    startDraggingBlock(state, pendingIndex, startWorldPos);
+                    startDraggingBlock(state, pendingId, startWorldPos);
             }
             state.pendingDragId = -1;
             state.pendingDragSingle = false;
         }
     }
 
-    // Apply camera-shifted drag offset to the dragged Block's position
-    int draggedIndex = findBlockIndexById(state, state.draggedId);
-    if (draggedIndex != -1)
+    // Move dragged Block & re-layout its attached stack
+    if (Block* dragged = findBlock(state, state.draggedId))
     {
-        state.blocks[draggedIndex].rect.x = state.worldMouseX - state.grabOffsetX;
-        state.blocks[draggedIndex].rect.y = state.worldMouseY - state.grabOffsetY;
+        dragged->rect.x = state.worldMouseX - state.grabOffsetX;
+        dragged->rect.y = state.worldMouseY - state.grabOffsetY;
         layoutAllBlocks(state);
+        markCodeNeedToUpdate(state); // Keeps Y-order in Code Pane synced live while dragging!
     }
 
     // Show description on Hover (only in the canvas zone between Template Pane and Code Pane)
     state.hoveredId = -1;
     if (state.mousePosX > state.templatePane.w && state.mousePosX < state.dividerX)
-    {
-        int hitIndex = findTopBlockAt(state, screenToWorld(state.mousePosX, state.mousePosY, state));
-        if (hitIndex != -1)
-            state.hoveredId = state.blocks[hitIndex].id;
-    }
+        state.hoveredId = findTopBlockAt(state, screenToWorld(state.mousePosX, state.mousePosY, state));
 }
 
 // Mouse Wheel handle
 static void handleMouseWheel(const SDL_MouseWheelEvent& wheel, EditorState& state)
 {
-    if (getPlaqueMode(state) != SetupPlaqueMode::None) return;
+    if (getPlaqueMode(state) != SetupPlaqueMode::None) 
+        return;
 
     // Template Pane Scroll when mouse is over the left sidebar
     if (wheel.mouse_x <= state.templatePane.w)
@@ -2130,12 +2114,12 @@ static void handleMouseWheel(const SDL_MouseWheelEvent& wheel, EditorState& stat
     SDL_FPoint canvasBeforeZoom = screenToWorld(wheel.mouse_x, wheel.mouse_y, state);
     state.zoom = std::clamp(state.zoom + wheel.y * 0.1f, 0.25f, 2.5f);
 
-    // Mouse stays at the same point on the canvas after zoom
+    // Keep the mouse anchored to the same canvas point after zoom :>
     state.camX = canvasBeforeZoom.x - wheel.mouse_x / state.zoom;
     state.camY = canvasBeforeZoom.y - wheel.mouse_y / state.zoom;
 }
 
-// Keyboard Key DOWN handle (spawn Blocks with 1 / 2 / 3 at the cursor!)
+// Keyboard Key DOWN handle (text editing, block deletion, hotkeys!)
 static void handleKeyDown(const SDL_KeyboardEvent& key, EditorState& state)
 {
     SetupPlaqueMode plaqueMode = getPlaqueMode(state);
@@ -2151,16 +2135,14 @@ static void handleKeyDown(const SDL_KeyboardEvent& key, EditorState& state)
     // If currently typing inside a pill box, handle text-editing keys first
     if (state.editingBlockId != -1)
     {
-        int index = findBlockIndexById(state, state.editingBlockId);
-        if (index == -1 || state.editingArgumentIndex < 0 || state.editingArgumentIndex >= int(state.blocks[index].arguments.size()))
+        Block* b = findBlock(state, state.editingBlockId);
+        if (!b || state.editingArgumentIndex < 0 || state.editingArgumentIndex >= int(b->arguments.size()))
         {
             stopEditingArgument(state);
             return;
         }
 
-        Block& b = state.blocks[index];
-
-        std::string& argument = b.arguments[state.editingArgumentIndex];
+        std::string& argument = b->arguments[state.editingArgumentIndex];
         state.editingCursorPos = std::clamp(state.editingCursorPos, 0, int(argument.size()));
 
         switch (key.key)
@@ -2206,8 +2188,9 @@ static void handleKeyDown(const SDL_KeyboardEvent& key, EditorState& state)
                     state.editingCursorPos = prevPos;
                 }
             }
-            b.label = buildBlockCode(b.codeFormat, b.arguments);
-            b.partsNeedToUpdate = true;
+            b->label = buildBlockCode(b->codeFormat, b->arguments);
+            b->partsNeedToUpdate = true;
+            markCodeNeedToUpdate(state);
             state.cursorResetTick = SDL_GetTicks();
             break;
 
@@ -2223,18 +2206,19 @@ static void handleKeyDown(const SDL_KeyboardEvent& key, EditorState& state)
                 if (nextPos > state.editingCursorPos)
                     argument.erase(state.editingCursorPos, nextPos - state.editingCursorPos);
             }
-            b.label = buildBlockCode(b.codeFormat, b.arguments);
-            b.partsNeedToUpdate = true;
+            b->label = buildBlockCode(b->codeFormat, b->arguments);
+            b->partsNeedToUpdate = true;
+            markCodeNeedToUpdate(state);
             state.cursorResetTick = SDL_GetTicks();
             break;
 
         case SDLK_TAB:
-            if (!b.arguments.empty())
+            if (!b->arguments.empty())
             {
                 int dir = (SDL_GetModState() & SDL_KMOD_SHIFT) ? -1 : 1;
-                int count = int(b.arguments.size());
+                int count = int(b->arguments.size());
                 state.editingArgumentIndex = (state.editingArgumentIndex + dir + count) % count;
-                state.editingCursorPos = int(b.arguments[state.editingArgumentIndex].size());
+                state.editingCursorPos = int(b->arguments[state.editingArgumentIndex].size());
                 state.cursorResetTick = SDL_GetTicks();
             }
             break;
@@ -2253,8 +2237,9 @@ static void handleKeyDown(const SDL_KeyboardEvent& key, EditorState& state)
 
                     argument.insert(state.editingCursorPos, pasted);
                     state.editingCursorPos += int(pasted.size());
-                    b.label = buildBlockCode(b.codeFormat, b.arguments);
-                    b.partsNeedToUpdate = true;
+                    b->label = buildBlockCode(b->codeFormat, b->arguments);
+                    b->partsNeedToUpdate = true;
+                    markCodeNeedToUpdate(state);
                     state.cursorResetTick = SDL_GetTicks();
                 }
             }
@@ -2266,37 +2251,39 @@ static void handleKeyDown(const SDL_KeyboardEvent& key, EditorState& state)
     if (key.repeat)
         return;
 
-    int templateNumber = -1;
+    const char* spawnTemplateId = nullptr;
 
     switch (key.key)
     {
-        case SDLK_1: templateNumber = 3; break;
-        case SDLK_2: templateNumber = 4; break;
-        case SDLK_3: templateNumber = 5; break;
+        case SDLK_1: spawnTemplateId = "cpp.var_int"; break;
+        case SDLK_2: spawnTemplateId = "cpp.assign"; break;
+        case SDLK_3: spawnTemplateId = "cpp.add_assign"; break;
         case SDLK_BACKSPACE: deleteSelectedBlocks(state, false); break; // Delete single Block and splice its stack
-        case SDLK_DELETE: deleteSelectedBlocks(state, true); break; // Delete Block with its contents and splice its stack
+        case SDLK_DELETE:    deleteSelectedBlocks(state, true);  break; // Delete Block with its contents and splice its stack
         case SDLK_R:
             if (SDL_GetModState() & SDL_KMOD_CTRL)
                 triggerBuildAndRun(state);
             break;
     }
 
-    if (templateNumber >= 0 && templateNumber < int(state.blockTemplates.size()))
+    if (spawnTemplateId)
     {
-        spawnBlock(state.blocks, state.blockTemplates[templateNumber], state, state.worldMouseX, state.worldMouseY);
-        layoutAllBlocks(state);
+        if (const BlockTemplate* tmplt = findTemplateById(state, spawnTemplateId))
+        {
+            spawnBlock(state, *tmplt, state.worldMouseX, state.worldMouseY);
+            layoutAllBlocks(state);
+        }
     }
 }
 
 // Handle typed characters while editing a Block's argument pill
 static void handleTextInput(const SDL_TextInputEvent& textEvent, EditorState& state)
 {
-    int index = findBlockIndexById(state, state.editingBlockId);
-    if (index == -1)
+    Block* b = findBlock(state, state.editingBlockId);
+    if (!b)
         return;
 
-    Block& b = state.blocks[index];
-    if (state.editingArgumentIndex < 0 || state.editingArgumentIndex >= int(b.arguments.size()))
+    if (state.editingArgumentIndex < 0 || state.editingArgumentIndex >= int(b->arguments.size()))
         return;
 
     // Filter out control characters (Enter/Tab)
@@ -2308,26 +2295,26 @@ static void handleTextInput(const SDL_TextInputEvent& textEvent, EditorState& st
     if (clean.empty())
         return;
 
-    std::string& argument = b.arguments[state.editingArgumentIndex];
+    std::string& argument = b->arguments[state.editingArgumentIndex];
     state.editingCursorPos = std::clamp(state.editingCursorPos, 0, int(argument.size()));
     argument.insert(state.editingCursorPos, clean);
     state.editingCursorPos += int(clean.size());
     state.cursorResetTick = SDL_GetTicks();
 
-    b.label = buildBlockCode(b.codeFormat, b.arguments);
-    b.partsNeedToUpdate = true;
+    b->label = buildBlockCode(b->codeFormat, b->arguments);
+    b->partsNeedToUpdate = true;
+    markCodeNeedToUpdate(state);
 }
 
 // ===================================================================
 // Event handle function :p
 // ===================================================================
-void handleEvent(const SDL_Event& event, EditorState& state, bool& running)
+bool handleEvent(const SDL_Event& event, EditorState& state)
 {
     switch (event.type)
     {
     case SDL_EVENT_QUIT:
-        running = false;
-        break;
+        return false;
 
     case SDL_EVENT_WINDOW_RESIZED:
         state.windowWidth = float(event.window.data1);
@@ -2365,6 +2352,8 @@ void handleEvent(const SDL_Event& event, EditorState& state, bool& running)
         handleTextInput(event.text, state);
         break;
     }
+
+    return true;
 }
 
 #pragma endregion

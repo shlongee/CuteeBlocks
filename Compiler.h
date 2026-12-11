@@ -4,13 +4,17 @@
 #include <string>
 #include <vector>
 
+#pragma region Data Types
+
+// Result returned after compiling & launching the generated C++ project :>
 struct BuildResult
 {
 	bool success = false;
 	std::string statusText; // Short 1-line message for the bottom status bar
-	std::string fullLog; // Full compiler output (goes to VS Output window)
+	std::string fullLog; // Full compiler output (goes to VS Output window / comsole)
 };
 
+// Tells the UI what exists inside "Compilers+Libraries/" right now 
 struct ToolchainStatus
 {
 	bool folderExists = false;
@@ -18,6 +22,7 @@ struct ToolchainStatus
 	bool hasRayLib = false;
 };
 
+// Defines current Plaque shown by the "missing-tools" popup
 enum class SetupPlaqueMode
 {
 	None,
@@ -26,15 +31,17 @@ enum class SetupPlaqueMode
 	Error
 };
 
+// Beautiful live download/extraction progress for a single item (e.g. w64devkit or Raylib)
 struct DownloadItemProgress
 {
-	std::string name; // "Compiler (w64devkit)" or "Raylib"
-	std::string phase; // "Waiting...", "Downloading", "Extracting...", "Done!"
+	std::string name;	   // "Compiler (w64devkit)" or "Raylib"
+	std::string phase;	   // "Starting...", "Downloading", "Extracting...", "Done! :D"
 	float progress = 0.0f; // 0.0f .. 1.0f
 	Uint64 bytesDone = 0;
 	Uint64 bytesTotal = 0;
 };
 
+// State shared between the UI thread and the background download thread
 struct SetupDownloadState
 {
 	SDL_Mutex* mutex = nullptr;
@@ -51,17 +58,23 @@ struct SetupDownloadState
 	std::vector<DownloadItemProgress> items;
 };
 
-// Check whether "Compilers+Libraries" exists and has both g++.exe and Raylib
+#pragma endregion
+
+#pragma region Public Functions
+
+// Check whether "Compilers+Libraries" exists and has both a C++ compiler and Raylib
 ToolchainStatus checkToolchainStatus();
 
 // Start background thread to download & extract missing compiler/Raylib into "Compilers+Libraries"
 void startToolchainDownload(SetupDownloadState& download);
 
-// Signal background thread to stop (Waits if needed)
+// Signal background thread to stop (Waits for it to finish cleanly if needed)
 void cancelToolchainDownload(SetupDownloadState& download);
 
-// Poll thread progress; returns true when download finishes successfully
+// Poll thread progress every frame; returns true when download finishes successfully
 bool pollToolchainDownload(SetupDownloadState& download);
 
-// Saves 'cppSource' to "Your Project/main.cpp", compiles it, and launches "Your Project/Game.exe"
+// Save 'cppSource' to "Your Project/main.cpp", compile it, and launch "Your Project/Game.exe"
 BuildResult buildAndRunCpp(const std::string& cppSource, SDL_Process*& runningGameProcess);
+
+#pragma endregion

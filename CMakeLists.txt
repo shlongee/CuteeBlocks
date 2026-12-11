@@ -11,7 +11,7 @@ endif()
 
 project ("CuteeBlocks!")
 
-# 1. Link the runtime statically (/MT for Release, /MTd for Debug)
+# 1. Link the runtime statically (/MT for Release, /MTd for Debug) so no MSVC DLLs are needed :D
 if (MSVC)
 	set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
@@ -45,20 +45,27 @@ embed_font(EMBEDDED_FONTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/JetBrainsMono-Regu
 embed_font(EMBEDDED_FONTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/Nunito-SemiBold.ttf" kNunitoTtf EmbeddedNunito)
 embed_font(EMBEDDED_FONTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/Fredoka-Medium.ttf" kUiFontTtf EmbeddedUiFont)
 
-# Add source to this project's executable.
+# Add cross-platform source files to this project's executable!
 add_executable (CuteeBlocks 
 	"main.cpp"  
 	"Editor.cpp" 
 	"Editor.h"
-	"Compiler.cpp"
 	"Compiler.h" 
 	"${EMBEDDED_FONTS}"
 )
 
+# Attach platform-specific compiler/toolchain backend (keeps Win32 APIs out of Web/Android builds!)
+if (WIN32)
+	target_sources(CuteeBlocks PRIVATE "Compiler_Windows.cpp")
+else()
+	target_sources(CuteeBlocks PRIVATE "Compiler_Web.cpp")
+endif()
+
+# Using clean "CuteeBlocks" filename without "!" for the .exe/.wasm so tools & URLs work fine :>
 set_target_properties(CuteeBlocks PROPERTIES
 	CXX_STANDARD 20
 	CXX_STANDARD_REQUIRED ON
-	OUTPUT_NAME "CuteeBlocks!"
+	OUTPUT_NAME "CuteeBlocks"
 )
 
 # Hide the console window in Release/RelWithDebInfo; Keep in Debug
