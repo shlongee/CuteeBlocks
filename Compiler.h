@@ -6,6 +6,16 @@
 
 #pragma region Data Types
 
+// Dynamic build configuration gathered from whichever JSON Packs are used on the canvas! :D
+struct BuildConfig
+{
+	std::string cppSource;
+	std::vector<std::string> linkFlags;
+	bool needsRaylib = false;
+	bool writeWindowHelper = false;
+	bool windowedApp = false;
+};
+
 // Result returned after compiling & launching the generated C++ project :>
 struct BuildResult
 {
@@ -74,7 +84,7 @@ void cancelToolchainDownload(SetupDownloadState& download);
 // Poll thread progress every frame; returns true when download finishes successfully
 bool pollToolchainDownload(SetupDownloadState& download);
 
-// Save 'cppSource' to "Your Project/main.cpp", compile it, and launch "Your Project/Game.exe"
-BuildResult buildAndRunCpp(const std::string& cppSource, SDL_Process*& runningGameProcess);
+// Save 'config.cppSource' to "Your Project/main.cpp", compile with pack flags, and launch "Your Project/Game.exe"
+BuildResult buildAndRunCpp(const BuildConfig& config, SDL_Process*& runningGameProcess);
 
 #pragma endregion

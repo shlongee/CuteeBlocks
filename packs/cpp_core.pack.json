@@ -1,0 +1,81 @@
+{
+  "packId": "cpp",
+  "name": "C++ Core",
+  "version": "1.0",
+  "description": "Core C++ variables, math, conditions & custom code blocks :3",
+  "order": 1,
+  "needsRaylib": false,
+  "writeWindowHelper": false,
+  "windowedApp": false,
+  "includes": [],
+  "linkFlagsWindows": [],
+  "linkFlagsWeb": [],
+  "blocks": [
+    {
+      "id": "cpp.var_float",
+      "category": "Variables",
+      "kind": "statement",
+      "order": 10,
+      "color": [ 200, 80, 145, 255 ],
+      "codeFormat": "float {} = {};",
+      "defaultArguments": [ "x", "400" ],
+      "info": "Creates a decimal/smooth number variable (great for positions & speeds!)",
+      "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/fundamental-types-cpp#floating-point-types"
+    },
+    {
+      "id": "cpp.var_int",
+      "category": "Variables",
+      "kind": "statement",
+      "order": 20,
+      "color": [ 200, 80, 145, 255 ],
+      "codeFormat": "int {} = {};",
+      "defaultArguments": [ "score", "0" ],
+      "info": "Creates a whole-number integer variable (great for score & counters!)",
+      "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/fundamental-types-cpp#integer-types"
+    },
+    {
+      "id": "cpp.assign",
+      "category": "Variables",
+      "kind": "statement",
+      "order": 30,
+      "color": [ 200, 80, 145, 255 ],
+      "codeFormat": "{} = {};",
+      "defaultArguments": [ "x", "400" ],
+      "info": "Sets a variable to a new value (e.g. x = 0; or x = GetMouseX();)",
+      "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/assignment-operators"
+    },
+    {
+      "id": "cpp.add_assign",
+      "category": "Variables",
+      "kind": "statement",
+      "order": 40,
+      "color": [ 200, 80, 145, 255 ],
+      "codeFormat": "{} += {};",
+      "defaultArguments": [ "x", "5" ],
+      "info": "Adds a number to a variable (use negative like -5 to subtract :D)",
+      "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/assignment-operators"
+    },
+    {
+      "id": "cpp.if",
+      "category": "Control",
+      "kind": "container",
+      "order": 50,
+      "color": [ 215, 135, 35, 255 ],
+      "codeFormat": "if ({})",
+      "defaultArguments": [ "x > 800" ],
+      "info": "Runs inner blocks only if condition is true (e.g. x > 800, score >= 10)",
+      "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/if-else-statement-cpp"
+    },
+    {
+      "id": "cpp.custom",
+      "category": "Advanced",
+      "kind": "statement",
+      "order": 99,
+      "color": [ 110, 115, 145, 255 ],
+      "codeFormat": "{}",
+      "defaultArguments": [ "// custom C++ line" ],
+      "info": "Write any custom 1-line C++ statement! (Great for functions not in packs yet :3)",
+      "docUrl": "https://en.cppreference.com/w/"
+    }
+  ]
+}

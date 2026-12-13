@@ -953,15 +953,15 @@ bool pollToolchainDownload(SetupDownloadState& download)
 
 #pragma region Build & Launch
 
-BuildResult buildAndRunCpp(const std::string& cppSource, SDL_Process*& runningGameProcess)
+BuildResult buildAndRunCpp(const BuildConfig& config, SDL_Process*& runningGameProcess)
 {
-	// Find compiler & precompiled Raylib inside Compilers+Libraries/
+	// Find compiler & precompiled Raylib inside Compilers+Libraries/ (if needed by active packs)
 	ToolchainPaths toolchain = locateToolchain();
 	if (toolchain.librariesDir.empty())
 		return { false, "Missing 'Compilers+Libraries/' folder! :o", "" };
 	if (toolchain.gppExe.empty())
 		return { false, "Couldn't find g++.exe inside 'Compilers+Libraries' :c", "" };
-	if (toolchain.raylibIncludeDir.empty() || toolchain.raylibLibDir.empty())
+	if (config.needsRaylib && (toolchain.raylibIncludeDir.empty() || toolchain.raylibLibDir.empty()))
 		return { false, "Couldn't find raylib.h or libraylib.a inside 'Compilers+Libraries' :c", "" };
 
 	// If a previous Game.exe is still running, close it to overwrite the file :)
@@ -976,7 +976,7 @@ BuildResult buildAndRunCpp(const std::string& cppSource, SDL_Process*& runningGa
 		runningGameProcess = nullptr;
 	}
 
-	// Create "Your Project/" and write main.cpp + cuteeblocks_window.h
+	// Create "Your Project/" and write main.cpp + optional cuteeblocks_window.h
 	filesystem::path projectDir = toolchain.librariesDir.parent_path() / "Your Project";
 	std::error_code errorCode;
 	filesystem::create_directories(projectDir, errorCode);
@@ -985,7 +985,8 @@ BuildResult buildAndRunCpp(const std::string& cppSource, SDL_Process*& runningGa
 	filesystem::path helperPath  = projectDir / "cuteeblocks_window.h";
 	filesystem::path gameExePath = projectDir / "Game.exe";
 
-	// These funny braces ensure std::ofstream closes and flushes files before g++.exe reads them :D
+	// Scoped blocks ensure std::ofstream closes and flushes files before g++.exe reads them :D
+	if (config.writeWindowHelper)
 	{
 		std::ofstream helperFile(helperPath, std::ios::binary);
 		if (!helperFile)
@@ -996,34 +997,38 @@ BuildResult buildAndRunCpp(const std::string& cppSource, SDL_Process*& runningGa
 		std::ofstream outFile(mainCppPath, std::ios::binary);
 		if (!outFile)
 			return { false, "Failed to write Your Project/main.cpp :c", "" };
-		outFile << cppSource;
+		outFile << config.cppSource;
 	}
 
-	// Prepare g++ arguments & put w64devkit/bin at front of PATH
+	// Prepare dynamic g++ arguments from active packs & put w64devkit/bin at front of PATH
 	std::string gppStr        = toUtf8(toolchain.gppExe);
 	std::string mainCppStr    = toUtf8(mainCppPath);
 	std::string gameExeStr    = toUtf8(gameExePath);
-	std::string incFlag       = "-I" + toUtf8(toolchain.raylibIncludeDir);
-	std::string libFlag	      = "-L" + toUtf8(toolchain.raylibLibDir);
+	std::string incFlag       = config.needsRaylib ? ("-I" + toUtf8(toolchain.raylibIncludeDir)) : "";
+	std::string libFlag	      = config.needsRaylib ? ("-L" + toUtf8(toolchain.raylibLibDir)) : "";
 	std::string projectDirStr = toUtf8(projectDir);
 
-	const char* compileArgs[] = {
-		gppStr.c_str(),
-		mainCppStr.c_str(),
-		"-std=c++20",
-		"-O2",
-		incFlag.c_str(),
-		libFlag.c_str(),
-		"-lraylib",
-		"-lopengl32",
-		"-lgdi32",
-		"-lwinmm",
-		"-static",
-		"-mwindows",
-		"-o",
-		gameExeStr.c_str(),
-		nullptr
-	};
+	std::vector<const char*> compileArgs;
+	compileArgs.push_back(gppStr.c_str());
+	compileArgs.push_back(mainCppStr.c_str());
+	compileArgs.push_back("-std=c++20");
+	compileArgs.push_back("-O2");
+
+	if (config.needsRaylib)
+	{
+		compileArgs.push_back(incFlag.c_str());
+		compileArgs.push_back(libFlag.c_str());
+	}
+
+	for (const std::string& flag : config.linkFlags)
+		compileArgs.push_back(flag.c_str());
+
+	compileArgs.push_back("-static");
+	if (config.windowedApp)
+		compileArgs.push_back("-mwindows");
+	compileArgs.push_back("-o");
+	compileArgs.push_back(gameExeStr.c_str());
+	compileArgs.push_back(nullptr);
 
 	SDL_Environment* environment = SDL_CreateEnvironment(true);
 	if (environment)
@@ -1036,7 +1041,7 @@ BuildResult buildAndRunCpp(const std::string& cppSource, SDL_Process*& runningGa
 
 	std::string compileLog;
 	int exitCode = -1;
-	bool started = runProcessAndWait(compileArgs, projectDirStr, environment, compileLog, exitCode);
+	bool started = runProcessAndWait(compileArgs.data(), projectDirStr, environment, compileLog, exitCode);
 	if (environment)
 		SDL_DestroyEnvironment(environment);
 
@@ -1062,7 +1067,7 @@ BuildResult buildAndRunCpp(const std::string& cppSource, SDL_Process*& runningGa
 	SDL_DestroyProperties(runProperties);
 
 	if (!runningGameProcess)
-		return { false, std::string("Compiled succesfully!... but.. failed to launch Game.exe: ") + SDL_GetError(), compileLog };
+		return { false, std::string("Compiled successfully!... but... failed to launch Game.exe: ") + SDL_GetError(), compileLog };
 
 	return { true, "Compiled and launched Game.exe! :D", compileLog };
 }

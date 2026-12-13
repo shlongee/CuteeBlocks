@@ -1,5 +1,4 @@
-﻿# CMakeList.txt : CMake project for CuteeBlocks!, include source and define
-# project specific logic here.
+﻿# CMakeLists.txt : CMake project for CuteeBlocks!, include source and define project specific logic here.
 #
 cmake_minimum_required (VERSION 3.24)
 
@@ -16,22 +15,22 @@ if (MSVC)
 	set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
-# 2. Embed assets into the executable
-function(embed_font TARGET_LIST_VAR FONT_PATH SYMBOL_NAME OUT_NAME)
-	if (NOT EXISTS "${FONT_PATH}")
-		message(FATAL_ERROR "Font file not found: ${FONT_PATH}")
+# 2. Embed fonts & default pack assets into the executable
+function(embed_asset TARGET_LIST_VAR ASSET_PATH SYMBOL_NAME OUT_NAME)
+	if (NOT EXISTS "${ASSET_PATH}")
+		message(FATAL_ERROR "Asset file not found: ${ASSET_PATH}")
 	endif()
-	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${FONT_PATH}")
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ASSET_PATH}")
 
-	file(READ "${FONT_PATH}" FONT_HEX HEX)
-	string(REGEX REPLACE "(................................)" "\\1\n" FONT_BYTES "${FONT_HEX}")
-	string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," FONT_BYTES "${FONT_BYTES}")
+	file(READ "${ASSET_PATH}" ASSET_HEX HEX)
+	string(REGEX REPLACE "(................................)" "\\1\n" ASSET_BYTES "${ASSET_HEX}")
+	string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," ASSET_BYTES "${ASSET_BYTES}")
 
 	file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated")
 	set(OUT_CPP "${CMAKE_CURRENT_BINARY_DIR}/generated/${OUT_NAME}.cpp")
 	file(CONFIGURE OUTPUT "${OUT_CPP}" CONTENT [[#include <cstddef>
 extern const unsigned char @SYMBOL_NAME@[] = {
-@FONT_BYTES@
+@ASSET_BYTES@
 };
 extern const std::size_t @SYMBOL_NAME@Size = sizeof(@SYMBOL_NAME@);
 ]] @ONLY)
@@ -40,18 +39,22 @@ extern const std::size_t @SYMBOL_NAME@Size = sizeof(@SYMBOL_NAME@);
 	set(${TARGET_LIST_VAR} "${${TARGET_LIST_VAR}}" PARENT_SCOPE)
 endfunction()
 
-set(EMBEDDED_FONTS "")
-embed_font(EMBEDDED_FONTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/JetBrainsMono-Regular.ttf" kJetBrainsMonoTtf EmbeddedJetBrainsMono)
-embed_font(EMBEDDED_FONTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/Nunito-SemiBold.ttf" kNunitoTtf EmbeddedNunito)
-embed_font(EMBEDDED_FONTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/Fredoka-Medium.ttf" kUiFontTtf EmbeddedUiFont)
+set(EMBEDDED_ASSETS "")
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/assets/JetBrainsMono-Regular.ttf" kJetBrainsMonoTtf EmbeddedJetBrainsMono)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/assets/Nunito-SemiBold.ttf" kNunitoTtf EmbeddedNunito)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/assets/Fredoka-Medium.ttf" kUiFontTtf EmbeddedUiFont)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/cpp_core.pack.json" kDefaultCppPackJson EmbeddedCppPack)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/raylib.pack.json" kDefaultRaylibPackJson EmbeddedRaylibPack)
 
 # Add cross-platform source files to this project's executable!
 add_executable (CuteeBlocks 
 	"main.cpp"  
 	"Editor.cpp" 
 	"Editor.h"
+	"Packs.cpp"
+	"Packs.h"
 	"Compiler.h" 
-	"${EMBEDDED_FONTS}"
+	"${EMBEDDED_ASSETS}"
 )
 
 # Attach platform-specific compiler/toolchain backend (keeps Win32 APIs out of Web/Android builds!)
@@ -87,6 +90,9 @@ set(SDLTTF_VENDORED ON CACHE BOOL "" FORCE)
 set(SDLTTF_HARFBUZZ OFF CACHE BOOL "" FORCE)
 set(SDLTTF_PLUTOSVG OFF CACHE BOOL "" FORCE)
 
+set(JSON_BuildTests OFF CACHE BOOL "" FORCE)
+set(JSON_Install OFF CACHE BOOL "" FORCE)
+
 FetchContent_Declare (
 	SDL3 
 	GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
@@ -104,11 +110,18 @@ FetchContent_Declare (
 	GIT_SUBMODULES "external/freetype"
 )
 
-FetchContent_MakeAvailable(SDL3 SDL3_ttf)
+FetchContent_Declare (
+	nlohmann_json
+	URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
+	DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+
+FetchContent_MakeAvailable(SDL3 SDL3_ttf nlohmann_json)
 
 target_link_libraries(CuteeBlocks PRIVATE
 	SDL3::SDL3
 	SDL3_ttf::SDL3_ttf
+	nlohmann_json::nlohmann_json
 )
 
 if (MINGW)

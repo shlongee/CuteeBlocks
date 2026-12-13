@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Compiler.h"
+#include "Packs.h"
 #include <SDL3/SDL.h>
 #include <SDL3_ttf/SDL_ttf.h>
 #include <string>
@@ -8,12 +9,6 @@
 #include <vector>
 
 #pragma region Data Types
-
-enum class BlockKind
-{
-    Statement, // For the 1-line code Block, like "int score = 0;" or "BeginDrawing();"
-    Container // For the C-shaped block with the {...} part, like "while (!WindowShouldClose())"
-};
 
 // Move-only RAII wrapper around TTF_Text*, to protect from copying a pointer at compile time :o
 struct OwnedText
@@ -65,6 +60,8 @@ struct Block
     std::string label; // Full combined C++ text (synced for Code Pane & Compiler!)
     std::string info;
     std::string docUrl;
+    std::string templateId; // e.g. "raylib_draw_circle" (for saving & bidirectional matching!)
+    std::string packId;     // e.g. "raylib" (tracks which #includes & linker libs this Block needs)
     int id = 0;
     bool selected = false;
 
@@ -84,22 +81,6 @@ struct Block
     int parentId = -1;          // Container block ID when inside its {...} part
     int firstChildId = -1;      // For Container only! Top block inside {...} part 
     float innerHeight = 40.0f;  // Inner gap height for Container blocks
-};
-
-// Template used for both spawning a new Block on canvas and showing preview in the left sidebar
-struct BlockTemplate
-{
-    std::string id;                            // Unique string ID, e.g. "raylib.draw_circle"
-    std::string codeFormat;                    // e.g. "DrawCircle({}, {}, {}, {});"
-    std::vector<std::string> defaultArguments; // e.g. { "x", "225", "40", "MAGENTA" }
-    std::string info;
-    std::string docUrl;
-    SDL_Color color{};
-    BlockKind kind = BlockKind::Statement;
-
-    // --- Cached sidebar preview state ---
-    std::string previewLabel;
-    SDL_FRect sidebarRect{};
 };
 
 // Cached C++ source & line-to-block mapping (only rebuilt when blocks actually change!)
@@ -126,6 +107,7 @@ struct EditorState
     // --- Existing Blocks Map via O(1) lookup, Z-order stack & Templates ---
     std::unordered_map<int, Block> blocks;
     std::vector<int> zOrder; // Draw order back-to-front 
+    std::vector<BlockPack> packs;
     std::vector<BlockTemplate> blockTemplates;
     GeneratedCodeCache codeCache;
     int nextId = 0;
@@ -217,9 +199,6 @@ void drawBlocks(SDL_Renderer* renderer, EditorState& state);
 
 // Draw the currently dragged stack on top of sidebars!
 void drawDraggedStack(SDL_Renderer* renderer, EditorState& state);
-
-// Find a BlockTemplate by its string ID (returns nullptr if missing)
-const BlockTemplate* findTemplateById(const EditorState& state, const std::string& templateId);
 
 // Create a new Block from a predefined template at world position (x, y) and return its ID
 int spawnBlock(EditorState& state, const BlockTemplate& tmplt, float x, float y);

@@ -42,188 +42,10 @@ static TTF_Font* openEmbeddedFont(const unsigned char* data, std::size_t size, f
     return font;
 }
 
-// Loads all available Block templates (with unique IDs so JSON packs plug right in later :3)
-static void initBlockTemplates(EditorState& state)
-{
-    state.blockTemplates = {
-        {
-            "raylib.init_window",
-            "InitWindow({}, {}, \"{}\");",
-            { "800", "450", "Epic Game :3" },
-            "Opens a Raylib window (width, height, title) :3",
-            "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
-            { 170, 70, 210, 255 },
-            BlockKind::Statement
-        },
-        {
-            "raylib.set_target_fps",
-            "SetTargetFPS({});",
-            { "60" },
-            "Caps the game speed cleanly to e.g. 60 frames per second :3",
-            "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
-            { 170, 70, 210, 255 },
-            BlockKind::Statement
-        },
-        {
-            "cpp.var_float",
-            "float {} = {};",
-            { "x", "400" },
-            "Creates a decimal/smooth number variable (great for positions & speeds!)",
-            "https://learn.microsoft.com/en-us/cpp/cpp/fundamental-types-cpp#floating-point-types",
-            { 200, 80, 145, 255 },
-            BlockKind::Statement
-        },
-        {
-            "cpp.var_int",
-            "int {} = {};",
-            { "score", "0" },
-            "Creates a whole-number integer variable (great for score & counters!)",
-            "https://learn.microsoft.com/en-us/cpp/cpp/fundamental-types-cpp#integer-types",
-            { 200, 80, 145, 255 },
-            BlockKind::Statement
-        },
-        {
-            "cpp.assign",
-            "{} = {};",
-            { "x", "400" },
-            "Sets a variable to a new value (e.g. x = 0; or x = GetMouseX();)",
-            "https://learn.microsoft.com/en-us/cpp/cpp/assignment-operators",
-            { 200, 80, 145, 255 },
-            BlockKind::Statement
-        },
-        {
-            "cpp.add_assign",
-            "{} += {};",
-            { "x", "5" },
-            "Adds a number to a variable (use negative like -5 to subtract :D)",
-            "https://learn.microsoft.com/en-us/cpp/cpp/assignment-operators",
-            { 200, 80, 145, 255 },
-            BlockKind::Statement
-        },
-        {
-            "raylib.get_random_value",
-            "{} = GetRandomValue({}, {});",
-            { "coinX", "60", "740" },
-            "Picks a random whole number between min and max!",
-            "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
-            { 200, 80, 145, 255 },
-            BlockKind::Statement
-        },
-        {
-            "raylib.while_open",
-            "while (!WindowShouldClose())",
-            {},
-            "Main game loop: repeats every frame until you close the window!",
-            "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
-            { 215, 135, 35, 255 },
-            BlockKind::Container
-        },
-        {
-            "cpp.if",
-            "if ({})",
-            { "x > 800" },
-            "Runs inner blocks only if condition is true (e.g. x > 800, score >= 10)",
-            "https://learn.microsoft.com/en-us/cpp/cpp/if-else-statement-cpp",
-            { 215, 135, 35, 255 },
-            BlockKind::Container
-        },
-        {
-            "raylib.if_key_down",
-            "if (IsKeyDown({}))",
-            { "KEY_SPACE" },
-            "Runs blocks inside it while a key is held (KEY_LEFT, KEY_UP, KEY_SPACE...)",
-            "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
-            { 215, 135, 35, 255 },
-            BlockKind::Container
-        },
-        {
-            "raylib.if_mouse_down",
-            "if (IsMouseButtonDown({}))",
-            { "MOUSE_BUTTON_LEFT" },
-            "Runs blocks inside it while a mouse button is held (MOUSE_BUTTON_LEFT/RIGHT)",
-            "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
-            { 215, 135, 35, 255 },
-            BlockKind::Container
-        },
-        {
-            "raylib.begin_drawing",
-            "BeginDrawing();",
-            {},
-            "Starts drawing a new frame onto the Raylib canvas",
-            "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
-            { 50, 150, 220, 255 },
-            BlockKind::Statement
-        },
-        {
-            "raylib.clear_background",
-            "ClearBackground({});",
-            { "RAYWHITE" },
-            "Clears the screen with a color (RAYWHITE, BLACK, PINK, SKYBLUE...)",
-            "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
-            { 50, 150, 220, 255 },
-            BlockKind::Statement
-        },
-        {
-            "raylib.draw_circle",
-            "DrawCircle({}, {}, {}, {});",
-            { "x", "225", "40", "MAGENTA" },
-            "Draws a circle at (x, y, radius, color) :D",
-            "https://www.raylib.com/cheatsheet/cheatsheet.html#pshapes",
-            { 40, 175, 115, 255 },
-            BlockKind::Statement
-        },
-        {
-            "raylib.draw_rectangle",
-            "DrawRectangle({}, {}, {}, {}, {});",
-            { "350", "380", "120", "24", "SKYBLUE" },
-            "Draws a rectangle at (x, y, width, height, color)",
-            "https://www.raylib.com/cheatsheet/cheatsheet.html#pshapes",
-            { 40, 175, 115, 255 },
-            BlockKind::Statement
-        },
-        {
-            "raylib.draw_text",
-            "DrawText(\"{}\", {}, {}, {}, {});",
-            { "Move!", "20", "20", "24", "GRAY" },
-            "Draws text on screen (text, x, y, fontSize, color)",
-            "https://www.raylib.com/cheatsheet/cheatsheet.html#ptext",
-            { 40, 175, 115, 255 },
-            BlockKind::Statement
-        },
-        {
-            "raylib.draw_text_number",
-            "DrawText(TextFormat(\"{}: %i\", {}), {}, {}, {}, {});",
-            { "Score", "score", "20", "50", "24", "ORANGE" },
-            "Draws a live changing number on screen (label, variable, x, y, size, color)",
-            "https://www.raylib.com/cheatsheet/cheatsheet.html#ptext",
-            { 40, 175, 115, 255 },
-            BlockKind::Statement
-        },
-        {
-            "raylib.end_drawing",
-            "EndDrawing();",
-            {},
-            "Finishes the frame and displays everything on screen!",
-            "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
-            { 50, 150, 220, 255 },
-            BlockKind::Statement
-        },
-        {
-            "raylib.close_window",
-            "CloseWindow();",
-            {},
-            "Closes the Raylib window when the \"while\" loop ends",
-            "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore",
-            { 190, 65, 85, 255 },
-            BlockKind::Statement
-        }
-    };
-}
-
 // Helper to spawn a block by its template string ID (safer than hardcoded array numbers :D)
 static int spawnById(EditorState& state, const std::string& templateId, float x, float y)
 {
-    const BlockTemplate* tmplt = findTemplateById(state, templateId);
+    const BlockTemplate* tmplt = findTemplateById(state.blockTemplates, templateId);
     return tmplt ? spawnBlock(state, *tmplt, x, y) : -1;
 }
 
@@ -443,8 +265,14 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[])
     app->state.codeFont  = openEmbeddedFont(kJetBrainsMonoTtf, kJetBrainsMonoTtfSize, 14.0f);
     app->state.uiFont    = openEmbeddedFont(kUiFontTtf, kUiFontTtfSize, 15.0f);
 
-    // Set up Block templates and spawn starter Blocks
-    initBlockTemplates(app->state);
+    // Load all Block packs from packs/*.json (or auto-create defaults if missing)
+    std::string packWarning = loadBlockPacks(app->state.packs, app->state.blockTemplates);
+    if (!packWarning.empty())
+    {
+        app->state.buildStatusText = packWarning;
+        app->state.buildStatusError = true;
+    }
+
     spawnStarterBlocks(app->state);
     syncUI(app->state);
 

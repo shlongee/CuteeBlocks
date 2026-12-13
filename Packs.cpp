@@ -1,0 +1,382 @@
+#include "Packs.h"
+#include <algorithm>
+#include <cstddef>
+#include <filesystem>
+#include <fstream>
+#include <nlohmann/json.hpp>
+#include <sstream>
+
+namespace filesystem = std::filesystem;
+using json = nlohmann::json;
+
+// Built-in embedded default JSON packs (compiled straight into CuteeBlocks so standalone .exe never breaks :D)
+extern const unsigned char kDefaultCppPackJson[];
+extern const std::size_t kDefaultCppPackJsonSize;
+
+extern const unsigned char kDefaultRaylibPackJson[];
+extern const std::size_t kDefaultRaylibPackJsonSize;
+
+#pragma region Text & Path Helpers
+
+void splitFormatParts(const std::string& format, std::vector<std::string>& outStaticParts)
+{
+	outStaticParts.clear();
+	size_t pos = 0;
+	while (true)
+	{
+		size_t found = format.find("{}", pos);
+		if (found == std::string::npos)
+		{
+			outStaticParts.push_back(format.substr(pos));
+			break;
+		}
+		outStaticParts.push_back(format.substr(pos, found - pos));
+		pos = found + 2;
+	}
+}
+
+std::string buildBlockCode(const std::string& format, const std::vector<std::string>& arguments)
+{
+	std::vector<std::string> parts;
+	splitFormatParts(format, parts);
+
+	std::string result = parts[0];
+	for (int i = 0; i < int(arguments.size()) && (i + 1) < int(parts.size()); i++)
+	{
+		result += arguments[i];
+		result += parts[i + 1];
+	}
+	return result;
+}
+
+static filesystem::path fromUtf8(const char* utf8Str)
+{
+	if (!utf8Str)
+		return {};
+	std::u8string u8(reinterpret_cast<const char8_t*>(utf8Str));
+	return filesystem::path(u8);
+}
+
+static std::string toUtf8(const filesystem::path& p)
+{
+	std::u8string u8 = p.u8string();
+	return std::string(u8.begin(), u8.end());
+}
+
+static void pushUnique(std::vector<std::string>& list, const std::string& value)
+{
+	if (!value.empty() && std::find(list.begin(), list.end(), value) == list.end())
+		list.push_back(value);
+}
+
+// Find where packs/ lives:
+// In dev builds (CMakeLists.txt + packs/ in parent folders), load straight from repo packs/
+// Otherwise use exeDir/packs/ (creating it from embedded default if missing)
+static filesystem::path preparePacksDir()
+{
+	std::error_code errorCode;
+	filesystem::path exeDir = fromUtf8(SDL_GetBasePath());
+	if (exeDir.empty())
+		exeDir = filesystem::current_path(errorCode);
+
+	// Check if running inside Visual Studio's out/build/... foldere next to the repo
+	filesystem::path probe = exeDir;
+	for (int step = 0; step < 6 && !probe.empty(); step++)
+	{
+		if (filesystem::exists(probe / "CMakeLists.txt", errorCode) &&
+			filesystem::is_directory(probe / "packs", errorCode))
+		{
+			return probe / "packs";
+		}
+		filesystem::path parent = probe.parent_path();
+		if (parent == probe)
+			break;
+		probe = parent;
+	}
+
+	filesystem::path localPacks = exeDir / "packs";
+
+#ifndef __EMSCRIPTEN__
+	// Check if local packs/ already has at least one .json file
+	bool hasAnyJson = false;
+	if (filesystem::is_directory(localPacks, errorCode))
+	{
+		for (const auto& entry : filesystem::directory_iterator(localPacks, errorCode))
+		{
+			if (entry.is_regular_file(errorCode) && entry.path().extension() == ".json")
+			{
+				hasAnyJson = true;
+				break;
+			}
+		}
+	}
+
+	// Standalone .exe with no packs/ yet? -> Auto-create it from built-in JSON packs!
+	if (!hasAnyJson)
+	{
+		filesystem::create_directories(localPacks, errorCode);
+		if (!errorCode)
+		{
+			auto writeDefault = [&](const char* filename, const unsigned char* bytes, std::size_t size) {
+				std::ofstream out(localPacks / filename, std::ios::binary);
+				if (out)
+					out.write(reinterpret_cast<const char*>(bytes), std::streamsize(size));
+				};
+			writeDefault("cpp_core.pack.json", kDefaultCppPackJson, kDefaultRaylibPackJsonSize);
+			writeDefault("raylib.pack.json", kDefaultRaylibPackJson, kDefaultRaylibPackJsonSize);
+		}
+	}
+#endif
+
+	return localPacks;
+}
+
+#pragma endregion
+
+#pragma region JSON Parsing
+
+static SDL_Color parseColorArray(const json& obj, const char* key, SDL_Color fallback)
+{
+	if (!obj.contains(key) || !obj[key].is_array())
+		return fallback;
+
+	const json& array = obj[key];
+	auto clampChannel = [&](size_t index, Uint8 def) -> Uint8 {
+		if (index >= array.size() || !array[index].is_number())
+			return def;
+		return Uint8(std::clamp(array[index].get<int>(), 0, 255));
+		};
+
+	return {
+		clampChannel(0, fallback.r),
+		clampChannel(1, fallback.g),
+		clampChannel(2, fallback.b),
+		clampChannel(3, 255)
+	};
+}
+
+static std::vector<std::string> parseStringArray(const json& obj, const char* key)
+{
+	std::vector<std::string> result;
+	if (!obj.contains(key) || !obj[key].is_array())
+		return result;
+
+	for (const json& element : obj[key])
+	{
+		if (element.is_string())
+			result.push_back(element.get<std::string>());
+	}
+	return result;
+}
+
+static bool parsePackFromJsonText(const std::string& jsonText, const std::string& sourceLabel,
+	BlockPack& outPack, std::vector<BlockTemplate>& outTemplates,
+	std::string& outError)
+{
+	try
+	{
+		json document = json::parse(jsonText);
+		if (!document.is_object())
+		{
+			outError = sourceLabel + ": root JSON must be an object";
+			return false;
+		}
+
+		outPack = BlockPack{};
+		outPack.id = document.value("packId", "");
+		outPack.name = document.value("name", outPack.id);
+		outPack.version = document.value("version", "1.0");
+		outPack.description = document.value("description", "");
+		outPack.order = document.value("order", 100);
+		outPack.needsRaylib = document.value("needsRaylib", false);
+		outPack.writeWindowHelper = document.value("writeWindowHelper", false);
+		outPack.windowedApp = document.value("windowedApp", false);
+		outPack.includes = parseStringArray(document, "includes");
+		outPack.linkFlagsWindows = parseStringArray(document, "linkFlagsWindows");
+		outPack.linkFlagsWeb = parseStringArray(document, "linkFlagsWeb");
+
+		if (outPack.id.empty())
+		{
+			outError = sourceLabel + ": missing 'packId'";
+			return false;
+		}
+
+		if (document.contains("blocks") && document["blocks"].is_array())
+		{
+			for (const json& item : document["blocks"])
+			{
+				if (!item.is_object())
+					continue;
+
+				BlockTemplate tmplt;
+				tmplt.id = item.value("id", "");
+				tmplt.packId = item.value("packId", outPack.id);
+				tmplt.category = item.value("category", "General");
+				tmplt.codeFormat = item.value("codeFormat", "");
+				tmplt.defaultArguments = parseStringArray(item, "defaultArguments");
+				tmplt.info = item.value("info", "");
+				tmplt.docUrl = item.value("docUrl", "");
+				tmplt.color = parseColorArray(item, "color", { 120, 120, 160, 255 });
+				tmplt.order = item.value("order", 100);
+
+				std::string kindStr = item.value("kind", "statement");
+				tmplt.kind = (kindStr == "container") ? BlockKind::Container : BlockKind::Statement;
+
+				if (tmplt.id.empty() || tmplt.codeFormat.empty())
+					continue;
+
+				tmplt.previewLabel = buildBlockCode(tmplt.codeFormat, tmplt.defaultArguments);
+				outTemplates.push_back(std::move(tmplt));
+			}
+		}
+
+		return true;
+	}
+	catch (const json::exception& exception)
+	{
+		outError = sourceLabel + ": " + exception.what();
+		return false;
+	}
+}
+
+#pragma endregion
+
+#pragma region Public API
+
+std::string loadBlockPacks(std::vector<BlockPack>& outPacks, std::vector<BlockTemplate>& outTemplates)
+{
+	outPacks.clear();
+	outTemplates.clear();
+
+	std::string warning;
+	filesystem::path packsDir = preparePacksDir();
+	std::error_code errorCode;
+
+	if (filesystem::is_directory(packsDir, errorCode))
+	{
+		// Collect and sort filenames so loading order is clean and deterministic :3
+		std::vector<filesystem::path> jsonFiles;
+		for (const auto& entry : filesystem::directory_iterator(packsDir, errorCode))
+		{
+			if (entry.is_regular_file(errorCode) && entry.path().extension() == ".json")
+				jsonFiles.push_back(entry.path());
+		}
+		std::sort(jsonFiles.begin(), jsonFiles.end());
+
+		for (const filesystem::path& filePath : jsonFiles)
+		{
+			std::ifstream in(filePath, std::ios::binary);
+			if (!in)
+				continue;
+
+			std::ostringstream buffer;
+			buffer << in.rdbuf();
+
+			BlockPack pack;
+			std::vector<BlockTemplate> parsedTemplates;
+			std::string parseError;
+
+			if (parsePackFromJsonText(buffer.str(), toUtf8(filePath.filename()), pack, parsedTemplates, parseError))
+			{
+				outPacks.push_back(std::move(pack));
+				outTemplates.insert(outTemplates.end(),
+					std::make_move_iterator(parsedTemplates.begin()),
+					std::make_move_iterator(parsedTemplates.end()));
+			}
+			else
+			{
+				SDL_Log("Failed to load block pack %s", parseError.c_str());
+				if (warning.empty())
+					warning = "Pack JSON error: " + parseError;
+			}
+		}
+	}
+
+	// Fallback to buil-in embedded JSON if nothing loaded from disk (or on Web before VFS setup)
+	if (outPacks.empty())
+	{
+		auto loadEmbedded = [&](const char* label, const unsigned char* bytes, std::size_t size) {
+			std::string jsonText(reinterpret_cast<const char*>(bytes), size);
+			BlockPack pack;
+			std::vector<BlockTemplate> parsedTemplates;
+			std::string error;
+			if (parsePackFromJsonText(jsonText, label, pack, parsedTemplates, error))
+			{
+				outPacks.push_back(std::move(pack));
+				outTemplates.insert(outTemplates.end(),
+					std::make_move_iterator(parsedTemplates.begin()),
+					std::make_move_iterator(parsedTemplates.end()));
+			}
+			else
+			{
+				SDL_Log("Embedded pack failed (%s): %s", label, error.c_str());
+			}
+			};
+
+		loadEmbedded("embedded:cpp_core", kDefaultCppPackJson, kDefaultCppPackJsonSize);
+		loadEmbedded("embedded:raylib", kDefaultRaylibPackJson, kDefaultRaylibPackJsonSize);
+	}
+
+	// Sort packs by (order, id)
+	std::sort(outPacks.begin(), outPacks.end(), [](const BlockPack& a, const BlockPack& b) {
+		if (a.order != b.order) return a.order < b.order;
+		return a.id < b.id;
+		});
+
+	// Sort templates by (pack.order, template.order, template.id)
+	std::sort(outTemplates.begin(), outTemplates.end(), [&](const BlockTemplate& a, const BlockTemplate& b) {
+		const BlockPack* packA = findPackById(outPacks, a.packId);
+		const BlockPack* packB = findPackById(outPacks, b.packId);
+		int packOrderA = packA ? packA->order : 100;
+		int packOrderB = packB ? packB->order : 100;
+		if (packOrderA != packOrderB) return packOrderA < packOrderB;
+		if (a.order != b.order) return a.order < b.order;
+		return a.id < b.id;
+		});
+
+	return warning;
+}
+
+const BlockPack* findPackById(const std::vector<BlockPack>& packs, const std::string& packId)
+{
+	for (const BlockPack& pack : packs)
+		if (pack.id == packId)
+			return &pack;
+	return nullptr;
+}
+
+const BlockTemplate* findTemplateById(const std::vector<BlockTemplate>& templates, const std::string& templateId)
+{
+	for (const BlockTemplate& tmplt : templates)
+		if (tmplt.id == templateId)
+			return &tmplt;
+	return nullptr;
+}
+
+PackBuildRequirements gatherPackBuildRequirements(const std::vector<BlockPack>& packs,
+	const std::vector<std::string>& usedPackIds)
+{
+	PackBuildRequirements requirements;
+
+	// Iterate `packs` (already sorted cleanly) so #includes and link flags stay in predictable order :D
+	for (const BlockPack& pack : packs)
+	{
+		if (std::find(usedPackIds.begin(), usedPackIds.end(), pack.id) == usedPackIds.end())
+			continue;
+
+		requirements.needsRaylib = requirements.needsRaylib || pack.needsRaylib;
+		requirements.writeWindowHelper = requirements.writeWindowHelper || pack.writeWindowHelper;
+		requirements.windowedApp = requirements.windowedApp || pack.windowedApp;
+
+		for (const std::string& inc : pack.includes)
+			pushUnique(requirements.includes, inc);
+		for (const std::string& flag : pack.linkFlagsWindows)
+			pushUnique(requirements.linkFlagsWindows, flag);
+		for (const std::string& flag : pack.linkFlagsWeb)
+			pushUnique(requirements.linkFlagsWeb, flag);
+	}
+
+	return requirements;
+}
+
+#pragma endregion

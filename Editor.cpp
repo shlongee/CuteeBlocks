@@ -45,14 +45,6 @@ static const Block* findBlock(const EditorState& state, int id)
     return (iterator != state.blocks.end()) ? &iterator->second : nullptr;
 }
 
-const BlockTemplate* findTemplateById(const EditorState& state, const std::string& templateId)
-{
-    for (const BlockTemplate& tmplt : state.blockTemplates)
-        if (tmplt.id == templateId)
-            return &tmplt;
-    return nullptr;
-}
-
 // Mark generated C++ cache as needing to update; Clears temporary green status text while keeping errors visible!
 static void markCodeNeedToUpdate(EditorState& state)
 {
@@ -146,39 +138,6 @@ static int findTopBlockAt(const EditorState& state, SDL_FPoint worldPos)
             return id;
     }
     return -1;
-}
-
-// Split `format` at every "{}" into static pieces (always returns arguments.size() + 1 strings!)
-static void splitFormatParts(const std::string& format, std::vector<std::string>& outStaticParts)
-{
-    outStaticParts.clear();
-    size_t pos = 0;
-    while (true)
-    {
-        size_t found = format.find("{}", pos);
-        if (found == std::string::npos)
-        {
-            outStaticParts.push_back(format.substr(pos));
-            break;
-        }
-        outStaticParts.push_back(format.substr(pos, found - pos));
-        pos = found + 2;
-    }
-}
-
-// Plugs `arguments` into `format`s "{}" placeholders to build the C++ line
-static std::string buildBlockCode(const std::string& format, const std::vector<std::string>& arguments)
-{
-    std::vector<std::string> parts;
-    splitFormatParts(format, parts);
-
-    std::string result = parts[0];
-    for (int i = 0; i < int(arguments.size()) && (i + 1) < int(parts.size()); i++)
-    {
-        result += arguments[i];
-        result += parts[i + 1];
-    }
-    return result;
 }
 
 // Step one UTF-8 character left inside an argument string (for Left Arrow / Backspace)
@@ -360,6 +319,22 @@ static void collectCodeLines(const EditorState& state, int startId, int indent, 
     }
 }
 
+// Collect unique pack IDs used by all Blocks currently on the canvas
+static std::vector<std::string> collectUsedPackIds(const EditorState& state)
+{
+    std::vector<std::string> used;
+    for (int id : state.zOrder)
+    {
+        const Block* b = findBlock(state, id);
+        if (!b || b->packId.empty())
+            continue;
+
+        if (std::find(used.begin(), used.end(), b->packId) == used.end())
+            used.push_back(b->packId);
+    }
+    return used;
+}
+
 // Rebuild `state.codeCache` only when blocks chaned (`needToUpdate = true`), keeping Code Pane & Compiler 1:1!
 static void rebuildCodeCacheIfNeeded(EditorState& state)
 {
@@ -374,9 +349,15 @@ static void rebuildCodeCacheIfNeeded(EditorState& state)
         state.codeCache.lineBlockIds.push_back(-1);
     };
 
-    pushBoilerplate("#include <raylib.h>");
-    pushBoilerplate("#include \"cuteeblocks_window.h\"");
-    pushBoilerplate("");
+    // Gather #includes dynamically from whichever library packs are used on canvas!
+    std::vector<std::string> usedPackIds = collectUsedPackIds(state);
+    PackBuildRequirements requirements = gatherPackBuildRequirements(state.packs, usedPackIds);
+
+    for (const std::string& inc : requirements.includes)
+        pushBoilerplate("#include " + inc);
+    if (!requirements.includes.empty())
+        pushBoilerplate("");
+
     pushBoilerplate("int main() {");
 
     std::vector<int> rootIds = getSortedRootIds(state);
@@ -396,18 +377,24 @@ static void rebuildCodeCacheIfNeeded(EditorState& state)
     state.codeCache.needToUpdate = false;
 }
 
-// Compile the current Block tree into 'Your Project/Game.exe' and launch it!
+// Compile the current Block tree into 'Your Project/Game.exe' using pack requirements and launch it!
 static void triggerBuildAndRun(EditorState& state)
 {
+    std::vector<std::string> usedPackIds = collectUsedPackIds(state);
+    PackBuildRequirements requirements = gatherPackBuildRequirements(state.packs, usedPackIds);
+
     ToolchainStatus status = checkToolchainStatus();
-    if (!status.hasCompiler || !status.hasRayLib)
+    bool missingCompiler = !status.hasCompiler;
+    bool missingRaylib = requirements.needsRaylib && !status.hasRayLib;
+
+    if (missingCompiler || missingRaylib)
     {
         if (!state.setupDownload.mutex)
             state.setupDownload.mutex = SDL_CreateMutex();
 
         SDL_LockMutex(state.setupDownload.mutex);
-        state.setupDownload.needCompiler = !status.hasCompiler;
-        state.setupDownload.needRaylib = !status.hasRayLib;
+        state.setupDownload.needCompiler = missingCompiler;
+        state.setupDownload.needRaylib = missingRaylib;
         state.setupDownload.folderExists = status.folderExists;
         state.setupDownload.errorMessage.clear();
         state.setupDownload.finishedSuccess = false;
@@ -417,7 +404,15 @@ static void triggerBuildAndRun(EditorState& state)
     }
 
     rebuildCodeCacheIfNeeded(state);
-    BuildResult result = buildAndRunCpp(state.codeCache.fullSource, state.runningGameProcess);
+
+    BuildConfig config;
+    config.cppSource 		 = state.codeCache.fullSource;
+    config.linkFlags 		 = requirements.linkFlagsWindows;
+    config.needsRaylib 		 = requirements.needsRaylib;
+    config.writeWindowHelper = requirements.writeWindowHelper;
+    config.windowedApp 		 = requirements.windowedApp;
+
+    BuildResult result = buildAndRunCpp(config, state.runningGameProcess);
     state.buildStatusText = result.statusText;
     state.buildStatusError = !result.success;
     state.buildStatusTimestamp = SDL_GetTicks();
@@ -1476,14 +1471,16 @@ int spawnBlock(EditorState& state, const BlockTemplate& tmplt, float x, float y)
     int id = state.nextId++;
     Block& b = state.blocks[id]; // Constructed in-place inside the map :>
 
-    b.id = id;
-    b.color = tmplt.color;
+    b.id 		 = id;
+    b.templateId = tmplt.id;
+    b.packId     = tmplt.packId;
+    b.color 	 = tmplt.color;
     b.codeFormat = tmplt.codeFormat;
-    b.arguments = tmplt.defaultArguments;
-    b.label = buildBlockCode(tmplt.codeFormat, tmplt.defaultArguments);
-    b.info = tmplt.info;
-    b.docUrl = tmplt.docUrl;
-    b.kind = tmplt.kind;
+    b.arguments  = tmplt.defaultArguments;
+    b.label 	 = buildBlockCode(tmplt.codeFormat, tmplt.defaultArguments);
+    b.info 		 = tmplt.info;
+    b.docUrl 	 = tmplt.docUrl;
+    b.kind 		 = tmplt.kind;
     b.rect = { x, y, 60.0f, (tmplt.kind == BlockKind::Container) ? (CONTAINER_HEADER_H + CONTAINER_MIN_INNER_H + CONTAINER_FOOTER_H) : BLOCK_HEIGHT };
 
     // Measure exact pixel width immediately so hit-testing & snapping are accurate on frame 1
@@ -2268,7 +2265,7 @@ static void handleKeyDown(const SDL_KeyboardEvent& key, EditorState& state)
 
     if (spawnTemplateId)
     {
-        if (const BlockTemplate* tmplt = findTemplateById(state, spawnTemplateId))
+        if (const BlockTemplate* tmplt = findTemplateById(state.blockTemplates, spawnTemplateId))
         {
             spawnBlock(state, *tmplt, state.worldMouseX, state.worldMouseY);
             layoutAllBlocks(state);

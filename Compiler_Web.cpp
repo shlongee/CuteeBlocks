@@ -23,9 +23,9 @@ bool pollToolchainDownload(SetupDownloadState&)
 	return false;
 }
 
-BuildResult buildAndRunCpp(const std::string& cppSource, SDL_Process*&)
+BuildResult buildAndRunCpp(const BuildConfig& config, SDL_Process*&)
 {
-	(void)cppSource;
+	(void)config;
 	return {
 		false,
 		"Web/cross-platform compiler backend coming soon!",
