@@ -1,14 +1,26 @@
-﻿// main.cpp : Defines the entry point & SDL3 cross-platform callbacks for CuteeBlocks! :3
+﻿// main.cpp : Defines the entry point, OpenGL/WebGL2 + ImGui setup, and SDL3 callbacks for CuteeBlocks! :3
 //
 
 #define SDL_MAIN_USE_CALLBACKS 1
 #include <SDL3/SDL.h>  // Window creation & Shape drawing
 #include <SDL3/SDL_main.h> // Cross-platform callback main (Windows, Web, Android!)
-#include <SDL3_ttf/SDL_ttf.h> // For the fonts!
+
+
+#ifdef __EMSCRIPTEN__
+    #include <GLES3/gl3.h>
+    static const char* kGlslVersion = "#version 300 es";
+#else
+    #include <SDL3/SDL_opengl.h>
+    static const char* kGlslVersion = "#version 330";
+#endif
+
+#include <imgui.h>
+#include <imgui_impl_sdl3.h>
+#include <imgui_impl_opengl3.h>
 
 #include "Editor.h"    // My epic custom functions :3
 #include <cstddef>
-#include <format>
+#include <cstring>
 #include <string>
 
 extern const unsigned char kJetBrainsMonoTtf[];
@@ -24,22 +36,25 @@ extern const std::size_t kUiFontTtfSize;
 struct AppContext
 {
     SDL_Window* window = nullptr;
-    SDL_Renderer* renderer = nullptr;
-    TTF_TextEngine* textEngine = nullptr;
-    bool ttfInitialized = false;
+    SDL_GLContext glContext = nullptr;
+    bool imguiInitialized = false;
+    bool sdlImGuiInitialized = false;
+    bool glImGuiInitialized = false;
     EditorState state;
 };
 
 #pragma region Setup
 
-// Open a font straight from the embedded byte array inside the app's executable :>
-static TTF_Font* openEmbeddedFont(const unsigned char* data, std::size_t size, float ptSize)
+// Add an embedded font directly to ImGui's font atlas (copies bytes safely so ImGui owns the memory :>)
+static ImFont* addEmbeddedImGuiFont(ImGuiIO& io, const unsigned char* data, std::size_t size, float pxSize)
 {
-    SDL_IOStream* stream = SDL_IOFromConstMem(data, size);
-    TTF_Font* font = stream ? TTF_OpenFontIO(stream, true, ptSize) : nullptr;
-    if (!font)
-        SDL_Log("Failed to load embedded font: %s", SDL_GetError());
-    return font;
+    void* copy = IM_ALLOC(size);
+    std::memcpy(copy, data, size);
+
+    ImFontConfig cfg;
+    cfg.FontDataOwnedByAtlas = true;
+    cfg.RasterizerMultiply = 1.25f;
+    return io.Fonts->AddFontFromMemoryTTF(copy, int(size), pxSize, &cfg);
 }
 
 // Helper to spawn a block by its template string ID (safer than hardcoded array numbers :D)
@@ -80,63 +95,63 @@ static void connectInside(EditorState& state, int containerId, int childId)
 // Spawn a connected playable "Catch the Coin!" starter mini-game!
 static void spawnStarterBlocks(EditorState& state)
 {
-    float startX = state.windowWidth * 0.28f;
+    float startX = 48.0f;
     float startY = 36.0f;
 
-    int bInit = spawnById(state, "raylib.init_window", startX, startY);
-    int bFps = spawnById(state, "raylib.set_target_fps", startX, startY);
-    int bVarX = spawnById(state, "cpp.var_float", startX, startY);
-    int bVarY = spawnById(state, "cpp.var_float", startX, startY);
-    int bCoinX = spawnById(state, "cpp.var_float", startX, startY);
-    int bCoinY = spawnById(state, "cpp.var_float", startX, startY);
-    int bScore = spawnById(state, "cpp.var_int", startX, startY);
+    int bInit  = spawnById(state, "raylib.init_window",    startX, startY);
+    int bFps   = spawnById(state, "raylib.set_target_fps", startX, startY);
+    int bVarX  = spawnById(state, "cpp.var_float",         startX, startY);
+    int bVarY  = spawnById(state, "cpp.var_float",         startX, startY);
+    int bCoinX = spawnById(state, "cpp.var_float",         startX, startY);
+    int bCoinY = spawnById(state, "cpp.var_float",         startX, startY);
+    int bScore = spawnById(state, "cpp.var_int",           startX, startY);
 
-    setBlockArguments(state, bVarY, { "y", "225" });
+    setBlockArguments(state, bVarY,  { "y", "225" });
     setBlockArguments(state, bCoinX, { "coinX", "600" });
     setBlockArguments(state, bCoinY, { "coinY", "225" });
 
     int bWhile = spawnById(state, "raylib.while_open", startX, startY);
 
-    int bIfU = spawnById(state, "raylib.if_key_down", startX, startY);
+    int bIfU  = spawnById(state, "raylib.if_key_down", startX, startY);
     int bAddU = spawnById(state, "cpp.add_assign", startX, startY);
-    setBlockArguments(state, bIfU, { "KEY_W" });
+    setBlockArguments(state, bIfU,  { "KEY_W" });
     setBlockArguments(state, bAddU, { "y", "-5" });
 
-    int bIfL = spawnById(state, "raylib.if_key_down", startX, startY);
+    int bIfL  = spawnById(state, "raylib.if_key_down", startX, startY);
     int bAddL = spawnById(state, "cpp.add_assign", startX, startY);
-    setBlockArguments(state, bIfL, { "KEY_A" });
+    setBlockArguments(state, bIfL,  { "KEY_A" });
     setBlockArguments(state, bAddL, { "x", "-5" });
 
-    int bIfD = spawnById(state, "raylib.if_key_down", startX, startY);
+    int bIfD  = spawnById(state, "raylib.if_key_down", startX, startY);
     int bAddD = spawnById(state, "cpp.add_assign", startX, startY);
-    setBlockArguments(state, bIfD, { "KEY_S" });
+    setBlockArguments(state, bIfD,  { "KEY_S" });
     setBlockArguments(state, bAddD, { "y", "5" });
 
-    int bIfR = spawnById(state, "raylib.if_key_down", startX, startY);
+    int bIfR  = spawnById(state, "raylib.if_key_down", startX, startY);
     int bAddR = spawnById(state, "cpp.add_assign", startX, startY);
-    setBlockArguments(state, bIfR, { "KEY_D" });
+    setBlockArguments(state, bIfR,  { "KEY_D" });
     setBlockArguments(state, bAddR, { "x", "5" });
 
-    int bIfTouch = spawnById(state, "cpp.if", startX, startY);
-    int bAddScore = spawnById(state, "cpp.add_assign", startX, startY);
-    int bRandX = spawnById(state, "raylib.get_random_value", startX, startY);
-    int bRandY = spawnById(state, "raylib.get_random_value", startX, startY);
-    setBlockArguments(state, bIfTouch, { "CheckCollisionCircles({x, y}, 40, {coinX, coinY}, 20)" });
+    int bIfTouch  = spawnById(state, "cpp.if",                  startX, startY);
+    int bAddScore = spawnById(state, "cpp.add_assign",          startX, startY);
+    int bRandX 	  = spawnById(state, "raylib.get_random_value", startX, startY);
+    int bRandY 	  = spawnById(state, "raylib.get_random_value", startX, startY);
+    setBlockArguments(state, bIfTouch,  { "CheckCollisionCircles({x, y}, 40, {coinX, coinY}, 20)" });
     setBlockArguments(state, bAddScore, { "score", "1" });
-    setBlockArguments(state, bRandY, { "coinY", "60", "390" });
+    setBlockArguments(state, bRandY,    { "coinY", "60", "390" });
 
-    int bBegin = spawnById(state, "raylib.begin_drawing", startX, startY);
-    int bClear = spawnById(state, "raylib.clear_background", startX, startY);
-    int bCoin = spawnById(state, "raylib.draw_circle", startX, startY);
-    int bPlayer = spawnById(state, "raylib.draw_circle", startX, startY);
-    int bHint = spawnById(state, "raylib.draw_text", startX, startY);
+    int bBegin 	  = spawnById(state, "raylib.begin_drawing",    startX, startY);
+    int bClear 	  = spawnById(state, "raylib.clear_background", startX, startY);
+    int bCoin 	  = spawnById(state, "raylib.draw_circle",      startX, startY);
+    int bPlayer   = spawnById(state, "raylib.draw_circle",      startX, startY);
+    int bHint 	  = spawnById(state, "raylib.draw_text",        startX, startY);
     int bScoreTxt = spawnById(state, "raylib.draw_text_number", startX, startY);
-    int bEnd = spawnById(state, "raylib.end_drawing", startX, startY);
-    int bClose = spawnById(state, "raylib.close_window", startX, startY);
+    int bEnd 	  = spawnById(state, "raylib.end_drawing",      startX, startY);
+    int bClose 	  = spawnById(state, "raylib.close_window",     startX, startY);
 
-    setBlockArguments(state, bCoin, { "coinX", "coinY", "20", "GOLD" });
+    setBlockArguments(state, bCoin,   { "coinX", "coinY", "20", "GOLD" });
     setBlockArguments(state, bPlayer, { "x", "y", "40", "MAGENTA" });
-    setBlockArguments(state, bHint, { "Use WASD to catch the coin!", "20", "20", "22", "DARKGRAY" });
+    setBlockArguments(state, bHint,   { "Use WASD to catch the coin!", "20", "20", "22", "DARKGRAY" });
 
     connectBelow(state, bInit, bFps);
     connectBelow(state, bFps, bVarX);
@@ -179,45 +194,6 @@ static void spawnStarterBlocks(EditorState& state)
 
 #pragma endregion
 
-#pragma region Frame Rendering
-
-// Draw the mouse position debug text in the top-left corner :p
-static void drawDebugOverlay(SDL_Renderer* renderer, const EditorState& state)
-{
-    SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-    std::string text = std::format("Mouse position: {:.0f} {:.0f}", state.mousePosX, state.mousePosY);
-    SDL_RenderDebugText(renderer, state.templatePane.w + 10.0f, 10.0f, text.c_str());
-}
-
-// Clear the screen and draw one full frame (Blocks -> Code Pane -> Template Pane -> Dragged Stack -> HUD/Popup)
-static void renderFrame(SDL_Renderer* renderer, EditorState& state)
-{
-    // Dark navy background
-    SDL_SetRenderDrawColor(renderer, 0, 0, 48, 255);
-    SDL_RenderClear(renderer);
-
-    // Blocks & Description bar drawing :)
-    drawBlocks(renderer, state);
-
-    // Code pane on the right side of the window :>
-    drawCodePane(renderer, state);
-
-    // Template pane on the left side of the window :o
-    drawTemplatePane(renderer, state);
-    drawTemplatePaneBlocks(renderer, state);
-    drawDraggedStack(renderer, state);
-
-    // Just for Mouse position coordinates :D
-    drawDebugOverlay(renderer, state);
-
-    drawSetupPlaque(renderer, state);
-
-    // Flip the backbuffer to show everything that was drawn!
-    SDL_RenderPresent(renderer);
-}
-
-#pragma endregion
-
 #pragma region SDL3 App Callbacks
 
 // Called once by SDL at startup (replaces the top half of old main)
@@ -226,7 +202,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[])
     (void)argc;
     (void)argv;
 
-    SDL_SetAppMetadata("CuteeBlocks!", "0.1.0", "com.cuteeblocks.ide");
+    SDL_SetAppMetadata("CuteeBlocks!", "0.3.0", "com.cuteeblocks.ide");
     SDL_SetHint(SDL_HINT_MAIN_CALLBACK_RATE, "60");
 
     AppContext* app = new AppContext();
@@ -238,34 +214,78 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[])
         return SDL_APP_FAILURE;
     }
 
-    app->window = SDL_CreateWindow("CuteeBlocks!", int(app->state.windowWidth), int(app->state.windowHeight), SDL_WINDOW_RESIZABLE);
-    app->state.window = app->window;
-    app->renderer = app->window ? SDL_CreateRenderer(app->window, nullptr) : nullptr;
-    if (!app->window || !app->renderer)
+    // Configure OpenGL 3.3 Core (Desktop) or WebGL 2 / GLES 3.0 (Emscripten)
+#ifdef __EMSCRIPTEN__
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, 0);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#else
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, 0);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+#endif
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+    SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
+
+    float dpiScale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
+    if (dpiScale <= 0.0f)
+        dpiScale = 1.0f;
+
+    SDL_WindowFlags winFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    app->window = SDL_CreateWindow("CuteeBlocks!", int(1280 * dpiScale), int(720 * dpiScale), winFlags);
+    if (!app->window)
     {
-        SDL_Log("Window/Renderer creation failed: %s", SDL_GetError());
+        SDL_Log("Window creation failed: %s", SDL_GetError());
         return SDL_APP_FAILURE;
     }
 
-    SDL_SetRenderVSync(app->renderer, 1);
+    app->glContext = SDL_GL_CreateContext(app->window);
+    if (!app->glContext)
+    {
+        SDL_Log("OpenGL context creation failed: %s", SDL_GetError());
+        return SDL_APP_FAILURE;
+    }
+    SDL_GL_MakeCurrent(app->window, app->glContext);
+    SDL_GL_SetSwapInterval(1); // VSync On ! :D
 
-    // Font initialization
-    if (!TTF_Init())
-        SDL_Log("TTF_Init failed: %s", SDL_GetError());
-    else
-        app->ttfInitialized = true;
+    // Initialize Dear ImGui + Docking
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    app->imguiInitialized = true;
 
-    app->textEngine = TTF_CreateRendererTextEngine(app->renderer);
-    if (!app->textEngine)
-        SDL_Log("TextEngine failed: %s", SDL_GetError());
-    else
-        app->state.textEngine = app->textEngine;
+    ImGuiIO& io = ImGui::GetIO();
+    io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;   
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;   
+    io.IniFilename = nullptr; // Add saving settings later
 
-    app->state.blockFont = openEmbeddedFont(kNunitoTtf, kNunitoTtfSize, 16.0f);
-    app->state.codeFont  = openEmbeddedFont(kJetBrainsMonoTtf, kJetBrainsMonoTtfSize, 14.0f);
-    app->state.uiFont    = openEmbeddedFont(kUiFontTtf, kUiFontTtfSize, 15.0f);
+    applyCuteeTheme(dpiScale);
 
-    // Load all Block packs from packs/*.json (or auto-create defaults if missing)
+    // Load 3 embedded fonts cleanly into ImGui (first font added becomes default UI font!)
+    app->state.uiFont    = addEmbeddedImGuiFont(io, kUiFontTtf,        kUiFontTtfSize,        16.0f);
+    app->state.blockFont = addEmbeddedImGuiFont(io, kNunitoTtf,        kNunitoTtfSize,        16.0f);
+    app->state.codeFont  = addEmbeddedImGuiFont(io, kJetBrainsMonoTtf, kJetBrainsMonoTtfSize, 15.0f);
+
+    if (!ImGui_ImplSDL3_InitForOpenGL(app->window, app->glContext))
+    {
+        SDL_Log("ImGui_ImplSDL3_InitForOpenGL failed :c");
+        return SDL_APP_FAILURE;
+    }
+    app->sdlImGuiInitialized = true;
+
+    if (!ImGui_ImplOpenGL3_Init(kGlslVersion))
+    {
+        SDL_Log("ImGui_ImplOpenGL3_Init failed :c");
+        return SDL_APP_FAILURE;
+    }
+    app->glImGuiInitialized = true;
+
+    // Compile SDF Rounded Block Shader :)
+    app->state.canvasRenderer.init();
+
+    // Load JSON Block Packs & spawn starter mini-game
     std::string packWarning = loadBlockPacks(app->state.packs, app->state.blockTemplates);
     if (!packWarning.empty())
     {
@@ -273,9 +293,8 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[])
         app->state.buildStatusError = true;
     }
 
+    initCodeEditor(app->state);
     spawnStarterBlocks(app->state);
-    syncUI(app->state);
-
     return SDL_APP_CONTINUE;
 }
 
@@ -286,18 +305,50 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event)
     if (!app || !event)
         return SDL_APP_CONTINUE;
 
-    return handleEvent(*event, app->state) ? SDL_APP_CONTINUE : SDL_APP_SUCCESS;
+    if (app->sdlImGuiInitialized)
+        ImGui_ImplSDL3_ProcessEvent(event);
+
+    if (event->type == SDL_EVENT_QUIT)
+        return SDL_APP_SUCCESS;
+
+    if (event->type == SDL_EVENT_WINDOW_CLOSE_REQUESTED &&
+        app->window && event->window.windowID == SDL_GetWindowID(app->window))
+        return SDL_APP_SUCCESS;
+
+    return SDL_APP_CONTINUE;
 }
 
 // Called once per frame by SDL (smoothly works on Windows & Web browsers without freezing tabs!)
 SDL_AppResult SDL_AppIterate(void* appstate)
 {
     AppContext* app = static_cast<AppContext*>(appstate);
-    if (!app)
+    if (!app || !app->window || !app->glContext)
         return SDL_APP_CONTINUE;
 
     updateSetupPlaque(app->state);
-    renderFrame(app->renderer, app->state);
+
+    if (SDL_GetWindowFlags(app->window) & SDL_WINDOW_MINIMIZED)
+        return SDL_APP_CONTINUE;
+
+    ImGui_ImplOpenGL3_NewFrame();
+    ImGui_ImplSDL3_NewFrame();
+    ImGui::NewFrame();
+
+    renderEditorUI(app->state);
+
+    ImGui::Render();
+
+    int fbW = 0, fbH = 0;
+    SDL_GetWindowSizeInPixels(app->window, &fbW, &fbH);
+    glViewport(0, 0, fbW, fbH);
+    glDisable(GL_SCISSOR_TEST);
+    ImVec4 bg = hexVec4(0x000030);
+    glClearColor(bg.x, bg.y, bg.z, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+
+    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+    SDL_GL_SwapWindow(app->window);
+
     return SDL_APP_CONTINUE;
 }
 
@@ -309,16 +360,13 @@ void SDL_AppQuit(void* appstate, SDL_AppResult result)
     if (!app)
         return;
 
-    // Clean up EditorState (and all OwnedText objects) before closing fonts/textEngine!
     cleanupEditor(app->state);
 
-    if (app->state.blockFont) TTF_CloseFont(app->state.blockFont);
-    if (app->state.codeFont)  TTF_CloseFont(app->state.codeFont);
-    if (app->state.uiFont)    TTF_CloseFont(app->state.uiFont);
-    if (app->textEngine)      TTF_DestroyRendererTextEngine(app->textEngine);
-    if (app->ttfInitialized)  TTF_Quit();
-    if (app->renderer)        SDL_DestroyRenderer(app->renderer);
-    if (app->window)          SDL_DestroyWindow(app->window);
+    if (app->glImGuiInitialized)  ImGui_ImplOpenGL3_Shutdown();
+    if (app->sdlImGuiInitialized) ImGui_ImplSDL3_Shutdown();
+    if (app->imguiInitialized)    ImGui::DestroyContext();
+    if (app->glContext)           SDL_GL_DestroyContext(app->glContext);
+    if (app->window)              SDL_DestroyWindow(app->window);
 
     delete app;
 }

@@ -1,56 +1,17 @@
 #pragma once
 
+#include "BlockCanvasRenderer.h"
 #include "Compiler.h"
 #include "Packs.h"
 #include <SDL3/SDL.h>
-#include <SDL3_ttf/SDL_ttf.h>
+#include <TextEditor.h>
+#include <deque>
+#include <imgui.h>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 #pragma region Data Types
-
-// Move-only RAII wrapper around TTF_Text*, to protect from copying a pointer at compile time :o
-struct OwnedText
-{
-    TTF_Text* ptr = nullptr;
-
-    OwnedText() = default;
-    explicit OwnedText(TTF_Text* p) : ptr(p) {}
-    ~OwnedText() { reset(); }
-
-    OwnedText(const OwnedText&) = delete;
-    OwnedText& operator=(const OwnedText&) = delete;
-
-    OwnedText(OwnedText&& other) noexcept : ptr(other.ptr) { other.ptr = nullptr; }
-    OwnedText& operator=(OwnedText&& other) noexcept
-    {
-        if (this != &other)
-        {
-            reset();
-            ptr = other.ptr;
-            other.ptr = nullptr;
-        }
-        return *this;
-    }
-
-    void reset(TTF_Text* newPtr = nullptr)
-    {
-        if (ptr)
-            TTF_DestroyText(ptr);
-        ptr = newPtr;
-    }
-
-    TTF_Text* get() const { return ptr; }
-    explicit operator bool() const { return ptr != nullptr; }
-};
-
-// Keeps a TTF_Text cached and only updates it when the text string actually changes :3
-struct CachedText
-{
-    std::string text;
-    OwnedText obj;
-};
 
 // Stores a spawned Block's position, label, editable pills, and tree connections in one place
 struct Block
@@ -60,18 +21,17 @@ struct Block
     std::string label; // Full combined C++ text (synced for Code Pane & Compiler!)
     std::string info;
     std::string docUrl;
-    std::string templateId; // e.g. "raylib_draw_circle" (for saving & bidirectional matching!)
+    std::string templateId; // e.g. "raylib.draw_circle" (for saving & bidirectional matching!)
     std::string packId;     // e.g. "raylib" (tracks which #includes & linker libs this Block needs)
     int id = 0;
     bool selected = false;
 
-    // --- Editable arguments & cached text segments ---
+    // --- Editable arguments & cached text layout ---
     std::string codeFormat;                    // Template with "{}" slots, e.g. "DrawCircle({}, {}, {}, {});"
     std::vector<std::string> arguments;        // Editable values inside each "{}" slot
-    std::vector<OwnedText> staticTexts;        // Cached text objects for fixed code parts
-    std::vector<OwnedText> argumentTexts;      // Cached text objects for editable pills
-    std::vector<float> staticLocalX;           // X offset for each static text part
-    std::vector<SDL_FRect> argumentLocalRects; // Pill boxes relative to block's top-left corner
+    std::vector<std::string> staticParts;      // Cached split static pieces (always arguments.size() + 1)
+    std::vector<float> staticLocalX;           // X offset for each static text piece (at zoom = 1.0)
+    std::vector<SDL_FRect> argumentLocalRects; // Pill boxes relative to block's top-left corner (at zoom = 1.0)
     bool partsNeedToUpdate = true;             // True when arguments changed and widths need measuring :D
 
     // --- Tree / Snapping links (-1 means nothing connected) link:HOW_IT_WORKS.md:How%20Blocks%20Form%20a%20Tree
@@ -82,6 +42,22 @@ struct Block
     int firstChildId = -1;      // For Container only! Top block inside {...} part 
     float innerHeight = 40.0f;  // Inner gap height for Container blocks
 };
+
+// Convert CSS-style 0xRRGGBB hex into ImVec4 / ImU32 (automatically handles ImGui's ABGR byte order!) :D
+constexpr ImVec4 hexVec4(Uint32 rgb, float alpha = 1.0f)
+{
+    return ImVec4(
+        ((rgb >> 16) & 0xFF) / 255.0f,
+        ((rgb >> 8) & 0xFF) / 255.0f,
+        (rgb & 0xFF) / 255.0f,
+        alpha
+    );
+}
+
+constexpr ImU32 hexU32(Uint32 rgb, Uint8 alpha = 0xFF)
+{
+    return IM_COL32((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF, alpha);
+}
 
 // Cached C++ source & line-to-block mapping (only rebuilt when blocks actually change!)
 struct GeneratedCodeCache
@@ -99,12 +75,7 @@ struct GeneratedCodeCache
 // Bundling all editor variables in one state
 struct EditorState
 {
-    // --- Window variables ---
-    float windowWidth = 1280.0f;
-    float windowHeight = 720.0f;
-    SDL_Window* window = nullptr; // Needed by SDL_StartTextInput
-
-    // --- Existing Blocks Map via O(1) lookup, Z-order stack & Templates ---
+    // --- Existing Blocks Map via O(1) lookup, Z-order stack & JSON Packs ---
     std::unordered_map<int, Block> blocks;
     std::vector<int> zOrder; // Draw order back-to-front 
     std::vector<BlockPack> packs;
@@ -112,95 +83,73 @@ struct EditorState
     GeneratedCodeCache codeCache;
     int nextId = 0;
 
-    // --- Mouse & Dragging ---
+    // --- Canvas Mouse & Dragging ---
     int draggedId = -1;
     int hoveredId = -1;
     int selectedIdLast = -1;
-    float mousePosX = 0.0f;
-    float mousePosY = 0.0f;
-    float worldMouseX = 0.0f;
-    float worldMouseY = 0.0f;
-    float grabOffsetX = 0.0f;
-    float grabOffsetY = 0.0f;
-    int pendingDragId = -1;         // Clicked Block waiting to see if mouse moves :)
-    bool pendingDragSingle = false; // True when double-click-holding to pop just 1 Block
-    int pendingTemplateIndex = -1;  // Clicked Template waiting to see if mouse drags
-    float pressMouseX = 0.0f;
-    float pressMouseY = 0.0f;
-    bool draggingCodePaneDivider = false;
-    bool draggingTemplatePaneDivider = false;
+    int pendingDragId = -1;         // Clicked Block waiting to see if mouse moves >= 5px :)
+    bool pendingDragSingle = false; // True when double-click-holding to extract just 1 Block
+    int pendingTemplateIndex = -1;  // Template dragged from the left sidebar
+    ImVec2 pressMousePos{};
+    ImVec2 grabOffset{};            // World-space grab offset from Block's top-left corner
+    ImVec2 canvasOrigin{};          // Top-left screen pixel of the Block Canvas window
+    ImVec2 canvasSize{};
+    ImVec4 templatePaneRect{};      // Screen rect (x0, y0, x1, y1) for drop-to-delete
+    bool draggingOverDeleteZone = false;
 
-    // --- Editing a Block's argument pill ---
+    // --- Inline Pill Editing (handled cleanly by ImGui::InputText) ---
     int editingBlockId = -1;
     int editingArgumentIndex = -1;
-    int editingCursorPos = 0;   // Byte offset of "|" inside the pill text
-    Uint64 cursorResetTick = 0; // Keeps "|" solid while moving arrows/typing
+    bool editingJustStarted = false;
 
     // --- Camera & Zoom ---
     float camX = 0.0f;
     float camY = 0.0f;
     float zoom = 1.0f;
     bool panning = false;
+    float templateScale = 1.0f; // Ctrl+Scroll scaling on Block Templates sidebar!
+    float codeFontSize = 18.0f; // Ctrl+Scroll scaling on C++ Code Editor!
 
-    // --- UI Layout ---
-    float lineStep = 20.0f;
-    float templatePaneDividerX = windowWidth * 0.25f;
-    float templateScale = 1.0f;
-    float dividerX = windowWidth * 0.8f;
-    float templateScrollY = 0.0f;
-    float codeScrollY = 0.0f;
-    SDL_FRect templatePane = { 0.0f, 0.0f, templatePaneDividerX, windowHeight };
-    SDL_FRect codePane = { dividerX, 0.0f, windowWidth - dividerX, windowHeight };
-    SDL_FRect descriptionBar = { templatePane.w + 12.0f, windowHeight - 42.0f, dividerX - templatePane.w - 24.0f, 30.0f };
-    SDL_FRect runButton = { dividerX - 116.0f, 10.0f, 104.0f, 32.0f };
-    bool runButtonPressed = false;
+    // --- Sidebar Search & Pack Filter ---
+    std::string templateSearch;
+    std::string activePackFilter; // Empty string = show all packs
 
-    // --- Compiler / Build Status ---
+    // --- Docking Layout & Fonts ---
+    bool resetLayoutRequested = true;
+    ImFont* uiFont = nullptr;    // Fredoka (UI headers, buttons, status bar)
+    ImFont* blockFont = nullptr; // Nunito (Blocks & editable pills)
+    ImFont* codeFont = nullptr;  // JetBrainsMono (C++ Code Editor)
+
+    // --- Syntax-Highlighted C++ Code Editor (ImGuiColorTextEdit) ---
+    TextEditor codeEditor;
+    bool codeEditorInitialized = false;
+
+    // --- GPU SDF Block Shader Renderer ---
+    BlockCanvasRenderer canvasRenderer;
+    // deque guarantees pointers handed to ImDrawList::AddCallback never invalidate on push_back!
+    std::deque<SdfDrawCallbackData> frameDrawCallbacks;
+
+ // --- Compiler / Build Status ---
     std::string buildStatusText;
     bool buildStatusError = false;
     Uint64 buildStatusTimestamp = 0; // Used to auto-hide success text after 5 seconds :D
     SDL_Process* runningGameProcess = nullptr;
 
-    // --- Missing Toolchain / Download Plaque ---
+    // --- Missing Toolchain / Auto-Download Plaque ---
     SetupDownloadState setupDownload;
-    int plaquePressedButton = 0; // 0 = none, 1 = primary (Download/Retry), 2 = secondary (Cancel)
-    CachedText plaqueTitleCache;
-    CachedText plaqueButton1Cache;
-    CachedText plaqueButton2Cache;
-    std::vector<CachedText> plaqueBodyCaches;
-
-    // --- Fonts & Cached UI Text ---
-    TTF_TextEngine* textEngine = nullptr;
-    TTF_Font* blockFont = nullptr; // Blocks & pills
-    TTF_Font* codeFont = nullptr;  // Code Pane
-    TTF_Font* uiFont = nullptr;    // Headers, Run button, Status bar
-
-    CachedText statusBarTextCache;
-    CachedText templateHeaderTextCache;
-    CachedText runButtonTextCache;
-    CachedText codeTitleTextCache;
-    std::vector<CachedText> codeLineTextCaches;
-    std::vector<CachedText> templateBlockTextCaches;
 };
 
 #pragma endregion
 
 #pragma region Public Functions
 
-// Draw the generated C++ Code Pane on the right side of the window :>
-void drawCodePane(SDL_Renderer* renderer, EditorState& state);
+// Configure the cozy rounded twilight ImGui theme :3
+void applyCuteeTheme(float dpiScale);
 
-// Draw the list of existing templates in the pane on the left side of the window!
-void drawTemplatePane(SDL_Renderer* renderer, EditorState& state);
-void drawTemplatePaneBlocks(SDL_Renderer* renderer, EditorState& state);
+// Initialize ImGuiColorTextEdit syntax language & palette
+void initCodeEditor(EditorState& state);
 
-// Draw all Blocks on the canvas + the hover description bar :)
-void drawBlocks(SDL_Renderer* renderer, EditorState& state);
-
-// Draw the currently dragged stack on top of sidebars!
-void drawDraggedStack(SDL_Renderer* renderer, EditorState& state);
-
-// Create a new Block from a predefined template at world position (x, y) and return its ID
+// Create a new Block from a template at world position (x, y) and return its ID
 int spawnBlock(EditorState& state, const BlockTemplate& tmplt, float x, float y);
 
 // Update a spawned Block's argument pills + Rebuild its combined C++ label
@@ -212,17 +161,13 @@ void bringStackToFront(EditorState& state, int rootId);
 // Snap all connected Blocks to their parents/neighbors and resize Container innerHeight
 void layoutAllBlocks(EditorState& state);
 
-// Process one SDL event; returns false when the user requests to quit :p
-bool handleEvent(const SDL_Event& event, EditorState& state);
+// Render the entire CuteeBlocks IDE UI for the current frame!
+void renderEditorUI(EditorState& state);
 
-// Free cached objects & stop background threads cleanly before shutting down SDL_ttf
-void cleanupEditor(EditorState& state);
-
-// Recalculate sidebar/divider/button rectangles after window resize or divider drag
-void syncUI(EditorState& state);
-
-// Update & Draw the auto-download popup plaque
+// Poll background toolchain download thread & auto-launch when ready
 void updateSetupPlaque(EditorState& state);
-void drawSetupPlaque(SDL_Renderer* renderer, EditorState& state);
+
+// Clean up GL shaders, running processes & worker threads before shutting down OpenGL/SDL
+void cleanupEditor(EditorState& state);
 
 #pragma endregion

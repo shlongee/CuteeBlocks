@@ -135,24 +135,56 @@ static filesystem::path preparePacksDir()
 
 #pragma region JSON Parsing
 
-static SDL_Color parseColorArray(const json& obj, const char* key, SDL_Color fallback)
+static SDL_Color parseColor(const json& obj, const char* key, SDL_Color fallback)
 {
-	if (!obj.contains(key) || !obj[key].is_array())
+	if (!obj.contains(key))
 		return fallback;
 
-	const json& array = obj[key];
-	auto clampChannel = [&](size_t index, Uint8 def) -> Uint8 {
-		if (index >= array.size() || !array[index].is_number())
-			return def;
-		return Uint8(std::clamp(array[index].get<int>(), 0, 255));
-		};
+	const json& val = obj[key];
+	if (val.is_string())
+	{
+		std::string hex = val.get<std::string>();
+		if (!hex.empty() && hex[0] == '#')
+			hex.erase(0, 1);
+		else if (hex.size() >= 2 && hex[0] == '0' && (hex[1] == 'x' || hex[1] == 'X'))
+			hex.erase(0, 2);
 
-	return {
-		clampChannel(0, fallback.r),
-		clampChannel(1, fallback.g),
-		clampChannel(2, fallback.b),
-		clampChannel(3, 255)
-	};
+		auto hexNibble = [](char ch) -> int {
+			if (ch >= '0' && ch <= '9') return ch - '0';
+			if (ch >= 'a' && ch <= 'f') return 10 + (ch - 'a');
+			if (ch >= 'A' && ch <= 'F') return 10 + (ch - 'A');
+			return -1;
+			};
+
+		if (hex.size() == 3)
+		{
+			int r = hexNibble(hex[0]), g = hexNibble(hex[1]), b = hexNibble(hex[2]);
+			if (r >= 0 && g >= 0 && b >= 0)
+				return { Uint8(r * 17), Uint8(g * 17), Uint8(b * 17), 255 };
+		}
+		else if (hex.size() == 6 || hex.size() == 8)
+		{
+			auto byteAt = [&](size_t idx) -> int {
+				int hi = hexNibble(hex[idx]), lo = hexNibble(hex[idx + 1]);
+				return (hi >= 0 && lo >= 0) ? (hi * 16 + lo) : -1;
+				};
+			int r = byteAt(0), g = byteAt(2), b = byteAt(4);
+			int a = (hex.size() == 8) ? byteAt(6) : 255;
+			if (r >= 0 && g >= 0 && b >= 0 && a >= 0)
+				return { Uint8(r), Uint8(g), Uint8(b), Uint8(a) };
+		}
+		return fallback;
+	}
+
+	if (!val.is_array())
+		return fallback;
+
+	auto clampChannel = [&](size_t idx, Uint8 def) -> Uint8 {
+		if (idx >= val.size() || !val[idx].is_number())
+			return def;
+		return Uint8(std::clamp(val[idx].get<int>(), 0, 255));
+		};
+	return { clampChannel(0, fallback.r), clampChannel(1, fallback.g), clampChannel(2, fallback.b), clampChannel(3, 255) };
 }
 
 static std::vector<std::string> parseStringArray(const json& obj, const char* key)
@@ -216,7 +248,7 @@ static bool parsePackFromJsonText(const std::string& jsonText, const std::string
 				tmplt.defaultArguments = parseStringArray(item, "defaultArguments");
 				tmplt.info = item.value("info", "");
 				tmplt.docUrl = item.value("docUrl", "");
-				tmplt.color = parseColorArray(item, "color", { 120, 120, 160, 255 });
+				tmplt.color = parseColor(item, "color", { 0x00, 0x20, 0x60, 0xFF });
 				tmplt.order = item.value("order", 100);
 
 				std::string kindStr = item.value("kind", "statement");

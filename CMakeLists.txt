@@ -45,12 +45,88 @@ embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/assets/Nunito-SemiBold.
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/assets/Fredoka-Medium.ttf" kUiFontTtf EmbeddedUiFont)
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/cpp_core.pack.json" kDefaultCppPackJson EmbeddedCppPack)
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/raylib.pack.json" kDefaultRaylibPackJson EmbeddedRaylibPack)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/block_sdf.vert" kBlockSdfVertSource EmbeddedBlockSdfVert)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/block_sdf.frag" kBlockSdfFragSource EmbeddedBlockSdfFrag)
 
-# Add cross-platform source files to this project's executable!
+# 3. Fetch dependencies (SDL3, nlohmann_json, Dear ImGui docking, ImGuiColorTextEdit) :D
+include (FetchContent)
+
+set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+set(SDL_STATIC ON CACHE BOOL "" FORCE)
+set(SDL_FORCE_STATIC_VCRT ON CACHE BOOL "" FORCE)
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+
+set(JSON_BuildTests OFF CACHE BOOL "" FORCE)
+set(JSON_Install OFF CACHE BOOL "" FORCE)
+
+FetchContent_Declare (
+	SDL3 
+	GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
+	GIT_TAG		   release-3.4.20
+	GIT_SHALLOW    TRUE
+	GIT_PROGRESS   TRUE
+)
+
+FetchContent_Declare (
+	nlohmann_json
+	URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
+	DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+
+FetchContent_Declare (
+	imgui
+	GIT_REPOSITORY https://github.com/ocornut/imgui.git
+	GIT_TAG		   v1.92.9b-docking
+	GIT_SHALLOW    TRUE
+	GIT_PROGRESS   TRUE
+)
+
+FetchContent_Declare (
+	imgui_colortextedit
+	GIT_REPOSITORY https://github.com/goossens/ImGuiColorTextEdit.git
+	GIT_TAG        master
+	GIT_SHALLOW    TRUE
+	GIT_PROGRESS   TRUE
+)
+
+FetchContent_MakeAvailable(SDL3 nlohmann_json imgui imgui_colortextedit)
+
+# Build Dear ImGui + SDL3/OpenGL3 backends + std::string InputText helper as a static library
+add_library(imgui STATIC
+			"${imgui_SOURCE_DIR}/imgui.cpp"
+			"${imgui_SOURCE_DIR}/imgui_draw.cpp"
+			"${imgui_SOURCE_DIR}/imgui_tables.cpp"
+			"${imgui_SOURCE_DIR}/imgui_widgets.cpp"
+			"${imgui_SOURCE_DIR}/misc/cpp/imgui_stdlib.cpp"
+			"${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp"
+			"${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp"
+)
+target_include_directories(imgui PUBLIC
+			"${imgui_SOURCE_DIR}"
+			"${imgui_SOURCE_DIR}/backends"
+			"${imgui_SOURCE_DIR}/misc/cpp"
+)
+target_link_libraries(imgui PUBLIC SDL3::SDL3)
+if (EMSCRIPTEN)
+		target_compile_definitions(imgui PUBLIC IMGUI_IMPL_OPENGL_ES3)
+endif()
+
+# Build ImGuiColorTextEdit (just TextEditor.cpp/.h to don't pull optiona; LSP server dependencies!)
+add_library(imgui_colortextedit STATIC
+			"${imgui_colortextedit_SOURCE_DIR}/TextEditor.cpp"
+			"${imgui_colortextedit_SOURCE_DIR}/TextEditor.h"
+)
+target_include_directories(imgui_colortextedit PUBLIC "${imgui_colortextedit_SOURCE_DIR}")
+target_link_libraries(imgui_colortextedit PUBLIC imgui)
+set_target_properties(imgui_colortextedit PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+
+# 4. CuteeBlocks executable!
 add_executable (CuteeBlocks 
 	"main.cpp"  
 	"Editor.cpp" 
 	"Editor.h"
+	"BlockCanvasRenderer.cpp"
+	"BlockCanvasRenderer.h"
 	"Packs.cpp"
 	"Packs.h"
 	"Compiler.h" 
@@ -73,55 +149,16 @@ set_target_properties(CuteeBlocks PROPERTIES
 
 # Hide the console window in Release/RelWithDebInfo; Keep in Debug
 if (WIN32)
-	set_target_properties(CuteeBlocks PROPERTIES
-		WIN32_EXECUTABLE "$<NOT:$<CONFIG:Debug>>"
-	)
+		set_target_properties(CuteeBlocks PROPERTIES
+			WIN32_EXECUTABLE "$<NOT:$<CONFIG:Debug>>"
+		)
 endif()
 
-include (FetchContent)
-
-set(SDL_SHARED OFF CACHE BOOL "" FORCE)
-set(SDL_STATIC ON CACHE BOOL "" FORCE)
-set(SDL_FORCE_STATIC_VCRT ON CACHE BOOL "" FORCE)
-set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
-
-set(SDLTTF_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
-set(SDLTTF_VENDORED ON CACHE BOOL "" FORCE)
-set(SDLTTF_HARFBUZZ OFF CACHE BOOL "" FORCE)
-set(SDLTTF_PLUTOSVG OFF CACHE BOOL "" FORCE)
-
-set(JSON_BuildTests OFF CACHE BOOL "" FORCE)
-set(JSON_Install OFF CACHE BOOL "" FORCE)
-
-FetchContent_Declare (
-	SDL3 
-	GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
-	GIT_TAG		   release-3.4.20
-	GIT_SHALLOW    TRUE
-	GIT_PROGRESS   TRUE
-)
-
-FetchContent_Declare (
-	SDL3_ttf
-	GIT_REPOSITORY https://github.com/libsdl-org/SDL_ttf.git
-	GIT_TAG		   release-3.2.2
-	GIT_SHALLOW    TRUE
-	GIT_PROGRESS   TRUE
-	GIT_SUBMODULES "external/freetype"
-)
-
-FetchContent_Declare (
-	nlohmann_json
-	URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
-	DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-)
-
-FetchContent_MakeAvailable(SDL3 SDL3_ttf nlohmann_json)
-
 target_link_libraries(CuteeBlocks PRIVATE
-	SDL3::SDL3
-	SDL3_ttf::SDL3_ttf
-	nlohmann_json::nlohmann_json
+			SDL3::SDL3
+			nlohmann_json::nlohmann_json
+			imgui
+			imgui_colortextedit
 )
 
 if (MINGW)
@@ -129,5 +166,7 @@ if (MINGW)
 endif()
 
 if (WIN32)
-	target_link_libraries(CuteeBlocks PRIVATE winhttp)
+		target_link_libraries(CuteeBlocks PRIVATE winhttp opengl32)
+elseif (EMSCRIPTEN)
+		target_link_options(CuteeBlocks PRIVATE -sUSE_WEBGL2=1 -sFULL_ES3=1)
 endif()
