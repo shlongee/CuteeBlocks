@@ -14,7 +14,7 @@ struct SdfBlockDrawItem
 	ImVec4 footerRect{}; // Used for C-shaped Containers
 	ImVec4 color{};	     // RGBA normalized 0.0 .. 1.0
 
-	bool isContainer = false;
+	int blockKind = 0; // 0 = Statement, 1 = Container, 2 = Hat
 	float cornerRadius = 10.0f;
 	float filletRadius = 5.0f; // Smooth curved inner corners on Containers!
 	float zoom = 1.0f;
@@ -67,7 +67,7 @@ private:
 	int uSpineRect = -1;
 	int uFooterRect = -1;
 	int uColor = -1;
-	int uIsContainer = -1;
+	int uBlockKind = -1;
 	int uRadius = -1;
 	int uFillet = -1;
 	int uZoom = -1;

@@ -2,7 +2,7 @@
   "packId": "cpp",
   "name": "C++ Core",
   "version": "1.0",
-  "description": "Core C++ variables, math, conditions & custom code blocks :3",
+  "description": "Core C++ variables, math, comparisons, loops & custom code blocks :3",
   "order": 1,
   "needsRaylib": false,
   "writeWindowHelper": false,
@@ -10,7 +10,124 @@
   "includes": [],
   "linkFlagsWindows": [],
   "linkFlagsWeb": [],
+  "presets": {
+    "cpp.types": [
+      {
+        "label": "int    (whole number)",
+        "value": "int"
+      },
+      {
+        "label": "float  (decimal number)",
+        "value": "float"
+      },
+      {
+        "label": "double (precise decimal)",
+        "value": "double"
+      },
+      {
+        "label": "bool   (true / false)",
+        "value": "bool"
+      }
+    ],
+    "cpp.assign_ops": [
+      {
+        "label": "=   Set equal",
+        "value": "="
+      },
+      {
+        "label": "+=  Add by",
+        "value": "+="
+      },
+      {
+        "label": "-=  Subtract by",
+        "value": "-="
+      },
+      {
+        "label": "*=  Multiply by",
+        "value": "*="
+      },
+      {
+        "label": "/=  Divide by",
+        "value": "/="
+      },
+      {
+        "label": "%=  Remainder by",
+        "value": "%="
+      }
+    ],
+    "cpp.math_ops": [
+      {
+        "label": "+   Add",
+        "value": "+"
+      },
+      {
+        "label": "-   Subtract",
+        "value": "-"
+      },
+      {
+        "label": "*   Multiply",
+        "value": "*"
+      },
+      {
+        "label": "/   Divide",
+        "value": "/"
+      },
+      {
+        "label": "%   Modulo (rem)",
+        "value": "%"
+      }
+    ],
+    "cpp.compare_ops": [
+      {
+        "label": "==  Equal to",
+        "value": "=="
+      },
+      {
+        "label": "!=  Not equal to",
+        "value": "!="
+      },
+      {
+        "label": "<   Less than",
+        "value": "<"
+      },
+      {
+        "label": "<=  Less than or equal",
+        "value": "<="
+      },
+      {
+        "label": ">   Greater than",
+        "value": ">"
+      },
+      {
+        "label": ">=  Greater than or equal",
+        "value": ">="
+      }
+    ],
+    "cpp.logic_ops": [
+      {
+        "label": "&&  AND (both true)",
+        "value": "&&"
+      },
+      {
+        "label": "||  OR  (either true)",
+        "value": "||"
+      }
+    ]
+  },
   "blocks": [
+    {
+      "id": "cpp.on_launch",
+      "category": "Entry",
+      "kind": "hat",
+      "isEntry": true,
+      "emitsCode": false,
+      "order": 1,
+      "color": "#00DD80",
+      "codeFormat": "On launch",
+      "defaultArguments": [],
+      "info": "Main entry point (int main)! Only blocks connected below this stack will be compiled & run :3",
+      "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/main-function-and-command-line-args"
+    },
     {
       "id": "cpp.var_float",
       "category": "Variables",
@@ -19,6 +136,17 @@
       "color": "#BF3F90",
       "codeFormat": "float {} = {};",
       "defaultArguments": [ "x", "400" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Variable Name",
+          "declaresVar": true
+        },
+        {
+          "kind": "number",
+          "label": "Start Value"
+        }
+      ],
       "info": "Creates a decimal/smooth number variable (great for positions & speeds!)",
       "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/fundamental-types-cpp#floating-point-types"
     },
@@ -30,8 +158,46 @@
       "color": "#BF3F90",
       "codeFormat": "int {} = {};",
       "defaultArguments": [ "score", "0" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Variable Name",
+          "declaresVar": true
+        },
+        {
+          "kind": "number",
+          "label": "Start Value"
+        }
+      ],
       "info": "Creates a whole-number integer variable (great for score & counters!)",
       "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/fundamental-types-cpp#integer-types"
+    },
+    {
+      "id": "cpp.var_typed",
+      "category": "Variables",
+      "kind": "statement",
+      "order": 25,
+      "color": "#BF3F90",
+      "codeFormat": "{} {} = {};",
+      "defaultArguments": [ "int", "lives", "3" ],
+      "fields": [
+        {
+          "kind": "dropdown",
+          "label": "Type",
+          "preset": "cpp.types"
+        },
+        {
+          "kind": "variable",
+          "label": "Variable Name",
+          "declaresVar": true
+        },
+        {
+          "kind": "number",
+          "label": "Start Value"
+        }
+      ],
+      "info": "Creates any typed variable (int, float, double, bool) with a dropdown!",
+      "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/fundamental-types-cpp"
     },
     {
       "id": "cpp.assign",
@@ -41,6 +207,16 @@
       "color": "#BF3F90",
       "codeFormat": "{} = {};",
       "defaultArguments": [ "x", "400" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Target Variable"
+        },
+        {
+          "kind": "number",
+          "label": "New Value"
+        }
+      ],
       "info": "Sets a variable to a new value (e.g. x = 0; or x = GetMouseX();)",
       "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/assignment-operators"
     },
@@ -52,8 +228,74 @@
       "color": "#BF3F90",
       "codeFormat": "{} += {};",
       "defaultArguments": [ "x", "5" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Target Variable"
+        },
+        {
+          "kind": "number",
+          "label": "Amount"
+        }
+      ],
       "info": "Adds a number to a variable (use negative like -5 to subtract :D)",
       "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/assignment-operators"
+    },
+    {
+      "id": "cpp.compound_assign",
+      "category": "Variables",
+      "kind": "statement",
+      "order": 42,
+      "color": "#BF3F90",
+      "codeFormat": "{} {} {};",
+      "defaultArguments": [ "x", "+=", "5" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Target Variable"
+        },
+        {
+          "kind": "dropdown",
+          "label": "Operator",
+          "preset": "cpp.assign_ops"
+        },
+        {
+          "kind": "number",
+          "label": "Value"
+        }
+      ],
+      "info": "Updates a variable with any assignment operator (=, +=, -=, *=, /=, %=)!",
+      "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/assignment-operators"
+    },
+    {
+      "id": "cpp.math_op",
+      "category": "Math",
+      "kind": "statement",
+      "order": 45,
+      "color": "#BF3F90",
+      "codeFormat": "{} = {} {} {};",
+      "defaultArguments": [ "x", "x", "+", "10" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Result Variable"
+        },
+        {
+          "kind": "number",
+          "label": "Left Value"
+        },
+        {
+          "kind": "dropdown",
+          "label": "Math Operator",
+          "preset": "cpp.math_ops"
+        },
+        {
+          "kind": "number",
+          "label": "Right Value"
+        }
+      ],
+      "info": "Calculates arithmetic (+, -, *, /, %) and stores the answer in a variable!",
+      "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/multiplicative-operators-and-the-modulus-operator"
     },
     {
       "id": "cpp.if",
@@ -63,8 +305,126 @@
       "color": "#CF8429",
       "codeFormat": "if ({})",
       "defaultArguments": [ "x > 800" ],
+      "fields": [
+        {
+          "kind": "code",
+          "label": "Condition"
+        }
+      ],
       "info": "Runs inner blocks only if condition is true (e.g. x > 800, score >= 10)",
       "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/if-else-statement-cpp"
+    },
+    {
+      "id": "cpp.if_compare",
+      "category": "Control",
+      "kind": "container",
+      "order": 52,
+      "color": "#CF8429",
+      "codeFormat": "if ({} {} {})",
+      "defaultArguments": [ "x", ">", "800" ],
+      "fields": [
+        {
+          "kind": "number",
+          "label": "Left Value"
+        },
+        {
+          "kind": "dropdown",
+          "label": "Comparison",
+          "preset": "cpp.compare_ops"
+        },
+        {
+          "kind": "number",
+          "label": "Right Value"
+        }
+      ],
+      "info": "Compares two numbers/variables (==, !=, <, <=, >, >=) cleanly with a mouse!",
+      "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/relational-operators-equal-and-not-equal"
+    },
+    {
+      "id": "cpp.if_logic",
+      "category": "Control",
+      "kind": "container",
+      "order": 55,
+      "color": "#CF8429",
+      "codeFormat": "if (({}) {} ({}))",
+      "defaultArguments": [ "x > 0", "&&", "x < 800" ],
+      "fields": [
+        {
+          "kind": "code",
+          "label": "First Condition"
+        },
+        {
+          "kind": "dropdown",
+          "label": "Logic Operator",
+          "preset": "cpp.logic_ops"
+        },
+        {
+          "kind": "code",
+          "label": "Second Condition"
+        }
+      ],
+      "info": "Combines two conditions using AND (&&) or OR (||)!",
+      "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/logical-and-operator-and"
+    },
+    {
+      "id": "cpp.while_compare",
+      "category": "Control",
+      "kind": "container",
+      "order": 60,
+      "color": "#CF8429",
+      "codeFormat": "while ({} {} {})",
+      "defaultArguments": [ "score", "<", "10" ],
+      "fields": [
+        {
+          "kind": "number",
+          "label": "Left Value"
+        },
+        {
+          "kind": "dropdown",
+          "label": "Comparison",
+          "preset": "cpp.compare_ops"
+        },
+        {
+          "kind": "number",
+          "label": "Right Value"
+        }
+      ],
+      "info": "Repeats inner blocks as long as the comparison stays true!",
+      "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/while-statement-cpp"
+    },
+    {
+      "id": "cpp.for_repeat",
+      "category": "Control",
+      "kind": "container",
+      "order": 65,
+      "color": "#CF8429",
+      "codeFormat": "for (int {} = {}; {} < {}; {}++)",
+      "defaultArguments": [ "i", "0", "i", "5", "i" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Loop Variable",
+          "declaresVar": true
+        },
+        {
+          "kind": "number",
+          "label": "Start"
+        },
+        {
+          "kind": "variable",
+          "label": "Loop Variable"
+        },
+        {
+          "kind": "number",
+          "label": "Repeat Count"
+        },
+        {
+          "kind": "variable",
+          "label": "Loop Variable"
+        }
+      ],
+      "info": "Repeats inner blocks a fixed number of times (classic C++ for-loop!)",
+      "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/for-statement-cpp"
     },
     {
       "id": "cpp.custom",
@@ -74,6 +434,12 @@
       "color": "#4060FF",
       "codeFormat": "{}",
       "defaultArguments": [ "// custom C++ line" ],
+      "fields": [
+        {
+          "kind": "code",
+          "label": "Custom C++ Line"
+        }
+      ],
       "info": "Write any custom 1-line C++ statement! (Great for functions not in packs yet :3)",
       "docUrl": "https://en.cppreference.com/w/"
     }

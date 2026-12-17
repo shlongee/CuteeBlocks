@@ -176,7 +176,7 @@ bool BlockCanvasRenderer::init()
 	uSpineRect 	 = GL_CALL(GetUniformLocation)(program, "uSpineRect");
 	uFooterRect  = GL_CALL(GetUniformLocation)(program, "uFooterRect");
 	uColor 		 = GL_CALL(GetUniformLocation)(program, "uColor");
-	uIsContainer = GL_CALL(GetUniformLocation)(program, "uIsContainer");
+	uBlockKind   = GL_CALL(GetUniformLocation)(program, "uBlockKind");
 	uRadius 	 = GL_CALL(GetUniformLocation)(program, "uRadius");
 	uFillet 	 = GL_CALL(GetUniformLocation)(program, "uFillet");
 	uZoom 		 = GL_CALL(GetUniformLocation)(program, "uZoom");
@@ -243,7 +243,7 @@ void BlockCanvasRenderer::drawItem(const SdfDrawCallbackData& data, const ImVec4
 	GL_CALL(Uniform4f)(uFooterRect, it.footerRect.x, it.footerRect.y, it.footerRect.z, it.footerRect.w);
 	GL_CALL(Uniform4f)(uColor, it.color.x, it.color.y, it.color.z, it.color.w);
 
-	GL_CALL(Uniform1i)(uIsContainer, it.isContainer ? 1 : 0);
+	GL_CALL(Uniform1i)(uBlockKind, it.blockKind);
 	GL_CALL(Uniform1f)(uRadius, it.cornerRadius);
 	GL_CALL(Uniform1f)(uFillet, it.filletRadius);
 	GL_CALL(Uniform1f)(uZoom, it.zoom);

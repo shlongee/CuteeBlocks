@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <nlohmann/json.hpp>
+#include <unordered_map>
 #include <sstream>
 
 namespace filesystem = std::filesystem;
@@ -15,6 +16,9 @@ extern const std::size_t kDefaultCppPackJsonSize;
 
 extern const unsigned char kDefaultRaylibPackJson[];
 extern const std::size_t kDefaultRaylibPackJsonSize;
+
+extern const unsigned char kDefaultScratchPackJson[];
+extern const std::size_t kDefaultScratchPackJsonSize;
 
 #pragma region Text & Path Helpers
 
@@ -122,8 +126,9 @@ static filesystem::path preparePacksDir()
 				if (out)
 					out.write(reinterpret_cast<const char*>(bytes), std::streamsize(size));
 				};
-			writeDefault("cpp_core.pack.json", kDefaultCppPackJson, kDefaultRaylibPackJsonSize);
+			writeDefault("cpp_core.pack.json", kDefaultCppPackJson, kDefaultCppPackJsonSize);
 			writeDefault("raylib.pack.json", kDefaultRaylibPackJson, kDefaultRaylibPackJsonSize);
+			writeDefault("scratch.pack.json", kDefaultScratchPackJson, kDefaultScratchPackJsonSize);
 		}
 	}
 #endif
@@ -201,6 +206,58 @@ static std::vector<std::string> parseStringArray(const json& obj, const char* ke
 	return result;
 }
 
+static FieldKind parseFieldKind(const std::string& kindStr)
+{
+	if (kindStr == "number")   return FieldKind::Number;
+	if (kindStr == "variable") return FieldKind::Variable;
+	if (kindStr == "dropdown") return FieldKind::Dropdown;
+	if (kindStr == "code")     return FieldKind::Code;
+	return FieldKind::Text;
+}
+
+static std::vector<DropdownOption> parseOptionsArray(const json& arr)
+{
+	std::vector<DropdownOption> opts;
+	if (!arr.is_array())
+		return opts;
+
+	for (const json& entry : arr)
+	{
+		DropdownOption opt;
+		if (entry.is_string())
+		{
+			opt.label = entry.get<std::string>();
+			opt.value = opt.label;
+		}
+		else if (entry.is_object())
+		{
+			opt.value = entry.value("value", "");
+			opt.label = entry.value("label", opt.value);
+			if (entry.contains("swatch"))
+			{
+				opt.swatch = parseColor(entry, "swatch", { 255, 255, 255, 255 });
+				opt.hasSwatch = true;
+			}
+		}
+		if (!opt.value.empty())
+			opts.push_back(std::move(opt));
+	}
+	return opts;
+}
+
+using PresetMap = std::unordered_map<std::string, std::vector<DropdownOption>>;
+
+static PresetMap parsePresetsMap(const json& doc)
+{
+	PresetMap presets;
+	if (!doc.contains("presets") || !doc["presets"].is_object())
+		return presets;
+
+	for (auto it = doc["presets"].begin(); it != doc["presets"].end(); ++it)
+		presets[it.key()] = parseOptionsArray(it.value());
+	return presets;
+}
+
 static bool parsePackFromJsonText(const std::string& jsonText, const std::string& sourceLabel,
 	BlockPack& outPack, std::vector<BlockTemplate>& outTemplates,
 	std::string& outError)
@@ -233,6 +290,8 @@ static bool parsePackFromJsonText(const std::string& jsonText, const std::string
 			return false;
 		}
 
+		PresetMap presets = parsePresetsMap(document);
+
 		if (document.contains("blocks") && document["blocks"].is_array())
 		{
 			for (const json& item : document["blocks"])
@@ -251,8 +310,40 @@ static bool parsePackFromJsonText(const std::string& jsonText, const std::string
 				tmplt.color = parseColor(item, "color", { 0x00, 0x20, 0x60, 0xFF });
 				tmplt.order = item.value("order", 100);
 
+				if (item.contains("fields") && item["fields"].is_array())
+				{
+					for (const json& f : item["fields"])
+					{
+						if (!f.is_object())
+							continue;
+
+						FieldSpec spec;
+						spec.kind = parseFieldKind(f.value("kind", "text"));
+						spec.label = f.value("label", "Value");
+						spec.preset = f.value("preset", "");
+						spec.declaresVar = f.value("declaresVar", false);
+
+						if (f.contains("options"))
+							spec.options = parseOptionsArray(f["options"]);
+						else if (!spec.preset.empty())
+						{
+							auto itPreset = presets.find(spec.preset);
+							if (itPreset != presets.end())
+								spec.options = itPreset->second;
+						}
+						tmplt.fields.push_back(std::move(spec));
+					}
+				}
+				while (tmplt.fields.size() < tmplt.defaultArguments.size())
+					tmplt.fields.push_back({ FieldKind::Text, "Value", "", false,{} });
+
+				tmplt.isEntry = item.value("isEntry", false);
+				tmplt.emitsCode = item.value("emitsCode", true);
+
 				std::string kindStr = item.value("kind", "statement");
-				tmplt.kind = (kindStr == "container") ? BlockKind::Container : BlockKind::Statement;
+				if (kindStr == "hat")            tmplt.kind = BlockKind::Hat;
+				else if (kindStr == "container") tmplt.kind = BlockKind::Container;
+				else                             tmplt.kind = BlockKind::Statement;
 
 				if (tmplt.id.empty() || tmplt.codeFormat.empty())
 					continue;
@@ -347,6 +438,7 @@ std::string loadBlockPacks(std::vector<BlockPack>& outPacks, std::vector<BlockTe
 
 		loadEmbedded("embedded:cpp_core", kDefaultCppPackJson, kDefaultCppPackJsonSize);
 		loadEmbedded("embedded:raylib", kDefaultRaylibPackJson, kDefaultRaylibPackJsonSize);
+		loadEmbedded("embedded:scratch", kDefaultScratchPackJson, kDefaultScratchPackJsonSize);
 	}
 
 	// Sort packs by (order, id)

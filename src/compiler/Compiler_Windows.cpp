@@ -601,9 +601,7 @@ static void trimUnusedW64DevkitTools()
 				filesystem::remove_all(verDir / "finclude", errorCode);
 				filesystem::remove_all(verDir / "include" / "c++" / "x86_64-w64-mingw32" / "32", errorCode);
 				filesystem::remove_all(verDir / "include" / "c++" / "experimental", errorCode);
-				filesystem::remove_all(verDir / "include" / "c++" / "tr1", errorCode);
 				filesystem::remove_all(verDir / "include" / "c++" / "parallel", errorCode);
-				filesystem::remove_all(verDir / "include" / "c++" / "pstl", errorCode);
 				filesystem::remove_all(verDir / "include" / "c++" / "ext" / "pb_ds", errorCode);
 
 				std::vector<filesystem::path> gccBloat;

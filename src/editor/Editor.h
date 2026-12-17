@@ -3,6 +3,7 @@
 #include "BlockCanvasRenderer.h"
 #include "Compiler.h"
 #include "Packs.h"
+#include "VirtualInputs.h"
 #include <SDL3/SDL.h>
 #include <TextEditor.h>
 #include <deque>
@@ -25,6 +26,8 @@ struct Block
     std::string packId;     // e.g. "raylib" (tracks which #includes & linker libs this Block needs)
     int id = 0;
     bool selected = false;
+    bool isEntry = false;
+    bool emitsCode = true;
 
     // --- Editable arguments & cached text layout ---
     std::string codeFormat;                    // Template with "{}" slots, e.g. "DrawCircle({}, {}, {}, {});"
@@ -87,7 +90,7 @@ struct EditorState
     int draggedId = -1;
     int hoveredId = -1;
     int selectedIdLast = -1;
-    int pendingDragId = -1;         // Clicked Block waiting to see if mouse moves >= 5px :)
+    int pendingDragId  = -1;        // Clicked Block waiting to see if mouse moves >= 5px :)
     bool pendingDragSingle = false; // True when double-click-holding to extract just 1 Block
     int pendingTemplateIndex = -1;  // Template dragged from the left sidebar
     ImVec2 pressMousePos{};
@@ -101,14 +104,16 @@ struct EditorState
     int editingBlockId = -1;
     int editingArgumentIndex = -1;
     bool editingJustStarted = false;
+    FieldPopupState fieldPopup;
+    bool mouseInputsEnabled = true; // Optional floating calculator/keyboard (ON by default for mouse-only coding :3)
 
     // --- Camera & Zoom ---
     float camX = 0.0f;
     float camY = 0.0f;
     float zoom = 1.0f;
     bool panning = false;
-    float templateScale = 1.0f; // Ctrl+Scroll scaling on Block Templates sidebar!
-    float codeFontSize = 18.0f; // Ctrl+Scroll scaling on C++ Code Editor!
+    float templateScale = 1.0f;  // Ctrl+Scroll scaling on Block Templates sidebar!
+    float codeFontSize  = 18.0f; // Ctrl+Scroll scaling on C++ Code Editor!
 
     // --- Sidebar Search & Pack Filter ---
     std::string templateSearch;
@@ -116,13 +121,15 @@ struct EditorState
 
     // --- Docking Layout & Fonts ---
     bool resetLayoutRequested = true;
-    ImFont* uiFont = nullptr;    // Fredoka (UI headers, buttons, status bar)
+    ImFont* uiFont 	  = nullptr;    // Fredoka (UI headers, buttons, status bar)
     ImFont* blockFont = nullptr; // Nunito (Blocks & editable pills)
-    ImFont* codeFont = nullptr;  // JetBrainsMono (C++ Code Editor)
+    ImFont* codeFont  = nullptr;  // JetBrainsMono (C++ Code Editor)
 
     // --- Syntax-Highlighted C++ Code Editor (ImGuiColorTextEdit) ---
     TextEditor codeEditor;
     bool codeEditorInitialized = false;
+    int syncCodeScrollToBlockId = -1;
+    size_t lastSyncedCodeLine = size_t(-1);
 
     // --- GPU SDF Block Shader Renderer ---
     BlockCanvasRenderer canvasRenderer;

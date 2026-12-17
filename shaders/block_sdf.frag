@@ -7,7 +7,7 @@ uniform vec4  uHeaderRect;
 uniform vec4  uSpineRect;
 uniform vec4  uFooterRect;
 uniform vec4  uColor;
-uniform int   uIsContainer;
+uniform int   uBlockKind; // 0 = Statement, 1 = Container, 2 = Hat
 uniform float uRadius;
 uniform float uFillet;
 uniform float uZoom;
@@ -78,47 +78,59 @@ float sdShape(vec2 p)
     float topY  = 0.0;
     float botY  = 0.0;
 
-    if (uIsContainer == 0)
+    if (uBlockKind == 0) // Statement
     {
         d     = sdBoxRect(p, uBodyRect, 0.0);
         leftX = uBodyRect.x;
         topY  = uBodyRect.y;
         botY  = uBodyRect.w;
     }
-    else
+    else if (uBlockKind == 1) // Container
     {
         leftX = uHeaderRect.x;
         topY  = uHeaderRect.y;
         botY  = uFooterRect.w;
 
-        // Sharp outer Container box
         vec4 fullBox = vec4(leftX, topY, uHeaderRect.z, botY);
         float dOuter = sdBoxRect(p, fullBox, 0.0);
 
-        // Carve inner part with smooth curved corners only where blocks connect
         float spineW   = uSpineRect.z - uSpineRect.x;
         vec4 mouthRect = vec4(leftX + spineW, uHeaderRect.w, uHeaderRect.z + 24.0 * uZoom, uFooterRect.y);
         float dMouth   = sdBoxRect(p, mouthRect, 0.0);
         d = max(dOuter, -dMouth);
 
-        // Inner puzzle tab hanging under the Container header (fuses cleanly & aligns with child's socket!)
         float dInnerTab = sdTrapezoid(p - vec2(leftX + spineW + notchX, uHeaderRect.w - 0.4 * uZoom), r1Tab, r2, tabHe);
         d = opSmoothUnion(d, dInnerTab, cornerSmooth);
 
-        // Inner puzzle socket carved into top of Container footer (matches lowest child's bottom tab!)
         float dFooterSocket = sdTrapezoid(p - vec2(leftX + spineW + notchX, uFooterRect.y + 2.4 * uZoom), r1Sock, r2, sockHe);
         d = opSmoothSubtract(d, dFooterSocket, cornerSmooth);
+    }
+    else // Hat ("On launch" -- rounded arch top, NO top socket! :3)
+    {
+        leftX = uBodyRect.x;
+        topY  = uBodyRect.y;
+        botY  = uBodyRect.w;
+
+        vec4 baseRect = vec4(leftX, topY + 10.0 * uZoom, uBodyRect.z, botY);
+        d = sdBoxRect(p, baseRect, 0.0);
+
+        float archRight = min(uBodyRect.z, leftX + max(96.0 * uZoom, (uBodyRect.z - leftX) * 0.72));
+        vec4 archRect   = vec4(leftX, topY, archRight, topY + 26.0 * uZoom);
+        float dArch     = sdBoxRect(p, archRect, 12.0 * uZoom);
+        d = opSmoothUnion(d, dArch, 2.0 * uZoom);
     }
 
     // Bottom puzzle tab protruding down from bottom edge
     float dBotTab = sdTrapezoid(p - vec2(leftX + notchX, botY - 0.4 * uZoom), r1Tab, r2, tabHe);
     d = opSmoothUnion(d, dBotTab, cornerSmooth);
 
-    // Top puzzle socket carved down into top edge
-    float dTopSocket = sdTrapezoid(p - vec2(leftX + notchX, topY + 2.4 * uZoom), r1Sock, r2, sockHe);
-    d = opSmoothSubtract(d, dTopSocket, cornerSmooth);
+    // Top puzzle socket (Statements & Containers only; Hats never snap below!)
+    if (uBlockKind != 2)
+    {
+        float dTopSocket = sdTrapezoid(p - vec2(leftX + notchX, topY + 2.4 * uZoom), r1Sock, r2, sockHe);
+        d = opSmoothSubtract(d, dTopSocket, cornerSmooth);
+    }
 
-    // Separate every connected block & tab
     return d + 1.2 * uZoom;
 }
 

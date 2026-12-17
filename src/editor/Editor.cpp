@@ -12,6 +12,7 @@
 
 // Block dimensions & corner rounding (Baked cleanly at compile time!)
 constexpr float BLOCK_HEIGHT          = 44.0f;
+constexpr float HAT_HEIGHT            = 48.0f;
 constexpr float BLOCK_CORNER_RADIUS   = 6.0f;
 constexpr float CONTAINER_HEADER_H    = 44.0f;
 constexpr float CONTAINER_SPINE_W     = 24.0f;
@@ -21,6 +22,13 @@ constexpr float CONTAINER_MIN_INNER_H = 40.0f;
 #pragma endregion
 
 #pragma region Helpers
+
+static float getBlockHeaderHeight(BlockKind kind)
+{
+    if (kind == BlockKind::Hat)       return HAT_HEIGHT;
+    if (kind == BlockKind::Container) return CONTAINER_HEADER_H;
+    return BLOCK_HEIGHT;
+}
 
 // Combines canvas zoom with OS DPI scaling so blocks & InputText pills match 1:1 on any monitor!
 static float effectiveZoom(const EditorState& state)
@@ -151,7 +159,7 @@ static bool hitTestBlock(const Block& b, ImVec2 worldPos)
 {
     // If this is a regular block, then just check the basic rect hit
     SDL_FPoint pt = { worldPos.x, worldPos.y };
-    if (b.kind == BlockKind::Statement)
+    if (b.kind == BlockKind::Statement || b.kind == BlockKind::Hat)
         return SDL_PointInRectFloat(&pt, &b.rect);
 
     // If this is a Container, then check hit on the Header, Left Spine and Footer
@@ -196,6 +204,9 @@ static SnapTarget findSnapTarget(const EditorState& state, int draggedId)
     if (!dragged)
         return best;
 
+    if (dragged->kind == BlockKind::Hat)
+        return best; // Entry Hat blocks always start stacks and never snap below/inside other blocks!
+
     for (int targetId : state.zOrder)
     {
         // Never snap to itself or any block attached inside/below
@@ -231,8 +242,16 @@ static SnapTarget findSnapTarget(const EditorState& state, int draggedId)
     return best;
 }
 
+static const FieldSpec* getBlockFieldSpec(const EditorState& state, const Block& b, int argIndex)
+{
+    const BlockTemplate* tmplt = findTemplateById(state.blockTemplates, b.templateId);
+    if (tmplt && argIndex >= 0 && argIndex < int(tmplt->fields.size()))
+        return &tmplt->fields[argIndex];
+    return nullptr;
+}
+
 // Measure local X positions of fixed code parts & editable pills at unscaled 1.0x size
-static void measureBlockParts(Block& b, ImFont* blockFont)
+static void measureBlockParts(const EditorState& state, Block& b, ImFont* blockFont)
 {
     splitFormatParts(b.codeFormat, b.staticParts);
     b.staticLocalX.resize(b.staticParts.size());
@@ -242,9 +261,9 @@ static void measureBlockParts(Block& b, ImFont* blockFont)
         if (text.empty() || !blockFont)
             return 0.0f;
         return blockFont->CalcTextSizeA(16.0f, FLT_MAX, 0.0f, text.c_str(), text.c_str() + text.size()).x + 2.0f;
-    };
+        };
 
-    float headerH = (b.kind == BlockKind::Container) ? CONTAINER_HEADER_H : BLOCK_HEIGHT;
+    float headerH = getBlockHeaderHeight(b.kind);
     float pillH = 24.0f;
     float pillY = (headerH - pillH) * 0.5f;
     float currentX = 14.0f;
@@ -257,7 +276,23 @@ static void measureBlockParts(Block& b, ImFont* blockFont)
         if (i < int(b.arguments.size()))
         {
             currentX += 4.0f;
-            float pillW = std::max(26.0f, measureWidth(b.arguments[i]) + 14.0f);
+            const FieldSpec* field = getBlockFieldSpec(state, b, i);
+            bool isDropdown = (field && field->kind == FieldKind::Dropdown);
+            bool hasSwatch = false;
+            if (isDropdown)
+            {
+                for (const DropdownOption& opt : field->options)
+                {
+                    if (opt.value == b.arguments[i] && opt.hasSwatch)
+                    {
+                        hasSwatch = true;
+                        break;
+                    }
+                }
+            }
+
+            float extraW = (isDropdown ? 16.0f : 0.0f) + (hasSwatch ? 14.0f : 0.0f);
+            float pillW = std::max(28.0f, measureWidth(b.arguments[i]) + 14.0f + extraW);
             b.argumentLocalRects[i] = { currentX, pillY, pillW, pillH };
             currentX += pillW + 4.0f;
         }
@@ -265,6 +300,29 @@ static void measureBlockParts(Block& b, ImFont* blockFont)
 
     b.rect.w = std::max(76.0f, currentX + 14.0f);
     b.partsNeedToUpdate = false;
+}
+
+// Collect unique variable names declared by any block currently on the canvas
+static std::vector<std::string> collectDeclaredVariables(const EditorState& state)
+{
+    std::vector<std::string> vars;
+    for (int id : state.zOrder)
+    {
+        const Block* b = findBlock(state, id);
+        if (!b) continue;
+        const BlockTemplate* tmplt = findTemplateById(state.blockTemplates, b->templateId);
+        if (!tmplt) continue;
+
+        for (int i = 0; i < int(tmplt->fields.size()) && i < int(b->arguments.size()); i++)
+        {
+            if (tmplt->fields[i].declaresVar && !b->arguments[i].empty())
+            {
+                if (std::find(vars.begin(), vars.end(), b->arguments[i]) == vars.end())
+                    vars.push_back(b->arguments[i]);
+            }
+        }
+    }
+    return vars;
 }
 
 // Draws bold text cleanly without needing an extra .ttf file :3
@@ -294,24 +352,23 @@ static SdfDrawCallbackData makeCallbackData(EditorState& state)
 
 #pragma region Code Generation & Compiler Integration
 
-// Returns IDs of all root stacks sorted top-to-bottom by their Y position
-static std::vector<int> getSortedRootIds(const EditorState& state)
+// Returns IDs of all root "On launch" Hat blocks sorted top-to-bottom
+static std::vector<int> getSortedEntryIds(const EditorState& state)
 {
-    std::vector<int> rootIds;
+    std::vector<int> entryIds;
     for (int id : state.zOrder)
     {
         const Block* block = findBlock(state, id);
-        if (block && block->prevId == -1 && block->parentId == -1)
-            rootIds.push_back(id);
+        if (block && block->isEntry && block->prevId == -1 && block->parentId == -1)
+            entryIds.push_back(id);
     }
 
-    std::sort(rootIds.begin(), rootIds.end(), [&](int idA, int idB) {
+    std::sort(entryIds.begin(), entryIds.end(), [&](int idA, int idB) {
         const Block* a = findBlock(state, idA);
         const Block* b = findBlock(state, idB);
         return (a ? a->rect.y : 0.0f) < (b ? b->rect.y : 0.0f);
-    });
-
-    return rootIds;
+        });
+    return entryIds;
 }
 
 // Recursively walk a Block chain and push indented C++ lines + matching Block IDs
@@ -325,6 +382,12 @@ static void collectCodeLines(const EditorState& state, int startId, int indent, 
         const Block* b = findBlock(state, loopedId);
         if (!b)
             break;
+
+        if (!b->emitsCode)
+        {
+            loopedId = b->nextId;
+            continue;
+        }
 
         if (b->kind == BlockKind::Container)
         {
@@ -348,18 +411,31 @@ static void collectCodeLines(const EditorState& state, int startId, int indent, 
 }
 
 // Collect unique pack IDs used by all Blocks currently on the canvas
+static void collectPacksInSubtree(const EditorState& state, int startId, std::vector<std::string>& outUsed)
+{
+    int loopedId = startId;
+    while (loopedId != -1)
+    {
+        const Block* b = findBlock(state, loopedId);
+        if (!b) break;
+
+        if (b->emitsCode && !b->packId.empty() &&
+            std::find(outUsed.begin(), outUsed.end(), b->packId) == outUsed.end())
+        {
+            outUsed.push_back(b->packId);
+        }
+        if (b->firstChildId != -1)
+            collectPacksInSubtree(state, b->firstChildId, outUsed);
+
+        loopedId = b->nextId;
+    }
+}
+
 static std::vector<std::string> collectUsedPackIds(const EditorState& state)
 {
     std::vector<std::string> used;
-    for (int id : state.zOrder)
-    {
-        const Block* b = findBlock(state, id);
-        if (!b || b->packId.empty())
-            continue;
-
-        if (std::find(used.begin(), used.end(), b->packId) == used.end())
-            used.push_back(b->packId);
-    }
+    for (int entryId : getSortedEntryIds(state))
+        collectPacksInSubtree(state, entryId, used);
     return used;
 }
 
@@ -388,7 +464,7 @@ static void rebuildCodeCacheIfNeeded(EditorState& state)
 
     pushBoilerplate("int main() {");
 
-    std::vector<int> rootIds = getSortedRootIds(state);
+    std::vector<int> rootIds = getSortedEntryIds(state);
     for (int rootId : rootIds)
         collectCodeLines(state, rootId, 1, state.codeCache.displayLines, state.codeCache.lineBlockIds);
         
@@ -503,21 +579,28 @@ static void triggerBuildAndRun(EditorState& state)
 
 #pragma region Block Actions
 
-static void startEditingArgument(EditorState& state, int blockId, int argumentIndex)
+static void startEditingArgument(EditorState& state, int blockId, int argumentIndex, ImVec2 pillMin, ImVec2 pillMax)
 {
     ImGui::ClearActiveID();
-    state.editingBlockId = blockId;
-    state.editingArgumentIndex = argumentIndex;
-    state.editingJustStarted = true;
+    state.editingBlockId        = blockId;
+    state.editingArgumentIndex  = argumentIndex;
+    state.editingJustStarted    = true;
+
+    state.fieldPopup                      = FieldPopupState{};
+    state.fieldPopup.justOpened           = true;
+    state.fieldPopup.anchorMin            = pillMin;
+    state.fieldPopup.anchorMax            = pillMax;
+    state.fieldPopup.pillClickedThisFrame = true;
 }
 
 static void stopEditingArgument(EditorState& state)
 {
     if (state.editingBlockId != -1)
         ImGui::ClearActiveID();
-    state.editingBlockId = -1;
-    state.editingArgumentIndex = -1;
-    state.editingJustStarted = false;
+    state.editingBlockId            = -1;
+    state.editingArgumentIndex      = -1;
+    state.editingJustStarted        = false;
+    state.fieldPopup.windowHovered  = false;
 }
 
 // Update `parentId` for a block and every block snapped below it in the same chain
@@ -725,10 +808,10 @@ static float layoutChain(EditorState& state, int startId, float x, float y)
             b->innerHeight = innerH;
             b->rect.h = CONTAINER_HEADER_H + innerH + CONTAINER_FOOTER_H;
         }
+        else if (b->kind == BlockKind::Hat)
+            b->rect.h = HAT_HEIGHT;
         else
-        {
             b->rect.h = BLOCK_HEIGHT;
-        }
 
         totalH += b->rect.h;
         loopedId = b->nextId;
@@ -771,8 +854,10 @@ int spawnBlock(EditorState& state, const BlockTemplate& tmplt, float x, float y)
         x, 
         y, 
         std::max(72.0f, float(b.label.size()) * 8.0f + 28.0f),
-        (tmplt.kind == BlockKind::Container) ? (CONTAINER_HEADER_H + CONTAINER_MIN_INNER_H + CONTAINER_FOOTER_H) : BLOCK_HEIGHT 
+        (tmplt.kind == BlockKind::Container) ? (CONTAINER_HEADER_H + CONTAINER_MIN_INNER_H + CONTAINER_FOOTER_H) : getBlockHeaderHeight(tmplt.kind)
     };
+    b.isEntry = tmplt.isEntry;
+    b.emitsCode = tmplt.emitsCode;
 
     state.zOrder.push_back(id);
     markCodeNeedToUpdate(state);
@@ -809,6 +894,7 @@ static void spawnTemplateInCenter(EditorState& state, const BlockTemplate& tmplt
 
     state.selectedIdLast = newId;
     state.hoveredId = newId;
+    state.syncCodeScrollToBlockId = newId;
 }
 
 // Delete the selected Block(s) without breaking the surrounding stack :>
@@ -1112,7 +1198,7 @@ static void drawSdfBlockAndOverlay(ImDrawList* drawList, EditorState& state, Blo
     SdfBlockDrawItem& it = cbData.item;
     it.bodyRect 	= ImVec4(screenPos.x, screenPos.y, screenPos.x + w, screenPos.y + h);
     it.color 		= ImVec4(b.color.r / 255.0f, b.color.g / 255.0f, b.color.b / 255.0f, b.color.a / 255.0f);
-    it.isContainer 	= (b.kind == BlockKind::Container);
+    it.blockKind    = (b.kind == BlockKind::Hat) ? 2 : ((b.kind == BlockKind::Container) ? 1 : 0);
     it.cornerRadius = BLOCK_CORNER_RADIUS * ez;
     it.filletRadius = 5.0f * ez;
     it.zoom 		= ez;
@@ -1120,7 +1206,7 @@ static void drawSdfBlockAndOverlay(ImDrawList* drawList, EditorState& state, Blo
     it.hovered 		= (state.hoveredId == b.id) || isDragged;
     it.dragged 		= isDragged;
 
-    if (it.isContainer)
+    if (b.kind == BlockKind::Container)
     {
         float headerH = CONTAINER_HEADER_H * ez;
         float spineW  = CONTAINER_SPINE_W  * ez;
@@ -1138,9 +1224,9 @@ static void drawSdfBlockAndOverlay(ImDrawList* drawList, EditorState& state, Blo
 
     // Draw crisp zoomed text & dark translucent pill rectangles right on top of the SDF block
     float fontSize = std::max(6.0f, 16.0f * ez);
-    float headerH  = ((b.kind == BlockKind::Container) ? CONTAINER_HEADER_H : BLOCK_HEIGHT) * ez;
+    float headerH = getBlockHeaderHeight(b.kind) * ez;
     float textH = state.blockFont ? state.blockFont->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, "Ay").y : fontSize;
-    float textY    = screenPos.y + (headerH - textH) * 0.5f;
+    float textY = screenPos.y + (headerH - textH) * 0.5f + ((b.kind == BlockKind::Hat) ? 4.0f * ez : 0.0f);
 
     for (int i = 0; i < int(b.staticParts.size()); i++)
     {
@@ -1156,20 +1242,63 @@ static void drawSdfBlockAndOverlay(ImDrawList* drawList, EditorState& state, Blo
         ImVec2 pillMax(pillMin.x + localPill.w * ez, pillMin.y + localPill.h * ez);
         float pillW = pillMax.x - pillMin.x;
         float pillH = pillMax.y - pillMin.y;
-        float pillRound = 5.0f * ez;
+
+        const FieldSpec* field = getBlockFieldSpec(state, b, i);
+        FieldKind kind = field ? field->kind : FieldKind::Text;
+        bool isRoundPill = (kind == FieldKind::Number || kind == FieldKind::Variable);
+        bool isDropdown = (kind == FieldKind::Dropdown);
+        float pillRound = isRoundPill ? (pillH * 0.5f) : (4.0f * ez);
 
         bool isEditingThis = (state.editingBlockId == b.id && state.editingArgumentIndex == i);
-        if (!isEditingThis)
+        bool showTextInputBox = isEditingThis && (!isDropdown || state.fieldPopup.forceKeyboard);
+        if (!showTextInputBox)
         {
             drawList->AddRectFilled(pillMin, pillMax, hexU32(0x000040), pillRound);
+            if (isEditingThis)
+                drawList->AddRect(pillMin, pillMax, hexU32(0x00FFFF), pillRound, 0, 1.5f * ez);
+
+            float leftPad = 7.0f * ez;
+            float rightPad = isDropdown ? (16.0f * ez) : (7.0f * ez);
+
+            // Color swatch dot on Color Dropdowns :3
+            if (isDropdown && field)
+            {
+                for (const DropdownOption& opt : field->options)
+                {
+                    if (opt.value == b.arguments[i] && opt.hasSwatch)
+                    {
+                        float dotR = 5.5f * ez;
+                        ImVec2 dotC(pillMin.x + 11.0f * ez, pillMin.y + pillH * 0.5f);
+                        drawList->AddCircleFilled(dotC, dotR, IM_COL32(opt.swatch.r, opt.swatch.g, opt.swatch.b, opt.swatch.a));
+                        drawList->AddCircle(dotC, dotR, hexU32(0xFFFFBF), 0, 1.0f);
+                        leftPad += 14.0f * ez;
+                        break;
+                    }
+                }
+            }
 
             const std::string& arg = b.arguments[i];
             float argW = (state.blockFont && !arg.empty())
                 ? state.blockFont->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, arg.c_str(), arg.c_str() + arg.size()).x + 0.7f
                 : 0.0f;
-            float pillTextX = pillMin.x + (pillW - argW) * 0.5f;
+            float innerW = std::max(1.0f, pillW - leftPad - rightPad);
+            float pillTextX = pillMin.x + leftPad + std::max(0.0f, (innerW - argW) * 0.5f);
             float pillTextY = pillMin.y + (pillH - textH) * 0.5f;
             drawBoldText(drawList, state.blockFont, fontSize, ImVec2(pillTextX, pillTextY), hexU32(0xFFFFFF), arg);
+
+            // Downward dropdown triangle arrow
+            if (isDropdown)
+            {
+                float ax = pillMax.x - 10.0f * ez;
+                float ay = pillMin.y + pillH * 0.5f;
+                float sz = 4.2f * ez;
+                drawList->AddTriangleFilled(
+                    ImVec2(ax - sz, ay - sz * 0.45f),
+                    ImVec2(ax + sz, ay - sz * 0.45f),
+                    ImVec2(ax, ay + sz * 0.65f),
+                    hexU32(0x00FFFF)
+                );
+            }
         }
     }
 }
@@ -1259,7 +1388,7 @@ static void handleCanvasInteractions(EditorState& state)
 
             int newId = spawnBlock(state, tmplt, worldMouse.x - 60.0f, worldMouse.y - (BLOCK_HEIGHT * 0.5f));
             if (Block* nb = findBlock(state, newId))
-                measureBlockParts(*nb, state.blockFont);
+                measureBlockParts(state, *nb, state.blockFont);
             layoutAllBlocks(state);
             bringStackToFront(state, newId);
 
@@ -1270,6 +1399,7 @@ static void handleCanvasInteractions(EditorState& state)
             state.draggedId = newId;
             state.hoveredId = newId;
             state.selectedIdLast = newId;
+            state.syncCodeScrollToBlockId = newId;
         }
     }
 
@@ -1303,9 +1433,15 @@ static void handleCanvasInteractions(EditorState& state)
                 {
                     if (SDL_PointInRectFloat(&localClick, &hitBlock->argumentLocalRects[i]))
                     {
+                        float ez = effectiveZoom(state);
+                        ImVec2 blockScreen = worldToScreen(hitBlock->rect.x, hitBlock->rect.y, state);
+                        const SDL_FRect& lp = hitBlock->argumentLocalRects[i];
+                        ImVec2 pillMin(blockScreen.x + lp.x * ez, blockScreen.y + lp.y * ez);
+                        ImVec2 pillMax(pillMin.x + lp.w * ez, pillMin.y + lp.h * ez);
+                        startEditingArgument(state, hitId, i, pillMin, pillMax);
                         hitBlock->selected = true;
                         state.selectedIdLast = hitId;
-                        startEditingArgument(state, hitId, i);
+                        state.syncCodeScrollToBlockId = hitId;
                         clickedPill = true;
                         break;
                     }
@@ -1319,6 +1455,7 @@ static void handleCanvasInteractions(EditorState& state)
                     state.pendingDragId = hitId;
                     state.pendingDragSingle = (io.MouseClickedCount[0] >= 2);
                     state.pressMousePos = mousePos;
+                    state.syncCodeScrollToBlockId = hitId;
                 }
             }
         }
@@ -1375,7 +1512,7 @@ static void handleCanvasInteractions(EditorState& state)
     }
 
     // Keyboard shortcuts on Cavas (only when not typing in search box, pill, or code editor!)
-    if (!io.WantTextInput)
+    if (!io.WantTextInput && state.editingBlockId == -1)
     {
         if (ImGui::IsKeyPressed(ImGuiKey_Backspace, false))
             deleteSelectedBlocks(state, false);
@@ -1457,16 +1594,28 @@ static void drawTopToolbar(EditorState& state)
     float zoomW = ImGui::CalcTextSize("250%").x;
     float resetViewW = ImGui::CalcTextSize("Reset View").x + padX;
     float resetLayoutW = ImGui::CalcTextSize("Reset Layout").x + padX;
+    const char* mouseKeysLbl = state.mouseInputsEnabled ? "Mouse Keys: ON" : "Mouse Keys: OFF";
+    float mouseKeysW = ImGui::CalcTextSize("Mouse Keys: OFF").x + padX;
     float runBtnW = btnH;
     float btnGap = style.ItemSpacing.x;
     float groupGap = 18.0f;
-    float rightTotalW = zoomW + groupGap + resetViewW + btnGap + resetLayoutW + groupGap + runBtnW + 14.0f;
+    float rightTotalW = mouseKeysW + groupGap + zoomW + groupGap + resetViewW + btnGap + resetLayoutW + groupGap + runBtnW + 14.0f;
 
     float rightStart = ImGui::GetWindowWidth() - rightTotalW;
     if (rightStart > ImGui::GetCursorPosX() + 12.0f)
         ImGui::SameLine(rightStart);
     else
         ImGui::SameLine(0.0f, groupGap);
+
+    ImGui::PushStyleColor(ImGuiCol_Button,        state.mouseInputsEnabled ? hexVec4(0x008080) : hexVec4(0x002060));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, state.mouseInputsEnabled ? hexVec4(0x00B0B0) : hexVec4(0x004080));
+    if (ImGui::Button(mouseKeysLbl, ImVec2(mouseKeysW, btnH)))
+        state.mouseInputsEnabled = !state.mouseInputsEnabled;
+    ImGui::PopStyleColor(2);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Toggle floating calculator & keyboard for mouse-only editing :3");
+
+    ImGui::SameLine(0.0f, groupGap);
 
     ImGui::AlignTextToFramePadding();
     ImGui::TextColored(hexVec4(0x80A0FF), "%d%%", int(state.zoom * 100.0f + 0.5f));
@@ -1584,6 +1733,9 @@ static void drawTemplateSidebar(EditorState& state)
     float fontSize = 17.0f * scale;
     float padX 	   = 14.0f * scale;
 
+    std::string currentGroupKey;
+    bool currentGroupOpen = true;
+
     for (int i = 0; i < int(state.blockTemplates.size()); i++)
     {
         const BlockTemplate& tmplt = state.blockTemplates[i];
@@ -1591,6 +1743,25 @@ static void drawTemplateSidebar(EditorState& state)
             continue;
         if (!containsIgnoreCase(tmplt.previewLabel, state.templateSearch) &&
             !containsIgnoreCase(tmplt.category, state.templateSearch))
+            continue;
+
+        std::string groupKey = tmplt.packId + ":" + tmplt.category;
+        if (groupKey != currentGroupKey)
+        {
+            currentGroupKey = groupKey;
+            std::string headerTitle = tmplt.category;
+            if (state.activePackFilter.empty())
+            {
+                if (const BlockPack* pk = findPackById(state.packs, tmplt.packId))
+                    headerTitle = pk->name + " - " + tmplt.category;
+            }
+            if (!state.templateSearch.empty())
+                ImGui::SetNextItemOpen(true, ImGuiCond_Always);
+            ImGui::PushID(groupKey.c_str());
+            currentGroupOpen = ImGui::CollapsingHeader(headerTitle.c_str(), ImGuiTreeNodeFlags_DefaultOpen);
+            ImGui::PopID();
+        }
+        if (!currentGroupOpen)
             continue;
 
         ImGui::PushID(i);
@@ -1662,7 +1833,7 @@ static void drawBlockCanvasWindow(EditorState& state)
     {
         if (b.partsNeedToUpdate)
         {
-            measureBlockParts(b, state.blockFont);
+            measureBlockParts(state, b, state.blockFont);
             anyResized = true;
         }
     }
@@ -1699,10 +1870,17 @@ static void drawBlockCanvasWindow(EditorState& state)
                 drawGlowingSnapBar(drawList, state, preview);
         }
 
-        // Draw inline ImGui::InputText right on top of whichever pill is currently being edited
+        // Draw inline ImGui::InputText only for text-editable pills (floating popup renders separately in renderEditorUI!)
         if (Block* editBlock = findBlock(state, state.editingBlockId))
         {
-            if (state.editingArgumentIndex >= 0 && state.editingArgumentIndex < int(editBlock->argumentLocalRects.size()))
+            const FieldSpec* fieldSpec = getBlockFieldSpec(state, *editBlock, state.editingArgumentIndex);
+            FieldSpec fallbackField{ FieldKind::Text, "Value", "", false,{} };
+            const FieldSpec& activeField = fieldSpec ? *fieldSpec : fallbackField;
+
+            bool showTextInputBox = (activeField.kind != FieldKind::Dropdown || state.fieldPopup.forceKeyboard);
+            if (showTextInputBox &&
+                state.editingArgumentIndex >= 0 &&
+                state.editingArgumentIndex < int(editBlock->argumentLocalRects.size()))
             {
                 float ez = effectiveZoom(state);
                 const SDL_FRect& localPill = editBlock->argumentLocalRects[state.editingArgumentIndex];
@@ -1719,8 +1897,8 @@ static void drawBlockCanvasWindow(EditorState& state)
 
                 float padY = std::max(1.0f, (pillH - ImGui::GetFontSize()) * 0.5f);
                 ImGui::PushStyleColor(ImGuiCol_FrameBg, hexVec4(0x000030));
-                ImGui::PushStyleColor(ImGuiCol_Text,    hexVec4(0xFFFFFF));
-                ImGui::PushStyleColor(ImGuiCol_Border, hexVec4(0x000030));
+                ImGui::PushStyleColor(ImGuiCol_Text, hexVec4(0xFFFFFF));
+                ImGui::PushStyleColor(ImGuiCol_Border, hexVec4(0x00FFFF));
                 ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 5.0f * ez);
                 ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7.0f * ez, padY));
                 ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.5f);
@@ -1728,7 +1906,6 @@ static void drawBlockCanvasWindow(EditorState& state)
                 ImGui::PushID(editBlock->id);
                 ImGui::PushID(state.editingArgumentIndex);
 
-                bool justFocused = state.editingJustStarted;
                 if (state.editingJustStarted)
                 {
                     ImGui::SetKeyboardFocusHere();
@@ -1736,10 +1913,14 @@ static void drawBlockCanvasWindow(EditorState& state)
                 }
 
                 std::string& arg = editBlock->arguments[state.editingArgumentIndex];
-                bool enterPressed = ImGui::InputText("##ActivePillEdit", &arg,
-                    ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+                ImGuiInputTextFlags inputFlags = ImGuiInputTextFlags_EnterReturnsTrue;
+                if (!state.mouseInputsEnabled)
+                    inputFlags |= ImGuiInputTextFlags_AutoSelectAll;
+                bool enterPressed = ImGui::InputText("##ActivePillEdit", &arg, inputFlags);
                 if (ImGui::IsItemEdited())
                 {
+                    state.fieldPopup.cursorPos = int(arg.size());
+                    state.fieldPopup.selAnchor = state.fieldPopup.cursorPos;
                     editBlock->label = buildBlockCode(editBlock->codeFormat, editBlock->arguments);
                     editBlock->partsNeedToUpdate = true;
                     markCodeNeedToUpdate(state);
@@ -1747,7 +1928,7 @@ static void drawBlockCanvasWindow(EditorState& state)
 
                 bool tabPressed = ImGui::IsItemActive() && ImGui::IsKeyPressed(ImGuiKey_Tab);
                 bool escPressed = ImGui::IsItemActive() && ImGui::IsKeyPressed(ImGuiKey_Escape);
-                bool lostFocus = !justFocused && !ImGui::IsItemActive() && !ImGui::IsItemHovered();
+                bool lostFocus = !state.mouseInputsEnabled && !ImGui::IsItemActive() && !ImGui::IsItemHovered();
 
                 ImGui::PopID();
                 ImGui::PopID();
@@ -1764,6 +1945,7 @@ static void drawBlockCanvasWindow(EditorState& state)
                     int count = int(editBlock->arguments.size());
                     state.editingArgumentIndex = (state.editingArgumentIndex + dir + count) % count;
                     state.editingJustStarted = true;
+                    state.fieldPopup.cursorPos = -1;
                 }
                 else if (enterPressed || escPressed || lostFocus)
                 {
@@ -1801,6 +1983,23 @@ static void drawCodePaneWindow(EditorState& state)
 
     rebuildCodeCacheIfNeeded(state);
 
+    // Canvas -> Code Editor sync: highlight & scroll to the clicked Block's C++ line!
+    if (state.syncCodeScrollToBlockId != -1)
+    {
+        int targetId = state.syncCodeScrollToBlockId;
+        state.syncCodeScrollToBlockId = -1;
+        for (int i = 0; i < int(state.codeCache.lineBlockIds.size()); i++)
+        {
+            if (state.codeCache.lineBlockIds[i] == targetId)
+            {
+                state.codeEditor.SelectLine(size_t(i));
+                state.codeEditor.ScrollToLine(size_t(i), TextEditor::Scroll::alignMiddle);
+                state.lastSyncedCodeLine = size_t(i);
+                break;
+            }
+        }
+    }
+
     ImGuiIO& io = ImGui::GetIO();
     if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows))
     {
@@ -1819,6 +2018,27 @@ static void drawCodePaneWindow(EditorState& state)
     ImGui::PushStyleColor(ImGuiCol_ChildBg,     hexVec4(0x000040));
     ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, hexVec4(0x000040));
     state.codeEditor.Render("##GeneratedCppEditor", ImVec2(-1.0f, -1.0f));
+
+    // Code Editor -> Canvas sync: clicking a C++ line highlights its matching Block! :3
+    if (codeFocused)
+    {
+        size_t cursorLine = state.codeEditor.GetMainCursorPosition().line;
+        if (cursorLine != state.lastSyncedCodeLine)
+        {
+            state.lastSyncedCodeLine = cursorLine;
+            if (cursorLine < state.codeCache.lineBlockIds.size())
+            {
+                int clickedBlockId = state.codeCache.lineBlockIds[cursorLine];
+                if (clickedBlockId != -1)
+                {
+                    for (auto& [id, b] : state.blocks)
+                        b.selected = (id == clickedBlockId);
+                    state.selectedIdLast = clickedBlockId;
+                }
+            }
+        }
+    }
+
     ImGui::PopStyleColor(2);
 
     if (state.codeFont)
@@ -1994,6 +2214,8 @@ void renderEditorUI(EditorState& state)
     // Clear previous frame's SDF draw callback payloads (last frame's GPU render already finished)
     state.frameDrawCallbacks.clear();
 
+    state.fieldPopup.pillClickedThisFrame = false;
+
     // Global shortcut: Ctrl+R to Build & Run from anywhere
     if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_R, false))
         triggerBuildAndRun(state);
@@ -2059,6 +2281,44 @@ void renderEditorUI(EditorState& state)
     drawTemplateSidebar(state);
     drawBlockCanvasWindow(state);
     drawCodePaneWindow(state);
+
+    if (Block* editBlock = findBlock(state, state.editingBlockId))
+    {
+        if (state.editingArgumentIndex >= 0 && state.editingArgumentIndex < int(editBlock->arguments.size()))
+        {
+            const FieldSpec* fieldSpec = getBlockFieldSpec(state, *editBlock, state.editingArgumentIndex);
+            FieldSpec fallbackField{ FieldKind::Text, "Value", "", false,{} };
+            const FieldSpec& activeField = fieldSpec ? *fieldSpec : fallbackField;
+
+            static std::vector<std::string> emptyVars;
+            std::vector<std::string> declaredVars = (activeField.kind != FieldKind::Text) ? collectDeclaredVariables(state) : emptyVars;
+
+            bool virtualEdited = false;
+            bool keepOpen = drawFloatingFieldPopup(
+                state.fieldPopup, activeField,
+                editBlock->arguments[state.editingArgumentIndex],
+                state.mouseInputsEnabled, declaredVars, virtualEdited
+            );
+
+            if (virtualEdited)
+            {
+                editBlock->label = buildBlockCode(editBlock->codeFormat, editBlock->arguments);
+                editBlock->partsNeedToUpdate = true;
+                markCodeNeedToUpdate(state);
+            }
+
+            bool clickedOutside = ImGui::IsMouseClicked(ImGuiMouseButton_Left)
+                && !state.fieldPopup.windowHovered
+                && !state.fieldPopup.pillClickedThisFrame;
+            if (!keepOpen || clickedOutside)
+                stopEditingArgument(state);
+        }
+        else
+        {
+            stopEditingArgument(state);
+        }
+    }
+
     drawSetupPlaqueModal(state);
 }
 

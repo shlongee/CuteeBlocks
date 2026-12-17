@@ -98,6 +98,7 @@ static void spawnStarterBlocks(EditorState& state)
     float startX = 48.0f;
     float startY = 36.0f;
 
+    int bOnLaunch = spawnById(state, "cpp.on_launch", startX, startY);
     int bInit  = spawnById(state, "raylib.init_window",    startX, startY);
     int bFps   = spawnById(state, "raylib.set_target_fps", startX, startY);
     int bVarX  = spawnById(state, "cpp.var_float",         startX, startY);
@@ -153,6 +154,7 @@ static void spawnStarterBlocks(EditorState& state)
     setBlockArguments(state, bPlayer, { "x", "y", "40", "MAGENTA" });
     setBlockArguments(state, bHint,   { "Use WASD to catch the coin!", "20", "20", "22", "DARKGRAY" });
 
+    connectBelow(state, bOnLaunch, bInit);
     connectBelow(state, bInit, bFps);
     connectBelow(state, bFps, bVarX);
     connectBelow(state, bVarX, bVarY);
@@ -188,7 +190,7 @@ static void spawnStarterBlocks(EditorState& state)
 
     connectBelow(state, bWhile, bClose);
 
-    bringStackToFront(state, bInit);
+    bringStackToFront(state, bOnLaunch);
     layoutAllBlocks(state);
 }
 

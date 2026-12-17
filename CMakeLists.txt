@@ -45,6 +45,7 @@ embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/assets/Nunito-SemiBold.
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/assets/Fredoka-Medium.ttf" kUiFontTtf EmbeddedUiFont)
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/cpp_core.pack.json" kDefaultCppPackJson EmbeddedCppPack)
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/raylib.pack.json" kDefaultRaylibPackJson EmbeddedRaylibPack)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/scratch.pack.json" kDefaultScratchPackJson EmbeddedScratchPack)
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/block_sdf.vert" kBlockSdfVertSource EmbeddedBlockSdfVert)
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/block_sdf.frag" kBlockSdfFragSource EmbeddedBlockSdfFrag)
 
@@ -121,23 +122,25 @@ target_link_libraries(imgui_colortextedit PUBLIC imgui)
 set_target_properties(imgui_colortextedit PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 
 # 4. CuteeBlocks executable!
-add_executable (CuteeBlocks 
-	"main.cpp"  
-	"Editor.cpp" 
-	"Editor.h"
-	"BlockCanvasRenderer.cpp"
-	"BlockCanvasRenderer.h"
-	"Packs.cpp"
-	"Packs.h"
-	"Compiler.h" 
+add_executable (CuteeBlocks
+	"src/main.cpp"
+	"src/editor/Editor.cpp"
+	"src/editor/Editor.h"
+	"src/editor/VirtualInputs.cpp"
+	"src/editor/VirtualInputs.h"
+	"src/editor/BlockCanvasRenderer.cpp"
+	"src/editor/BlockCanvasRenderer.h"
+	"src/packs/Packs.cpp"
+	"src/packs/Packs.h"
+	"src/compiler/Compiler.h"
 	"${EMBEDDED_ASSETS}"
 )
 
 # Attach platform-specific compiler/toolchain backend (keeps Win32 APIs out of Web/Android builds!)
 if (WIN32)
-	target_sources(CuteeBlocks PRIVATE "Compiler_Windows.cpp")
+	target_sources(CuteeBlocks PRIVATE "src/compiler/Compiler_Windows.cpp")
 else()
-	target_sources(CuteeBlocks PRIVATE "Compiler_Web.cpp")
+	target_sources(CuteeBlocks PRIVATE "src/compiler/Compiler_Web.cpp")
 endif()
 
 # Using clean "CuteeBlocks" filename without "!" for the .exe/.wasm so tools & URLs work fine :>
@@ -159,6 +162,13 @@ target_link_libraries(CuteeBlocks PRIVATE
 			nlohmann_json::nlohmann_json
 			imgui
 			imgui_colortextedit
+)
+
+target_include_directories(CuteeBlocks PRIVATE
+	"${CMAKE_CURRENT_SOURCE_DIR}/src"
+	"${CMAKE_CURRENT_SOURCE_DIR}/src/compiler"
+	"${CMAKE_CURRENT_SOURCE_DIR}/src/packs"
+	"${CMAKE_CURRENT_SOURCE_DIR}/src/editor"
 )
 
 if (MINGW)
