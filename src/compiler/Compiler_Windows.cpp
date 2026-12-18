@@ -310,7 +310,7 @@ ToolchainStatus checkToolchainStatus()
 	return status;
 }
 
-// Pull out a concise 1-line summary from multi-line GCC error output for the bottom status bar
+// Pull out a clean 1-line error summary from GCC output (strips long folder paths without truncating the message)
 static std::string extractShortError(const std::string& log)
 {
 	std::istringstream stream(log);
@@ -325,12 +325,22 @@ static std::string extractShortError(const std::string& log)
 			firstNonEmpty = line;
 
 		if (line.find("error:") != std::string::npos)
-			return line.size() > 95 ? (line.substr(0, 92) + "...") : line;
+		{
+			size_t mainPos = line.find("main.cpp:");
+			if (mainPos != std::string::npos)
+			{
+				size_t lineStart = mainPos + 9;
+				size_t colonPos = line.find(':', lineStart);
+				std::string lineNumStr = (colonPos != std::string::npos) ? line.substr(lineStart, colonPos - lineStart) : "";
+				size_t errPos = line.find("error:", mainPos);
+				if (!lineNumStr.empty() && errPos != std::string::npos)
+					return "Line " + lineNumStr + ": " + line.substr(errPos);
+			}
+			return line;
+		}
 	}
 
-	if (firstNonEmpty.size() > 95)
-		firstNonEmpty = firstNonEmpty.substr(0, 92) + "...";
-	return firstNonEmpty.empty() ? "Compile failed... Check VS Output log :c" : firstNonEmpty;
+	return firstNonEmpty.empty() ? "Compile failed... Check Output log :c" : firstNonEmpty;
 }
 
 #pragma endregion

@@ -129,6 +129,11 @@ static void drawSdfBlockAndOverlay(ImDrawList* drawList, EditorState& state, Blo
     it.selected = b.selected;
     it.hovered = (state.hoveredId == b.id) || isDragged;
     it.dragged = isDragged;
+    it.accentColor = (b.selected || isDragged)
+        ? state.theme.colors.blockSelectOutline
+        : state.theme.colors.blockHoverOutline;
+
+    const CuteeColors& tc = state.theme.colors;
 
     if (b.kind == BlockKind::Container)
     {
@@ -156,7 +161,7 @@ static void drawSdfBlockAndOverlay(ImDrawList* drawList, EditorState& state, Blo
     {
         if (!b.staticParts[i].empty())
             drawBoldText(drawList, state.blockFont, fontSize, ImVec2(screenPos.x + b.staticLocalX[i] * ez, textY),
-                hexU32(0xFFFFFF), b.staticParts[i]);
+                vec4ToU32(tc.blockText), b.staticParts[i]);
     }
 
     for (int i = 0; i < int(b.argumentLocalRects.size()); i++)
@@ -178,9 +183,9 @@ static void drawSdfBlockAndOverlay(ImDrawList* drawList, EditorState& state, Blo
         if (isUnifiedTextPill)
             continue;
 
-        drawList->AddRectFilled(pillMin, pillMax, hexU32(0x000040), pillRound);
+        drawList->AddRectFilled(pillMin, pillMax, vec4ToU32(tc.pillBg), pillRound);
         if (isEditingThis)
-            drawList->AddRect(pillMin, pillMax, hexU32(0x00FFFF), pillRound, 0, 1.5f * ez);
+            drawList->AddRect(pillMin, pillMax, vec4ToU32(tc.accent), pillRound, 0, 1.5f * ez);
 
         float leftPad = 7.0f * ez;
         float rightPad = isDropdown ? (16.0f * ez) : (7.0f * ez);
@@ -194,7 +199,7 @@ static void drawSdfBlockAndOverlay(ImDrawList* drawList, EditorState& state, Blo
                     float dotR = 5.5f * ez;
                     ImVec2 dotC(pillMin.x + 11.0f * ez, pillMin.y + pillH * 0.5f);
                     drawList->AddCircleFilled(dotC, dotR, IM_COL32(opt.swatch.r, opt.swatch.g, opt.swatch.b, opt.swatch.a));
-                    drawList->AddCircle(dotC, dotR, hexU32(0xFFFFBF), 0, 1.0f);
+                    drawList->AddCircle(dotC, dotR, vec4ToU32(tc.textPrimary), 0, 1.0f);
                     leftPad += 14.0f * ez;
                     break;
                 }
@@ -208,7 +213,7 @@ static void drawSdfBlockAndOverlay(ImDrawList* drawList, EditorState& state, Blo
         float innerW = std::max(1.0f, pillW - leftPad - rightPad);
         float pillTextX = pillMin.x + leftPad + std::max(0.0f, (innerW - argW) * 0.5f);
         float pillTextY = pillMin.y + (pillH - textH) * 0.5f;
-        drawBoldText(drawList, state.blockFont, fontSize, ImVec2(pillTextX, pillTextY), hexU32(0xFFFFFF), arg);
+        drawBoldText(drawList, state.blockFont, fontSize, ImVec2(pillTextX, pillTextY), vec4ToU32(tc.pillText), arg);
 
         if (isDropdown)
         {
@@ -235,6 +240,7 @@ static void drawGlowingSnapBar(ImDrawList* drawList, EditorState& state, const S
     cbData.item.bodyRect = ImVec4(p.x, p.y, p.x + w, p.y);
     cbData.item.zoom = ez;
     cbData.item.isSnapBar = true;
+    cbData.item.accentColor = state.theme.colors.snapBar;
 
     state.frameDrawCallbacks.push_back(cbData);
     drawList->AddCallback(BlockCanvasRenderer::renderCallback, &state.frameDrawCallbacks.back());
@@ -243,6 +249,8 @@ static void drawGlowingSnapBar(ImDrawList* drawList, EditorState& state, const S
 
 static void drawCanvasDotGrid(ImDrawList* drawList, const EditorState& state)
 {
+    if (!state.showCanvasGrid) return;
+
     float ez = effectiveZoom(state);
     float gridStep = 28.0f * ez;
     if (gridStep < 10.0f)
@@ -257,7 +265,7 @@ static void drawCanvasDotGrid(ImDrawList* drawList, const EditorState& state)
     for (float y = offsetY; y < state.canvasSize.y; y += gridStep)
     {
         for (float x = offsetX; x < state.canvasSize.x; x += gridStep)
-            drawList->AddCircleFilled(ImVec2(state.canvasOrigin.x + x, state.canvasOrigin.y + y), dotRadius, hexU32(0x002060, 0xAA));
+            drawList->AddCircleFilled(ImVec2(state.canvasOrigin.x + x, state.canvasOrigin.y + y), dotRadius, vec4ToU32(state.theme.colors.canvasDotGrid));
     }
 }
 
@@ -272,8 +280,8 @@ static void drawMarqueeSelectionBox(ImDrawList* drawList, const EditorState& sta
     ImVec2 rMin(std::min(p0.x, p1.x), std::min(p0.y, p1.y));
     ImVec2 rMax(std::max(p0.x, p1.x), std::max(p0.y, p1.y));
 
-    drawList->AddRectFilled(rMin, rMax, hexU32(0x00FFFF, 0x28), 2.0f);
-    drawList->AddRect(rMin, rMax, hexU32(0x00FFFF, 0xD0), 2.0f, 0, 1.5f);
+    drawList->AddRectFilled(rMin, rMax, vec4ToU32(state.theme.colors.marqueeFill), 2.0f);
+    drawList->AddRect(rMin, rMax, vec4ToU32(state.theme.colors.marqueeBorder), 2.0f, 0, 1.5f);
 }
 
 #pragma endregion
@@ -386,7 +394,7 @@ static void drawCanvasContextMenu(EditorState& state)
 
         ImGui::Separator();
 
-        ImGui::PushStyleColor(ImGuiCol_Text, hexVec4(0xFF7080));
+        ImGui::PushStyleColor(ImGuiCol_Text, state.theme.colors.statusError);
         if (ImGui::MenuItem("Delete Selected (Keep Inside)", "Backspace"))
             deleteSelectedBlocks(state, false);
         if (ImGui::MenuItem("Delete Selected (+ Inside)", "Delete"))
@@ -424,9 +432,12 @@ static void drawCanvasContextMenu(EditorState& state)
             state.zoom = 1.0f;
         }
 
+        if (ImGui::MenuItem("Reset Layout"))
+            state.resetLayoutRequested = true;
+
         ImGui::Separator();
 
-        ImGui::PushStyleColor(ImGuiCol_Text, hexVec4(0x00FF80));
+        ImGui::PushStyleColor(ImGuiCol_Text, state.theme.colors.statusSuccess);
         if (ImGui::MenuItem("Run (Build & Launch)", "Ctrl+R"))
             triggerBuildAndRun(state);
         ImGui::PopStyleColor();
@@ -879,13 +890,13 @@ void drawBlockCanvasWindow(EditorState& state)
 
         ImVec2 pMin = ImGui::GetItemRectMin();
         ImVec2 pMax = ImGui::GetItemRectMax();
-        headerDl->AddRectFilled(pMin, pMax, canvasFocused ? hexU32(0x002060) : hexU32(0x000040));
-        headerDl->AddLine(ImVec2(pMin.x, pMin.y + 0.5f), ImVec2(pMax.x, pMin.y + 0.5f), hexU32(0x002060), 1.0f);
-        headerDl->AddLine(ImVec2(pMin.x, pMax.y - 0.5f), ImVec2(pMax.x, pMax.y - 0.5f), hexU32(0x002060), 1.0f);
+        headerDl->AddRectFilled(pMin, pMax, canvasFocused ? vec4ToU32(state.theme.colors.panelHeaderFocusedBg) : vec4ToU32(state.theme.colors.panelHeaderBg));
+        headerDl->AddLine(ImVec2(pMin.x, pMin.y + 0.5f), ImVec2(pMax.x, pMin.y + 0.5f), vec4ToU32(state.theme.colors.border), 1.0f);
+        headerDl->AddLine(ImVec2(pMin.x, pMax.y - 0.5f), ImVec2(pMax.x, pMax.y - 0.5f), vec4ToU32(state.theme.colors.border), 1.0f);
 
         ImVec2 textSz = ImGui::CalcTextSize("Canvas");
         ImVec2 textPos(pMin.x + (w - textSz.x) * 0.5f, pMin.y + (h - textSz.y) * 0.5f);
-        headerDl->AddText(textPos, hexU32(0xFFFFBF), "Canvas");
+        headerDl->AddText(textPos, vec4ToU32(state.theme.colors.panelHeaderText), "Canvas");
     }
     ImGui::PopStyleVar();
 
@@ -907,7 +918,7 @@ void drawBlockCanvasWindow(EditorState& state)
 
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     ImVec2 canvasMax(state.canvasOrigin.x + state.canvasSize.x, state.canvasOrigin.y + state.canvasSize.y);
-    drawList->AddRectFilled(state.canvasOrigin, canvasMax, hexU32(0x000030));
+    drawList->AddRectFilled(state.canvasOrigin, canvasMax, vec4ToU32(state.theme.colors.canvasBg));
 
     handleCanvasInteractions(state);
 
@@ -987,12 +998,13 @@ void drawBlockCanvasWindow(EditorState& state)
                 pillStyle.fontSize = std::max(6.0f, 16.0f * ez);
                 pillStyle.padX = 7.0f * ez;
                 pillStyle.rounding = isRoundPill ? (pillSize.y * 0.5f) : (4.0f * ez);
-                pillStyle.bgColor = hexU32(0x000030);
-                pillStyle.borderColor = hexU32(0x00FFFF);
-                pillStyle.activeBorderColor = hexU32(0x00FFFF);
-                pillStyle.textColor = hexU32(0xFFFFFF);
-                pillStyle.selectionColor = hexU32(0x2050D0, 0xB0);
-                pillStyle.caretColor = hexU32(0xFFFF00);
+                const CuteeColors& tc = state.theme.colors;
+                pillStyle.bgColor = vec4ToU32(tc.pillEditingBg);
+                pillStyle.borderColor = vec4ToU32(tc.accent);
+                pillStyle.activeBorderColor = vec4ToU32(tc.accent);
+                pillStyle.textColor = vec4ToU32(tc.pillText);
+                pillStyle.selectionColor = vec4ToU32(tc.pillSelectionBg);
+                pillStyle.caretColor = vec4ToU32(tc.pillCaret);
                 pillStyle.boldText = true;
                 pillStyle.centerWhenFits = true;
 

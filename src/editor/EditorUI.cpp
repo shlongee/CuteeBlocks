@@ -1,21 +1,25 @@
-// EditorUI.cpp : Top toolbar, Block Templates sidebar, Generated C++ window, Status bar, and Download modal
+// EditorUI.cpp : Sleek Top Toolbar, Sidebar, Code Pane, Status Bar, Welcome, Settings, Unsaved & Download Modals
 
 #include "EditorUI.h"
 #include "BlockCanvas.h"
 #include "BlockTree.h"
 #include "CodeGenerator.h"
 #include "CuteeTheme.h"
+#include "ProjectIO.h"
+#include "Settings.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <imgui_internal.h> // For DockBuilderSplitNode initial 3-column IDE layout
 #include <imgui_stdlib.h>   // For ImGui::InputTextWithHint with std::string
 #include <vector>
 
-#pragma region Shared Panel Helpers
+#pragma region Shared Panel & Tooltip Helpers
 
-static void drawPaneHeader(const char* title, bool focused)
+static void drawPaneHeader(const EditorState& state, const char* title, bool focused)
 {
+    const CuteeColors& tc = state.theme.colors;
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     float w = ImGui::GetWindowWidth();
     float h = ImGui::GetFrameHeight() + 6.0f;
@@ -29,8 +33,8 @@ static void drawPaneHeader(const char* title, bool focused)
 
     ImVec2 pMin = ImGui::GetItemRectMin();
     ImVec2 pMax = ImGui::GetItemRectMax();
-    ImU32 bgCol = focused ? hexU32(0x002060) : hexU32(0x000040);
-    ImU32 sepCol = hexU32(0x002060);
+    ImU32 bgCol = vec4ToU32(focused ? tc.panelHeaderFocusedBg : tc.panelHeaderBg);
+    ImU32 sepCol = vec4ToU32(tc.border);
 
     drawList->AddRectFilled(pMin, pMax, bgCol);
     drawList->AddLine(ImVec2(pMin.x, pMin.y + 0.5f), ImVec2(pMax.x, pMin.y + 0.5f), sepCol, 1.0f);
@@ -38,12 +42,28 @@ static void drawPaneHeader(const char* title, bool focused)
 
     ImVec2 textSz = ImGui::CalcTextSize(title);
     ImVec2 textPos(pMin.x + (w - textSz.x) * 0.5f, pMin.y + (h - textSz.y) * 0.5f);
-    drawList->AddText(textPos, hexU32(0xFFFFBF), title);
+    drawList->AddText(textPos, vec4ToU32(tc.panelHeaderText), title);
 }
 
 static float getToolbarHeight()
 {
     return ImGui::GetFrameHeight() + 14.0f;
+}
+
+// Draws a tooltip with proper padding even when called inside a zero-padding dock host
+static void showCuteTooltip(const char* text)
+{
+    float s = ImGui::GetStyle().FontScaleDpi;
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f * s, 7.0f * s));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f * s, 5.0f * s));
+    if (ImGui::BeginItemTooltip())
+    {
+        ImGui::TextUnformatted(text);
+        ImGui::EndTooltip();
+    }
+    ImGui::PopStyleVar(4);
 }
 
 #pragma endregion
@@ -52,23 +72,56 @@ static float getToolbarHeight()
 
 static void drawTopToolbar(EditorState& state)
 {
+    const CuteeColors& tc = state.theme.colors;
     ImGuiStyle& style = ImGui::GetStyle();
     float s = style.FontScaleDpi;
     float toolbarH = getToolbarHeight();
 
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, hexVec4(0x000040));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, tc.windowBg);
     ImGui::BeginChild("##TopToolbar", ImVec2(0.0f, toolbarH), false, ImGuiWindowFlags_NoScrollbar);
     ImGui::SetCursorPos(ImVec2(12.0f * s, 7.0f * s));
 
     float padX = style.FramePadding.x * 2.0f;
     float btnH = ImGui::GetFrameHeight();
+    float fileBtnW = ImGui::CalcTextSize("File").x + padX;
     float histBtnW = std::max(ImGui::CalcTextSize("Undo").x, ImGui::CalcTextSize("Redo").x) + padX;
 
-    // App badge
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(hexVec4(0xFF00FF), "CuteeBlocks!");
+    // Left side: [File]  [Undo] [Redo]
+    if (ImGui::Button("File", ImVec2(fileBtnW, btnH)))
+        ImGui::OpenPopup("##TopFileMenu");
 
-    // Top-left Undo / Redo buttons (placed before dynamic block counts so they never shift horizontally)
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f * s, 8.0f * s));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(12.0f * s, 6.0f * s));
+    if (ImGui::BeginPopup("##TopFileMenu"))
+    {
+        if (ImGui::MenuItem("New Blank Project", "Ctrl+N"))
+            requestProjectAction(state, PendingUnsavedAction::NewProject);
+        if (ImGui::MenuItem("Open Project...", "Ctrl+O"))
+            requestProjectAction(state, PendingUnsavedAction::OpenProject);
+
+        ImGui::Separator();
+
+        if (ImGui::MenuItem("Save", "Ctrl+S"))
+            openProjectSaveDialog(state, false);
+        if (ImGui::MenuItem("Save As...", "Ctrl+Shift+S"))
+            openProjectSaveDialog(state, true);
+
+        ImGui::Separator();
+
+        if (ImGui::MenuItem("Load Starter Mini-Game"))
+            requestProjectAction(state, PendingUnsavedAction::LoadStarter);
+
+        ImGui::Separator();
+
+        if (ImGui::MenuItem("Exit", "Alt+F4"))
+            requestProjectAction(state, PendingUnsavedAction::QuitApp);
+
+        ImGui::EndPopup();
+    }
+    ImGui::PopStyleVar(4);
+
     ImGui::SameLine(0.0f, 12.0f * s);
     bool canUndo = (state.draggedId == -1) && canUndoBlockHistory(state);
     ImGui::BeginDisabled(!canUndo);
@@ -76,7 +129,7 @@ static void drawTopToolbar(EditorState& state)
         undoBlockHistory(state);
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("Undo (Ctrl+Z)");
+        showCuteTooltip("Undo (Ctrl+Z)");
 
     ImGui::SameLine(0.0f, 6.0f * s);
     bool canRedo = (state.draggedId == -1) && canRedoBlockHistory(state);
@@ -85,38 +138,20 @@ static void drawTopToolbar(EditorState& state)
         redoBlockHistory(state);
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("Redo (Ctrl+Shift+Z / Ctrl+Y)");
+        showCuteTooltip("Redo (Ctrl+Shift+Z / Ctrl+Y)");
 
-    ImGui::SameLine(0.0f, 10.0f * s);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("| %zu packs | %zu blocks", state.packs.size(), state.blocks.size());
-
-    // Auto-size right-side toolbar buttons from fixed max text widths so nothing jitters
+    // Right side (fixed max widths so nothing shifts): [100%]  [Settings]  [Run]
     float zoomW = ImGui::CalcTextSize("250%").x;
-    float resetViewW = ImGui::CalcTextSize("Reset View").x + padX;
-    float resetLayoutW = ImGui::CalcTextSize("Reset Layout").x + padX;
-    const char* mouseKeysLbl = state.mouseInputsEnabled ? "Mouse Keys: ON" : "Mouse Keys: OFF";
-    float mouseKeysW = ImGui::CalcTextSize("Mouse Keys: OFF").x + padX;
+    float settingsW = ImGui::CalcTextSize("Settings").x + padX;
     float runBtnW = btnH;
-    float groupGap = 18.0f * s;
-    float resetGap = 14.0f * s; // Subtle extra breathing room between Reset View and Reset Layout
-    float rightTotalW = mouseKeysW + groupGap + zoomW + groupGap + resetViewW + resetGap + resetLayoutW + groupGap + runBtnW + 14.0f * s;
+    float groupGap = 16.0f * s;
+    float rightTotalW = zoomW + groupGap + settingsW + groupGap + runBtnW + 14.0f * s;
 
     float rightStart = ImGui::GetWindowWidth() - rightTotalW;
     if (rightStart > ImGui::GetCursorPosX() + 12.0f * s)
         ImGui::SameLine(rightStart);
     else
         ImGui::SameLine(0.0f, groupGap);
-
-    ImGui::PushStyleColor(ImGuiCol_Button, state.mouseInputsEnabled ? hexVec4(0x008080) : hexVec4(0x002060));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, state.mouseInputsEnabled ? hexVec4(0x00B0B0) : hexVec4(0x004080));
-    if (ImGui::Button(mouseKeysLbl, ImVec2(mouseKeysW, btnH)))
-        state.mouseInputsEnabled = !state.mouseInputsEnabled;
-    ImGui::PopStyleColor(2);
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Toggle floating calculator & keyboard for mouse-only editing :3");
-
-    ImGui::SameLine(0.0f, groupGap);
 
     // Fixed-width centered zoom label so "99%" -> "100%" never shifts neighboring buttons
     ImVec2 zoomPos = ImGui::GetCursorScreenPos();
@@ -126,21 +161,13 @@ static void drawTopToolbar(EditorState& state)
     ImVec2 curZoomSz = ImGui::CalcTextSize(zoomBuf);
     ImGui::GetWindowDrawList()->AddText(
         ImVec2(zoomPos.x + (zoomW - curZoomSz.x) * 0.5f, zoomPos.y + (btnH - curZoomSz.y) * 0.5f),
-        hexU32(0x80A0FF),
+        vec4ToU32(tc.textDisabled),
         zoomBuf
     );
 
     ImGui::SameLine(0.0f, groupGap);
-    if (ImGui::Button("Reset View", ImVec2(resetViewW, btnH)))
-    {
-        state.camX = 0.0f;
-        state.camY = 0.0f;
-        state.zoom = 1.0f;
-    }
-
-    ImGui::SameLine(0.0f, resetGap);
-    if (ImGui::Button("Reset Layout", ImVec2(resetLayoutW, btnH)))
-        state.resetLayoutRequested = true;
+    if (ImGui::Button("Settings", ImVec2(settingsW, btnH)))
+        state.settingsModalOpen = true;
 
     // Rounded Play-triangle button
     ImGui::SameLine(0.0f, groupGap);
@@ -150,7 +177,7 @@ static void drawTopToolbar(EditorState& state)
     bool runHovered = ImGui::IsItemHovered();
     bool runActive = ImGui::IsItemActive();
     if (runHovered)
-        ImGui::SetTooltip("Run (Ctrl+R)");
+        showCuteTooltip("Run (Ctrl+R)");
 
     ImVec2 rMin = ImGui::GetItemRectMin();
     ImVec2 rMax = ImGui::GetItemRectMax();
@@ -162,7 +189,7 @@ static void drawTopToolbar(EditorState& state)
     ImVec2 p1(cx - tr * 0.55f, cy + tr * 0.80f);
     ImVec2 p2(cx + tr * 0.85f, cy);
 
-    ImU32 triCol = runActive ? hexU32(0xFFFFBF) : (runHovered ? hexU32(0x80FFC0) : hexU32(0x00FF80));
+    ImU32 triCol = vec4ToU32(runActive ? tc.runButtonActive : (runHovered ? tc.runButtonHovered : tc.runButton));
     ImDrawList* dl = ImGui::GetWindowDrawList();
     auto drawSmoothEdge = [&](ImVec2 a, ImVec2 b) {
         ImVec2 dir(b.x - a.x, b.y - a.y);
@@ -185,15 +212,18 @@ static void drawTopToolbar(EditorState& state)
 
 static void drawBottomStatusBar(EditorState& state, float statusH)
 {
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, hexVec4(0x000040));
+    const CuteeColors& tc = state.theme.colors;
+    float s = ImGui::GetStyle().FontScaleDpi;
+
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, tc.windowBg);
     ImGui::BeginChild("##BottomStatusBar", ImVec2(0.0f, statusH), false, ImGuiWindowFlags_NoScrollbar);
     ImVec2 sMin = ImGui::GetWindowPos();
     ImGui::GetWindowDrawList()->AddLine(
         ImVec2(sMin.x, sMin.y + 0.5f),
         ImVec2(sMin.x + ImGui::GetWindowWidth(), sMin.y + 0.5f),
-        hexU32(0x002060), 1.0f
+        vec4ToU32(tc.border), 1.0f
     );
-    ImGui::SetCursorPos(ImVec2(12.0f, (statusH - ImGui::GetFontSize()) * 0.5f));
+    ImGui::SetCursorPos(ImVec2(12.0f * s, (statusH - ImGui::GetFontSize()) * 0.5f));
 
     if (!state.buildStatusText.empty() && !state.buildStatusError)
         if (SDL_GetTicks() - state.buildStatusTimestamp > 5000)
@@ -203,9 +233,36 @@ static void drawBottomStatusBar(EditorState& state, float statusH)
     if (!descBlock)
         descBlock = findBlock(state, state.hoveredId);
 
-    if (descBlock)
+    // Errors always take priority over selected/hovered block descriptions so you never miss why a build failed
+    if (state.buildStatusError && !state.buildStatusText.empty())
     {
-        ImGui::TextColored(hexVec4(0xFFFFFF), "%s", descBlock->info.c_str());
+        ImGui::TextColored(tc.statusError, "%s", state.buildStatusText.c_str());
+        if (ImGui::IsItemHovered())
+        {
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f * s, 8.0f * s));
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f);
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f * s, 5.0f * s));
+            ImGui::SetNextWindowSize(ImVec2(520.0f * s, 0.0f));
+            if (ImGui::BeginItemTooltip())
+            {
+                ImGui::PushStyleColor(ImGuiCol_Text, tc.statusError);
+                ImGui::TextWrapped("%s", state.buildStatusText.c_str());
+                ImGui::PopStyleColor();
+                ImGui::TextDisabled("Click to dismiss error");
+                ImGui::EndTooltip();
+            }
+            ImGui::PopStyleVar(4);
+        }
+        if (ImGui::IsItemClicked())
+        {
+            state.buildStatusText.clear();
+            state.buildStatusError = false;
+        }
+    }
+    else if (descBlock)
+    {
+        ImGui::TextColored(tc.statusText, "%s", descBlock->info.c_str());
         if (!descBlock->docUrl.empty())
         {
             ImGui::SameLine();
@@ -214,13 +271,9 @@ static void drawBottomStatusBar(EditorState& state, float statusH)
     }
     else if (!state.buildStatusText.empty())
     {
-        ImVec4 col = state.buildStatusError ? hexVec4(0xFF0000) : hexVec4(0x00FF80);
-        ImGui::TextColored(col, "%s", state.buildStatusText.c_str());
+        ImGui::TextColored(tc.statusSuccess, "%s", state.buildStatusText.c_str());
         if (ImGui::IsItemClicked())
-        {
             state.buildStatusText.clear();
-            state.buildStatusError = false;
-        }
     }
     else
     {
@@ -237,6 +290,9 @@ static void drawBottomStatusBar(EditorState& state, float statusH)
 
 static void drawTemplateSidebar(EditorState& state)
 {
+    const CuteeColors& tc = state.theme.colors;
+    float s = ImGui::GetStyle().FontScaleDpi;
+
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     ImGui::Begin("Block Templates", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar);
     ImGui::PopStyleVar();
@@ -246,7 +302,7 @@ static void drawTemplateSidebar(EditorState& state)
     state.templatePaneRect = ImVec4(winPos.x, winPos.y, winPos.x + winSize.x, winPos.y + winSize.y);
 
     bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
-    drawPaneHeader("Block Templates", focused);
+    drawPaneHeader(state, "Block Templates", focused);
 
     ImGuiIO& io = ImGui::GetIO();
     if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) && io.KeyCtrl && std::abs(io.MouseWheel) > 0.001f)
@@ -257,11 +313,10 @@ static void drawTemplateSidebar(EditorState& state)
     if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
         ImGui::SetWindowFocus();
 
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 8.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f * s, 8.0f * s));
     ImGui::BeginChild("##TemplateBody", ImVec2(-1.0f, -1.0f), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
     ImGui::PopStyleVar();
 
-    // Search box + Pack filter tabs
     ImGui::SetNextItemWidth(-1.0f);
     ImGui::InputTextWithHint("##TemplateSearch", "Search blocks...", &state.templateSearch);
 
@@ -274,7 +329,7 @@ static void drawTemplateSidebar(EditorState& state)
         {
             bool selected = (state.activePackFilter == pack.id);
             if (selected)
-                ImGui::PushStyleColor(ImGuiCol_Tab, hexVec4(0x004080));
+                ImGui::PushStyleColor(ImGuiCol_Tab, tc.tabSelected);
             if (ImGui::TabItemButton(pack.name.c_str()))
                 state.activePackFilter = (state.activePackFilter == pack.id) ? "" : pack.id;
             if (selected)
@@ -290,8 +345,7 @@ static void drawTemplateSidebar(EditorState& state)
     ImGui::BeginChild("##TemplateScrollList", ImVec2(0.0f, 0.0f), false, listFlags);
 
     ImDrawList* drawList = ImGui::GetWindowDrawList();
-    float dpi = ImGui::GetStyle().FontScaleDpi;
-    float scale = state.templateScale * dpi;
+    float scale = state.templateScale * s;
     float fontSize = 17.0f * scale;
     float padX = 14.0f * scale;
 
@@ -344,16 +398,26 @@ static void drawTemplateSidebar(EditorState& state)
 
         drawList->AddRectFilled(cardPos, cardMax, fillU32, 4.0f * scale);
         if (hovered)
-            drawList->AddRect(cardPos, cardMax, hexU32(0x00FFFF), 4.0f * scale, 0, 1.5f);
+            drawList->AddRect(cardPos, cardMax, vec4ToU32(tc.accent), 4.0f * scale, 0, 1.5f);
 
         ImVec2 textPos(cardPos.x + padX, cardPos.y + (cardH - textSz.y) * 0.5f);
-        drawBoldText(drawList, state.blockFont, fontSize, textPos, hexU32(0xFFFFFF), tmplt.previewLabel);
+        drawBoldText(drawList, state.blockFont, fontSize, textPos, vec4ToU32(tc.blockText), tmplt.previewLabel);
 
-        if (hovered && ImGui::BeginItemTooltip())
+        if (hovered)
         {
-            ImGui::TextUnformatted(tmplt.info.c_str());
-            ImGui::TextDisabled("Drag onto Canvas, or Double-click to spawn :3");
-            ImGui::EndTooltip();
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f * s, 8.0f * s));
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f);
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f * s, 5.0f * s));
+            if (ImGui::BeginItemTooltip())
+            {
+                ImGui::PushTextWrapPos(340.0f * s);
+                ImGui::TextUnformatted(tmplt.info.c_str());
+                ImGui::TextDisabled("Drag onto Canvas, or Double-click to spawn :3");
+                ImGui::PopTextWrapPos();
+                ImGui::EndTooltip();
+            }
+            ImGui::PopStyleVar(4);
         }
 
         if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
@@ -381,17 +445,17 @@ static void drawTemplateSidebar(EditorState& state)
 
 static void drawCodePaneWindow(EditorState& state)
 {
+    const CuteeColors& tc = state.theme.colors;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     ImGui::Begin("Generated C++", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar);
     ImGui::PopStyleVar();
 
     bool codeFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
     state.codeEditorFocused = codeFocused;
-    drawPaneHeader("Generated C++", codeFocused);
+    drawPaneHeader(state, "Generated C++", codeFocused);
 
     rebuildCodeCacheIfNeeded(state);
 
-    // Canvas -> Code Editor sync: highlight & scroll to the clicked Block's C++ line
     if (state.syncCodeScrollToBlockId != -1)
     {
         int targetId = state.syncCodeScrollToBlockId;
@@ -423,11 +487,10 @@ static void drawCodePaneWindow(EditorState& state)
     if (state.codeFont)
         ImGui::PushFont(state.codeFont, state.codeFontSize);
 
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, hexVec4(0x000040));
-    ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, hexVec4(0x000040));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, tc.codeBg);
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, tc.windowBg);
     state.codeEditor.Render("##GeneratedCppEditor", ImVec2(-1.0f, -1.0f));
 
-    // Code Editor -> Canvas sync: clicking a C++ line highlights its matching Block :3
     if (codeFocused)
     {
         size_t cursorLine = state.codeEditor.GetMainCursorPosition().line;
@@ -457,7 +520,342 @@ static void drawCodePaneWindow(EditorState& state)
 
 #pragma endregion
 
-#pragma region Missing Tools Modal
+#pragma region Modals (Welcome, Unsaved Changes, Settings, Setup Download)
+
+static void drawWelcomeModal(EditorState& state)
+{
+    if (!state.welcomeModalOpen)
+        return;
+
+    ImGui::OpenPopup("WelcomeCuteeModal");
+
+    const CuteeColors& tc = state.theme.colors;
+    float s = ImGui::GetStyle().FontScaleDpi;
+    ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+    ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(430.0f * s, 0.0f));
+
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * s, 16.0f * s));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.5f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(10.0f * s, 10.0f * s));
+
+    if (ImGui::BeginPopupModal("WelcomeCuteeModal", nullptr,
+        ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoTitleBar))
+    {
+        ImGui::TextColored(tc.accent, "Welcome to CuteeBlocks! :3");
+        ImGui::TextDisabled("Choose where you want to start:");
+        ImGui::Separator();
+
+        float btnH = 36.0f * s;
+
+        std::error_code ec;
+        bool hasLastProject = !state.lastProjectPath.empty() &&
+            std::filesystem::exists(fromUtf8(state.lastProjectPath.c_str()), ec);
+        if (hasLastProject)
+        {
+            std::string lastName = toUtf8(fromUtf8(state.lastProjectPath.c_str()).filename());
+            std::string btnLabel = "Continue: " + lastName;
+
+            ImGui::PushStyleColor(ImGuiCol_Button, tc.okButton);
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, tc.okButtonHovered);
+            if (ImGui::Button(btnLabel.c_str(), ImVec2(-1.0f, btnH)))
+            {
+                if (loadProjectFromFile(state, state.lastProjectPath))
+                    ImGui::CloseCurrentPopup();
+            }
+            ImGui::PopStyleColor(2);
+        }
+
+        if (ImGui::Button("New Blank Project", ImVec2(-1.0f, btnH)))
+        {
+            createNewBlankProject(state);
+            ImGui::CloseCurrentPopup();
+        }
+
+        if (ImGui::Button("Open Project...", ImVec2(-1.0f, btnH)))
+            openProjectOpenDialog(state);
+
+        if (ImGui::Button("Load Starter Mini-Game (Catch the Coin!)", ImVec2(-1.0f, btnH)))
+        {
+            loadStarterMiniGameProject(state);
+            ImGui::CloseCurrentPopup();
+        }
+
+        ImGui::EndPopup();
+    }
+
+    ImGui::PopStyleVar(4);
+}
+
+static void drawUnsavedChangesModal(EditorState& state)
+{
+    if (!state.unsavedModalOpen)
+        return;
+
+    ImGui::OpenPopup("UnsavedChangesModal");
+
+    const CuteeColors& tc = state.theme.colors;
+    float s = ImGui::GetStyle().FontScaleDpi;
+    ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+    ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(450.0f * s, 0.0f));
+
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * s, 16.0f * s));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.5f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(10.0f * s, 10.0f * s));
+
+    if (ImGui::BeginPopupModal("UnsavedChangesModal", nullptr,
+        ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoTitleBar))
+    {
+        std::string projName = !state.currentProjectPath.empty()
+            ? toUtf8(fromUtf8(state.currentProjectPath.c_str()).filename())
+            : state.projectDisplayName;
+
+        ImGui::TextColored(tc.statusWarning, "Unsaved Changes :o");
+        ImGui::TextWrapped("Save changes to \"%s\" before closing it?", projName.c_str());
+        ImGui::Separator();
+
+        float btnW = 118.0f * s;
+        float btnH = 32.0f * s;
+
+        ImGui::PushStyleColor(ImGuiCol_Button, tc.okButton);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, tc.okButtonHovered);
+        if (ImGui::Button("Save", ImVec2(btnW, btnH)))
+        {
+            PendingUnsavedAction action = state.pendingConfirmAction;
+            state.pendingConfirmAction = PendingUnsavedAction::None;
+            state.unsavedModalOpen = false;
+            ImGui::CloseCurrentPopup();
+            openProjectSaveDialog(state, false, action);
+        }
+        ImGui::PopStyleColor(2);
+
+        ImGui::SameLine();
+        ImGui::PushStyleColor(ImGuiCol_Button, tc.dangerButton);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, tc.dangerButtonHovered);
+        if (ImGui::Button("Don't Save", ImVec2(btnW, btnH)))
+        {
+            PendingUnsavedAction action = state.pendingConfirmAction;
+            state.pendingConfirmAction = PendingUnsavedAction::None;
+            state.unsavedModalOpen = false;
+            ImGui::CloseCurrentPopup();
+            executeUnsavedActionNow(state, action);
+        }
+        ImGui::PopStyleColor(2);
+
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel", ImVec2(btnW, btnH)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
+        {
+            state.pendingConfirmAction = PendingUnsavedAction::None;
+            state.unsavedModalOpen = false;
+            ImGui::CloseCurrentPopup();
+        }
+
+        ImGui::EndPopup();
+    }
+
+    ImGui::PopStyleVar(4);
+}
+
+static void drawSettingsModal(EditorState& state)
+{
+    if (state.settingsModalOpen)
+        ImGui::OpenPopup("CuteeSettingsModal");
+
+    float s = ImGui::GetStyle().FontScaleDpi;
+    ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+    ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(580.0f * s, 520.0f * s), ImGuiCond_Appearing);
+
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14.0f * s, 12.0f * s));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.5f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f * s, 6.0f * s));
+
+    bool open = true;
+    if (!ImGui::BeginPopupModal("CuteeSettingsModal", &open, ImGuiWindowFlags_NoCollapse))
+    {
+        ImGui::PopStyleVar(4);
+        if (!open)
+            state.settingsModalOpen = false;
+        return;
+    }
+
+    const CuteeColors& tc = state.theme.colors;
+    ImGui::TextColored(tc.accent, "CuteeBlocks! Settings");
+    ImGui::Separator();
+
+    if (ImGui::BeginTabBar("##SettingsTabs"))
+    {
+        if (ImGui::BeginTabItem("General"))
+        {
+            ImGui::Spacing();
+
+            if (ImGui::Checkbox("Mouse Keys (Floating Calculator & Keyboard)", &state.mouseInputsEnabled))
+                saveAppSettings(state);
+
+            if (ImGui::Checkbox("Show Canvas Dot Grid", &state.showCanvasGrid))
+                saveAppSettings(state);
+
+            ImGui::Spacing();
+            ImGui::Separator();
+            ImGui::Spacing();
+
+            ImGui::SetNextItemWidth(240.0f * s);
+            ImGui::SliderInt("Block Undo Steps", &state.maxBlockUndoSteps, 10, 500);
+            if (ImGui::IsItemDeactivatedAfterEdit())
+                saveAppSettings(state);
+
+            ImGui::SetNextItemWidth(240.0f * s);
+            ImGui::SliderInt("Pill Text Undo Steps", &state.maxTextUndoSteps, 10, 200);
+            if (ImGui::IsItemDeactivatedAfterEdit())
+                saveAppSettings(state);
+
+            ImGui::Spacing();
+            ImGui::Separator();
+            ImGui::Spacing();
+
+            ImGui::SetNextItemWidth(240.0f * s);
+            ImGui::SliderFloat("Template Sidebar Scale", &state.templateScale, 0.6f, 2.0f, "%.2fx");
+            if (ImGui::IsItemDeactivatedAfterEdit())
+                saveAppSettings(state);
+
+            ImGui::SetNextItemWidth(240.0f * s);
+            ImGui::SliderFloat("Code Editor Font Size", &state.codeFontSize, 10.0f, 36.0f, "%.0f px");
+            if (ImGui::IsItemDeactivatedAfterEdit())
+                saveAppSettings(state);
+
+            ImGui::Spacing();
+            ImGui::Separator();
+            ImGui::Spacing();
+
+            if (ImGui::Button("Reset General Defaults"))
+            {
+                state.mouseInputsEnabled = true;
+                state.showCanvasGrid = true;
+                state.maxBlockUndoSteps = 100;
+                state.maxTextUndoSteps = 50;
+                state.templateScale = 1.0f;
+                state.codeFontSize = 18.0f;
+                saveAppSettings(state);
+            }
+
+            ImGui::EndTabItem();
+        }
+
+        if (ImGui::BeginTabItem("Themes & Colors"))
+        {
+            ImGui::Spacing();
+
+            const char* presetNames[] = { "Twilight Dark", "Cutee Light", "Custom" };
+            int presetIdx = int(state.theme.preset);
+            ImGui::SetNextItemWidth(200.0f * s);
+            if (ImGui::Combo("Theme Preset", &presetIdx, presetNames, 3))
+            {
+                state.theme.preset = static_cast<ThemePreset>(presetIdx);
+                if (state.theme.preset == ThemePreset::TwilightDark)
+                    state.theme.colors = makeTwilightDarkColors();
+                else if (state.theme.preset == ThemePreset::CuteeLight)
+                    state.theme.colors = makeCuteeLightColors();
+                applyCuteeTheme(state);
+                saveAppSettings(state);
+            }
+
+            ImGui::SameLine();
+            if (ImGui::Button("Import Theme..."))
+                openThemeImportDialog(state);
+
+            ImGui::SameLine();
+            if (ImGui::Button("Export Theme..."))
+                openThemeExportDialog(state);
+
+            ImGui::Spacing();
+
+            if (ImGui::SmallButton("Reset to Twilight Dark"))
+            {
+                state.theme.preset = ThemePreset::TwilightDark;
+                state.theme.colors = makeTwilightDarkColors();
+                applyCuteeTheme(state);
+                saveAppSettings(state);
+            }
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Reset to Cutee Light"))
+            {
+                state.theme.preset = ThemePreset::CuteeLight;
+                state.theme.colors = makeCuteeLightColors();
+                applyCuteeTheme(state);
+                saveAppSettings(state);
+            }
+
+            ImGui::Spacing();
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::InputTextWithHint("##ThemeColorSearch", "Filter colors...", &state.themeColorSearch);
+
+            float listH = std::max(140.0f * s, ImGui::GetContentRegionAvail().y - 44.0f * s);
+            ImGui::BeginChild("##ThemeColorList", ImVec2(0.0f, listH), true);
+
+            std::vector<ThemeColorSlot> slots = getThemeColorSlots(state.theme.colors);
+            std::string currentCategory;
+            bool categoryOpen = true;
+
+            for (const ThemeColorSlot& slot : slots)
+            {
+                if (!containsIgnoreCase(slot.label, state.themeColorSearch) &&
+                    !containsIgnoreCase(slot.category, state.themeColorSearch))
+                    continue;
+
+                if (currentCategory != slot.category)
+                {
+                    currentCategory = slot.category;
+                    if (!state.themeColorSearch.empty())
+                        ImGui::SetNextItemOpen(true, ImGuiCond_Always);
+                    categoryOpen = ImGui::CollapsingHeader(slot.category, ImGuiTreeNodeFlags_DefaultOpen);
+                }
+                if (!categoryOpen)
+                    continue;
+
+                ImGui::PushID(slot.key);
+                ImGui::SetNextItemWidth(220.0f * s);
+                ImGuiColorEditFlags colFlags = ImGuiColorEditFlags_AlphaBar
+                    | ImGuiColorEditFlags_AlphaPreviewHalf
+                    | ImGuiColorEditFlags_DisplayHex;
+                if (ImGui::ColorEdit4(slot.label, &slot.value->x, colFlags))
+                {
+                    state.theme.preset = ThemePreset::Custom;
+                    applyCuteeTheme(state);
+                }
+                if (ImGui::IsItemDeactivatedAfterEdit())
+                    saveAppSettings(state);
+                ImGui::PopID();
+            }
+
+            ImGui::EndChild();
+            ImGui::EndTabItem();
+        }
+
+        ImGui::EndTabBar();
+    }
+
+    ImGui::Separator();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextDisabled("Saved automatically to settings.json");
+
+    float closeW = 90.0f * s;
+    ImGui::SameLine(ImGui::GetWindowWidth() - closeW - 14.0f * s);
+    if (ImGui::Button("Close", ImVec2(closeW, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
+    {
+        saveAppSettings(state);
+        state.settingsModalOpen = false;
+        ImGui::CloseCurrentPopup();
+    }
+
+    ImGui::EndPopup();
+    ImGui::PopStyleVar(4);
+    if (!open)
+        state.settingsModalOpen = false;
+}
 
 static void drawSetupPlaqueModal(EditorState& state)
 {
@@ -476,18 +874,24 @@ static void drawSetupPlaqueModal(EditorState& state)
     if (mode == SetupPlaqueMode::None)
         return;
 
+    const CuteeColors& tc = state.theme.colors;
     float s = ImGui::GetStyle().FontScaleDpi;
     ImGui::OpenPopup("SetupToolchainModal");
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(540.0f * s, 0.0f));
 
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * s, 14.0f * s));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.5f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f * s, 6.0f * s));
+
     if (ImGui::BeginPopupModal("SetupToolchainModal", nullptr,
         ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoTitleBar))
     {
         if (mode == SetupPlaqueMode::ConfirmDownload)
         {
-            ImGui::TextColored(hexVec4(0xFFFF00), "Missing tools :c");
+            ImGui::TextColored(tc.statusWarning, "Missing tools :c");
             ImGui::Spacing();
 
             if (needCompiler && needRaylib)
@@ -507,8 +911,8 @@ static void drawSetupPlaqueModal(EditorState& state)
             ImGui::Separator();
             ImGui::Spacing();
 
-            ImGui::PushStyleColor(ImGuiCol_Button, hexVec4(0x008040));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, hexVec4(0x00B85C));
+            ImGui::PushStyleColor(ImGuiCol_Button, tc.okButton);
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, tc.okButtonHovered);
             if (ImGui::Button("Download", ImVec2(120.0f * s, 34.0f * s)) || ImGui::IsKeyPressed(ImGuiKey_Enter))
                 startToolchainDownload(state.setupDownload);
             ImGui::PopStyleColor(2);
@@ -519,7 +923,7 @@ static void drawSetupPlaqueModal(EditorState& state)
         }
         else if (mode == SetupPlaqueMode::Downloading)
         {
-            ImGui::TextColored(hexVec4(0x00FFFF), "Download started! :D");
+            ImGui::TextColored(tc.accent, "Download started! :D");
             ImGui::Spacing();
 
             for (const auto& item : items)
@@ -545,13 +949,13 @@ static void drawSetupPlaqueModal(EditorState& state)
         }
         else if (mode == SetupPlaqueMode::Error)
         {
-            ImGui::TextColored(hexVec4(0xFF6070), "Download Failed :c");
+            ImGui::TextColored(tc.statusError, "Download Failed :c");
             ImGui::Spacing();
             ImGui::TextWrapped("%s", errorMsg.c_str());
             ImGui::Spacing();
 
-            ImGui::PushStyleColor(ImGuiCol_Button, hexVec4(0x008040));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, hexVec4(0x00B85C));
+            ImGui::PushStyleColor(ImGuiCol_Button, tc.okButton);
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, tc.okButtonHovered);
             if (ImGui::Button("Retry", ImVec2(110.0f * s, 34.0f * s)) || ImGui::IsKeyPressed(ImGuiKey_Enter))
                 startToolchainDownload(state.setupDownload);
             ImGui::PopStyleColor(2);
@@ -563,6 +967,8 @@ static void drawSetupPlaqueModal(EditorState& state)
 
         ImGui::EndPopup();
     }
+
+    ImGui::PopStyleVar(4);
 }
 
 #pragma endregion
@@ -571,23 +977,48 @@ static void drawSetupPlaqueModal(EditorState& state)
 
 void updateSetupPlaque(EditorState& state)
 {
+    pollThemeDialogs(state);
+    pollProjectDialogs(state);
+
     if (pollToolchainDownload(state.setupDownload))
         triggerBuildAndRun(state);
 }
 
 void renderEditorUI(EditorState& state)
 {
-    // Clear previous frame's SDF draw callback payloads (last frame's GPU render already finished)
     state.frameDrawCallbacks.clear();
     state.fieldPopup.pillClickedThisFrame = false;
 
-    // Global shortcut: Ctrl+R to Build & Run from anywhere
-    if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_R, false))
-        triggerBuildAndRun(state);
+    ImGuiIO& io = ImGui::GetIO();
+    bool anyModalOpen = state.settingsModalOpen || state.welcomeModalOpen || state.unsavedModalOpen ||
+        (state.setupDownload.mode != SetupPlaqueMode::None);
+
+    // Global project shortcuts (Ctrl+S, Ctrl+Shift+S, Ctrl+O, Ctrl+N, Ctrl+R)
+    if (io.KeyCtrl && !anyModalOpen && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId))
+    {
+        if (ImGui::IsKeyPressed(ImGuiKey_R, false))
+        {
+            triggerBuildAndRun(state);
+        }
+        else if (ImGui::IsKeyPressed(ImGuiKey_S, false))
+        {
+            stopEditingArgument(state);
+            openProjectSaveDialog(state, io.KeyShift);
+        }
+        else if (ImGui::IsKeyPressed(ImGuiKey_O, false))
+        {
+            stopEditingArgument(state);
+            requestProjectAction(state, PendingUnsavedAction::OpenProject);
+        }
+        else if (ImGui::IsKeyPressed(ImGuiKey_N, false))
+        {
+            stopEditingArgument(state);
+            requestProjectAction(state, PendingUnsavedAction::NewProject);
+        }
+    }
 
     // Global Block Undo / Redo shortcuts (skipped while typing in search, pill, popup, drag, or C++ editor)
-    ImGuiIO& io = ImGui::GetIO();
-    if (io.KeyCtrl && !io.WantTextInput && state.editingBlockId == -1 &&
+    if (io.KeyCtrl && !anyModalOpen && !io.WantTextInput && state.editingBlockId == -1 &&
         state.draggedId == -1 && !state.codeEditorFocused &&
         !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId))
     {
@@ -614,6 +1045,9 @@ void renderEditorUI(EditorState& state)
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
     ImGui::Begin("##MainDockHost", nullptr, hostFlags);
+
+    // Pop host zero-padding BEFORE toolbar & modals so menus/tooltips inside toolbar keep normal padding
+    ImGui::PopStyleVar(4);
 
     drawTopToolbar(state);
 
@@ -653,14 +1087,11 @@ void renderEditorUI(EditorState& state)
     drawBottomStatusBar(state, statusH);
 
     ImGui::End();
-    ImGui::PopStyleVar(4);
 
-    // Render the 3 main docked IDE windows
     drawTemplateSidebar(state);
     drawBlockCanvasWindow(state);
     drawCodePaneWindow(state);
 
-    // Render floating calculator / keyboard / dropdown popup on top if a pill is open
     if (Block* editBlock = findBlock(state, state.editingBlockId))
     {
         if (state.editingArgumentIndex >= 0 && state.editingArgumentIndex < int(editBlock->arguments.size()))
@@ -676,6 +1107,7 @@ void renderEditorUI(EditorState& state)
             bool keepOpen = drawFloatingFieldPopup(
                 state.fieldPopup, activeField,
                 editBlock->arguments[state.editingArgumentIndex],
+                state.theme.colors,
                 state.mouseInputsEnabled, state.maxTextUndoSteps, declaredVars, virtualEdited
             );
 
@@ -699,17 +1131,34 @@ void renderEditorUI(EditorState& state)
         }
     }
 
+    drawWelcomeModal(state);
+    drawUnsavedChangesModal(state);
+    drawSettingsModal(state);
     drawSetupPlaqueModal(state);
 }
 
 void cleanupEditor(EditorState& state)
 {
+    saveAppSettings(state);
+
     state.canvasRenderer.shutdown();
 
     if (state.runningGameProcess)
     {
         SDL_DestroyProcess(state.runningGameProcess);
         state.runningGameProcess = nullptr;
+    }
+
+    if (state.themeDialogMutex)
+    {
+        SDL_DestroyMutex(state.themeDialogMutex);
+        state.themeDialogMutex = nullptr;
+    }
+
+    if (state.projectDialogMutex)
+    {
+        SDL_DestroyMutex(state.projectDialogMutex);
+        state.projectDialogMutex = nullptr;
     }
 
     cancelToolchainDownload(state.setupDownload);

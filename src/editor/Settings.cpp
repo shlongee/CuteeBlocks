@@ -1,0 +1,319 @@
+// Settings.cpp : Persistent settings.json and shareable theme .json import/export via SDL3 file dialogs
+
+#include "Settings.h"
+#include "CuteeTheme.h"
+#include "CuteeUtils.h"
+#include "Editor.h"
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <nlohmann/json.hpp>
+#include <sstream>
+
+namespace filesystem = std::filesystem;
+using json = nlohmann::json;
+
+#pragma region Preset Name Helpers
+
+static std::string presetToString(ThemePreset preset)
+{
+    switch (preset)
+    {
+    case ThemePreset::CuteeLight:   return "cutee_light";
+    case ThemePreset::Custom:       return "custom";
+    case ThemePreset::TwilightDark:
+    default:                        return "twilight_dark";
+    }
+}
+
+static ThemePreset stringToPreset(const std::string& s)
+{
+    if (s == "cutee_light") return ThemePreset::CuteeLight;
+    if (s == "custom")      return ThemePreset::Custom;
+    return ThemePreset::TwilightDark;
+}
+
+static json serializeColorsObject(CuteeColors colorsCopy)
+{
+    json obj = json::object();
+    for (const ThemeColorSlot& slot : getThemeColorSlots(colorsCopy))
+        obj[slot.key] = vec4ToHexRgba(*slot.value);
+    return obj;
+}
+
+static void applyColorsFromJsonObject(const json& obj, CuteeColors& target)
+{
+    if (!obj.is_object())
+        return;
+
+    for (const ThemeColorSlot& slot : getThemeColorSlots(target))
+    {
+        if (obj.contains(slot.key) && obj[slot.key].is_string())
+        {
+            ImVec4 parsed{};
+            if (parseHexRgba(obj[slot.key].get<std::string>(), parsed))
+                *slot.value = parsed;
+        }
+    }
+}
+
+#pragma endregion
+
+#pragma region settings.json Load & Save
+
+void loadAppSettings(EditorState& state)
+{
+    // Always initialize clean defaults first
+    state.mouseInputsEnabled = true;
+    state.maxBlockUndoSteps = 100;
+    state.maxTextUndoSteps = 50;
+    state.showCanvasGrid = true;
+    state.templateScale = 1.0f;
+    state.codeFontSize = 18.0f;
+    state.lastProjectPath.clear();
+    state.theme.preset = ThemePreset::TwilightDark;
+    state.theme.colors = makeTwilightDarkColors();
+
+    filesystem::path settingsPath = findAppRootDir() / "settings.json";
+    std::error_code ec;
+    if (!filesystem::exists(settingsPath, ec))
+        return;
+
+    std::ifstream in(settingsPath, std::ios::binary);
+    if (!in)
+        return;
+
+    try
+    {
+        std::ostringstream ss;
+        ss << in.rdbuf();
+        json doc = json::parse(ss.str());
+        if (!doc.is_object())
+            return;
+
+        state.mouseInputsEnabled = doc.value("mouseInputsEnabled", state.mouseInputsEnabled);
+        state.maxBlockUndoSteps = std::clamp(doc.value("maxBlockUndoSteps", state.maxBlockUndoSteps), 10, 500);
+        state.maxTextUndoSteps = std::clamp(doc.value("maxTextUndoSteps", state.maxTextUndoSteps), 10, 200);
+        state.showCanvasGrid = doc.value("showCanvasGrid", state.showCanvasGrid);
+        state.templateScale = std::clamp(doc.value("templateScale", state.templateScale), 0.6f, 2.0f);
+        state.codeFontSize = std::clamp(doc.value("codeFontSize", state.codeFontSize), 10.0f, 36.0f);
+        state.lastProjectPath = doc.value("lastProjectPath", std::string(""));
+
+        if (doc.contains("themePreset") && doc["themePreset"].is_string())
+            state.theme.preset = stringToPreset(doc["themePreset"].get<std::string>());
+
+        if (state.theme.preset == ThemePreset::CuteeLight)
+            state.theme.colors = makeCuteeLightColors();
+        else
+            state.theme.colors = makeTwilightDarkColors();
+
+        if (state.theme.preset == ThemePreset::Custom && doc.contains("colors"))
+            applyColorsFromJsonObject(doc["colors"], state.theme.colors);
+    }
+    catch (const std::exception& ex)
+    {
+        SDL_Log("Failed to parse settings.json: %s", ex.what());
+    }
+}
+
+bool saveAppSettings(const EditorState& state)
+{
+    filesystem::path settingsPath = findAppRootDir() / "settings.json";
+
+    json doc = json::object();
+    doc["mouseInputsEnabled"] = state.mouseInputsEnabled;
+    doc["maxBlockUndoSteps"] = state.maxBlockUndoSteps;
+    doc["maxTextUndoSteps"] = state.maxTextUndoSteps;
+    doc["showCanvasGrid"] = state.showCanvasGrid;
+    doc["templateScale"] = state.templateScale;
+    doc["codeFontSize"] = state.codeFontSize;
+    doc["lastProjectPath"] = state.lastProjectPath;
+    doc["themePreset"] = presetToString(state.theme.preset);
+
+    if (state.theme.preset == ThemePreset::Custom)
+        doc["colors"] = serializeColorsObject(state.theme.colors);
+
+    std::ofstream out(settingsPath, std::ios::binary);
+    if (!out)
+        return false;
+
+    out << doc.dump(2) << '\n';
+    return bool(out);
+}
+
+#pragma endregion
+
+#pragma region Shareable Theme Files & Native Dialogs
+
+bool exportThemeToFile(const EditorState& state, const std::string& filePath, std::string& outError)
+{
+    filesystem::path outPath = fromUtf8(filePath.c_str());
+    if (outPath.extension().empty())
+        outPath.replace_extension(".json");
+
+    json doc = json::object();
+    doc["cuteeThemeVersion"] = 1;
+    doc["basePreset"] = presetToString(state.theme.preset);
+    doc["colors"] = serializeColorsObject(state.theme.colors);
+
+    std::ofstream out(outPath, std::ios::binary);
+    if (!out)
+    {
+        outError = "Could not write theme file :c";
+        return false;
+    }
+
+    out << doc.dump(2) << '\n';
+    return true;
+}
+
+bool importThemeFromFile(EditorState& state, const std::string& filePath, std::string& outError)
+{
+    filesystem::path inPath = fromUtf8(filePath.c_str());
+    std::ifstream in(inPath, std::ios::binary);
+    if (!in)
+    {
+        outError = "Could not open theme file :c";
+        return false;
+    }
+
+    try
+    {
+        std::ostringstream ss;
+        ss << in.rdbuf();
+        json doc = json::parse(ss.str());
+        if (!doc.is_object() || !doc.contains("colors") || !doc["colors"].is_object())
+        {
+            outError = "Invalid theme JSON (missing 'colors' object) :c";
+            return false;
+        }
+
+        // Start from Twilight Dark or basePreset so older partial themes still have clean fallbacks
+        std::string baseStr = doc.value("basePreset", std::string("twilight_dark"));
+        CuteeColors loaded = (baseStr == "cutee_light") ? makeCuteeLightColors() : makeTwilightDarkColors();
+        applyColorsFromJsonObject(doc["colors"], loaded);
+
+        state.theme.preset = ThemePreset::Custom;
+        state.theme.colors = loaded;
+        return true;
+    }
+    catch (const std::exception& ex)
+    {
+        outError = std::string("Theme JSON error: ") + ex.what();
+        return false;
+    }
+}
+
+static const SDL_DialogFileFilter kThemeFileFilters[] = {
+    { "CuteeBlocks Theme (*.json)", "json" },
+    { "All Files (*.*)", "*" }
+};
+
+static filesystem::path getThemesDefaultDir()
+{
+    filesystem::path themesDir = findAppRootDir() / "Themes";
+    std::error_code ec;
+    filesystem::create_directories(themesDir, ec);
+    return themesDir;
+}
+
+// SDL3 may call this from a background dialog thread, so store the chosen path under a mutex
+static void SDLCALL onThemeImportDialogDone(void* userdata, const char* const* filelist, int)
+{
+    EditorState* state = static_cast<EditorState*>(userdata);
+    if (!state || !state->themeDialogMutex || !filelist || !filelist[0] || !filelist[0][0])
+        return;
+
+    SDL_LockMutex(state->themeDialogMutex);
+    state->pendingThemeAction = EditorState::PendingThemeDialog::Import;
+    state->pendingThemePath = filelist[0];
+    SDL_UnlockMutex(state->themeDialogMutex);
+}
+
+static void SDLCALL onThemeExportDialogDone(void* userdata, const char* const* filelist, int)
+{
+    EditorState* state = static_cast<EditorState*>(userdata);
+    if (!state || !state->themeDialogMutex || !filelist || !filelist[0] || !filelist[0][0])
+        return;
+
+    SDL_LockMutex(state->themeDialogMutex);
+    state->pendingThemeAction = EditorState::PendingThemeDialog::Export;
+    state->pendingThemePath = filelist[0];
+    SDL_UnlockMutex(state->themeDialogMutex);
+}
+
+void openThemeImportDialog(EditorState& state)
+{
+    if (!state.themeDialogMutex)
+        state.themeDialogMutex = SDL_CreateMutex();
+
+    std::string defLoc = toUtf8(getThemesDefaultDir() / "");
+    SDL_ShowOpenFileDialog(onThemeImportDialogDone, &state, state.mainWindow,
+        kThemeFileFilters, 2, defLoc.c_str(), false);
+}
+
+void openThemeExportDialog(EditorState& state)
+{
+    if (!state.themeDialogMutex)
+        state.themeDialogMutex = SDL_CreateMutex();
+
+    std::string defLoc = toUtf8(getThemesDefaultDir() / "my_theme.json");
+    SDL_ShowSaveFileDialog(onThemeExportDialogDone, &state, state.mainWindow,
+        kThemeFileFilters, 2, defLoc.c_str());
+}
+
+void pollThemeDialogs(EditorState& state)
+{
+    if (!state.themeDialogMutex)
+        return;
+
+    EditorState::PendingThemeDialog action = EditorState::PendingThemeDialog::None;
+    std::string path;
+
+    SDL_LockMutex(state.themeDialogMutex);
+    if (state.pendingThemeAction != EditorState::PendingThemeDialog::None)
+    {
+        action = state.pendingThemeAction;
+        path = std::move(state.pendingThemePath);
+        state.pendingThemeAction = EditorState::PendingThemeDialog::None;
+        state.pendingThemePath.clear();
+    }
+    SDL_UnlockMutex(state.themeDialogMutex);
+
+    if (action == EditorState::PendingThemeDialog::Import)
+    {
+        std::string err;
+        if (importThemeFromFile(state, path, err))
+        {
+            applyCuteeTheme(state);
+            saveAppSettings(state);
+            state.buildStatusText = "Loaded custom theme! :D";
+            state.buildStatusError = false;
+            state.buildStatusTimestamp = SDL_GetTicks();
+        }
+        else
+        {
+            state.buildStatusText = err;
+            state.buildStatusError = true;
+            state.buildStatusTimestamp = SDL_GetTicks();
+        }
+    }
+    else if (action == EditorState::PendingThemeDialog::Export)
+    {
+        std::string err;
+        if (exportThemeToFile(state, path, err))
+        {
+            state.buildStatusText = "Exported theme! :D";
+            state.buildStatusError = false;
+            state.buildStatusTimestamp = SDL_GetTicks();
+        }
+        else
+        {
+            state.buildStatusText = err;
+            state.buildStatusError = true;
+            state.buildStatusTimestamp = SDL_GetTicks();
+        }
+    }
+}
+
+#pragma endregion

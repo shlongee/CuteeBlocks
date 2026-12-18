@@ -1,0 +1,408 @@
+{
+  "blocks": [
+    {
+      "arguments": [],
+      "firstChildId": -1,
+      "id": 0,
+      "nextId": 1,
+      "parentId": -1,
+      "prevId": -1,
+      "templateId": "cpp.on_launch",
+      "x": 48.0,
+      "y": 36.0
+    },
+    {
+      "arguments": [
+        "800",
+        "450",
+        "Epic Game :3"
+      ],
+      "firstChildId": -1,
+      "id": 1,
+      "nextId": 2,
+      "parentId": -1,
+      "prevId": 0,
+      "templateId": "raylib.init_window",
+      "x": 48.0,
+      "y": 84.0
+    },
+    {
+      "arguments": [
+        "60"
+      ],
+      "firstChildId": -1,
+      "id": 2,
+      "nextId": 3,
+      "parentId": -1,
+      "prevId": 1,
+      "templateId": "raylib.set_target_fps",
+      "x": 48.0,
+      "y": 128.0
+    },
+    {
+      "arguments": [
+        "x",
+        "400"
+      ],
+      "firstChildId": -1,
+      "id": 3,
+      "nextId": 4,
+      "parentId": -1,
+      "prevId": 2,
+      "templateId": "cpp.var_float",
+      "x": 48.0,
+      "y": 172.0
+    },
+    {
+      "arguments": [
+        "y",
+        "225"
+      ],
+      "firstChildId": -1,
+      "id": 4,
+      "nextId": 5,
+      "parentId": -1,
+      "prevId": 3,
+      "templateId": "cpp.var_float",
+      "x": 48.0,
+      "y": 216.0
+    },
+    {
+      "arguments": [
+        "coinX",
+        "600"
+      ],
+      "firstChildId": -1,
+      "id": 5,
+      "nextId": 6,
+      "parentId": -1,
+      "prevId": 4,
+      "templateId": "cpp.var_float",
+      "x": 48.0,
+      "y": 260.0
+    },
+    {
+      "arguments": [
+        "coinY",
+        "225"
+      ],
+      "firstChildId": -1,
+      "id": 6,
+      "nextId": 7,
+      "parentId": -1,
+      "prevId": 5,
+      "templateId": "cpp.var_float",
+      "x": 48.0,
+      "y": 304.0
+    },
+    {
+      "arguments": [
+        "score",
+        "0"
+      ],
+      "firstChildId": -1,
+      "id": 7,
+      "nextId": 8,
+      "parentId": -1,
+      "prevId": 6,
+      "templateId": "cpp.var_int",
+      "x": 48.0,
+      "y": 348.0
+    },
+    {
+      "arguments": [],
+      "firstChildId": 9,
+      "id": 8,
+      "nextId": 28,
+      "parentId": -1,
+      "prevId": 7,
+      "templateId": "raylib.while_open",
+      "x": 48.0,
+      "y": 392.0
+    },
+    {
+      "arguments": [
+        "KEY_UP"
+      ],
+      "firstChildId": 10,
+      "id": 9,
+      "nextId": 11,
+      "parentId": 8,
+      "prevId": -1,
+      "templateId": "raylib.if_key_down",
+      "x": 72.0,
+      "y": 436.0
+    },
+    {
+      "arguments": [
+        "x",
+        "5"
+      ],
+      "firstChildId": -1,
+      "id": 10,
+      "nextId": -1,
+      "parentId": 9,
+      "prevId": -1,
+      "templateId": "cpp.add_assign",
+      "x": 96.0,
+      "y": 480.0
+    },
+    {
+      "arguments": [
+        "KEY_A"
+      ],
+      "firstChildId": 12,
+      "id": 11,
+      "nextId": 13,
+      "parentId": 8,
+      "prevId": 9,
+      "templateId": "raylib.if_key_down",
+      "x": 72.0,
+      "y": 546.0
+    },
+    {
+      "arguments": [
+        "x",
+        "-5"
+      ],
+      "firstChildId": -1,
+      "id": 12,
+      "nextId": -1,
+      "parentId": 11,
+      "prevId": -1,
+      "templateId": "cpp.add_assign",
+      "x": 96.0,
+      "y": 590.0
+    },
+    {
+      "arguments": [
+        "KEY_W"
+      ],
+      "firstChildId": 14,
+      "id": 13,
+      "nextId": 15,
+      "parentId": 8,
+      "prevId": 11,
+      "templateId": "raylib.if_key_down",
+      "x": 72.0,
+      "y": 656.0
+    },
+    {
+      "arguments": [
+        "y",
+        "-5"
+      ],
+      "firstChildId": -1,
+      "id": 14,
+      "nextId": -1,
+      "parentId": 13,
+      "prevId": -1,
+      "templateId": "cpp.add_assign",
+      "x": 96.0,
+      "y": 700.0
+    },
+    {
+      "arguments": [
+        "KEY_S"
+      ],
+      "firstChildId": 16,
+      "id": 15,
+      "nextId": 17,
+      "parentId": 8,
+      "prevId": 13,
+      "templateId": "raylib.if_key_down",
+      "x": 72.0,
+      "y": 766.0
+    },
+    {
+      "arguments": [
+        "y",
+        "5"
+      ],
+      "firstChildId": -1,
+      "id": 16,
+      "nextId": -1,
+      "parentId": 15,
+      "prevId": -1,
+      "templateId": "cpp.add_assign",
+      "x": 96.0,
+      "y": 810.0
+    },
+    {
+      "arguments": [
+        "CheckCollisionCircles({x, y}, 40, {coinX, coinY}, 20)"
+      ],
+      "firstChildId": 18,
+      "id": 17,
+      "nextId": 21,
+      "parentId": 8,
+      "prevId": 15,
+      "templateId": "cpp.if",
+      "x": 72.0,
+      "y": 876.0
+    },
+    {
+      "arguments": [
+        "score",
+        "1"
+      ],
+      "firstChildId": -1,
+      "id": 18,
+      "nextId": 19,
+      "parentId": 17,
+      "prevId": -1,
+      "templateId": "cpp.add_assign",
+      "x": 96.0,
+      "y": 920.0
+    },
+    {
+      "arguments": [
+        "coinX",
+        "60",
+        "740"
+      ],
+      "firstChildId": -1,
+      "id": 19,
+      "nextId": 20,
+      "parentId": 17,
+      "prevId": 18,
+      "templateId": "raylib.get_random_value",
+      "x": 96.0,
+      "y": 964.0
+    },
+    {
+      "arguments": [
+        "coinY",
+        "60",
+        "390"
+      ],
+      "firstChildId": -1,
+      "id": 20,
+      "nextId": -1,
+      "parentId": 17,
+      "prevId": 19,
+      "templateId": "raylib.get_random_value",
+      "x": 96.0,
+      "y": 1008.0
+    },
+    {
+      "arguments": [],
+      "firstChildId": -1,
+      "id": 21,
+      "nextId": 22,
+      "parentId": 8,
+      "prevId": 17,
+      "templateId": "raylib.begin_drawing",
+      "x": 72.0,
+      "y": 1074.0
+    },
+    {
+      "arguments": [
+        "RAYWHITE"
+      ],
+      "firstChildId": -1,
+      "id": 22,
+      "nextId": 23,
+      "parentId": 8,
+      "prevId": 21,
+      "templateId": "raylib.clear_background",
+      "x": 72.0,
+      "y": 1118.0
+    },
+    {
+      "arguments": [
+        "coinX",
+        "coinY",
+        "20",
+        "GOLD"
+      ],
+      "firstChildId": -1,
+      "id": 23,
+      "nextId": 24,
+      "parentId": 8,
+      "prevId": 22,
+      "templateId": "raylib.draw_circle",
+      "x": 72.0,
+      "y": 1162.0
+    },
+    {
+      "arguments": [
+        "x",
+        "y",
+        "40",
+        "MAGENTA"
+      ],
+      "firstChildId": -1,
+      "id": 24,
+      "nextId": 25,
+      "parentId": 8,
+      "prevId": 23,
+      "templateId": "raylib.draw_circle",
+      "x": 72.0,
+      "y": 1206.0
+    },
+    {
+      "arguments": [
+        "Use WASD to catch the coin!",
+        "20",
+        "20",
+        "22",
+        "DARKGRAY"
+      ],
+      "firstChildId": -1,
+      "id": 25,
+      "nextId": 26,
+      "parentId": 8,
+      "prevId": 24,
+      "templateId": "raylib.draw_text",
+      "x": 72.0,
+      "y": 1250.0
+    },
+    {
+      "arguments": [
+        "Score",
+        "score",
+        "20",
+        "50",
+        "24",
+        "ORANGE"
+      ],
+      "firstChildId": -1,
+      "id": 26,
+      "nextId": 27,
+      "parentId": 8,
+      "prevId": 25,
+      "templateId": "raylib.draw_text_number",
+      "x": 72.0,
+      "y": 1294.0
+    },
+    {
+      "arguments": [],
+      "firstChildId": -1,
+      "id": 27,
+      "nextId": -1,
+      "parentId": 8,
+      "prevId": 26,
+      "templateId": "raylib.end_drawing",
+      "x": 72.0,
+      "y": 1338.0
+    },
+    {
+      "arguments": [],
+      "firstChildId": -1,
+      "id": 28,
+      "nextId": -1,
+      "parentId": -1,
+      "prevId": 8,
+      "templateId": "raylib.close_window",
+      "x": 48.0,
+      "y": 1404.0
+    }
+  ],
+  "camera": {
+    "x": -34.19999694824219,
+    "y": 48.000030517578125,
+    "zoom": 1.0
+  },
+  "cuteeProjectVersion": 1
+}

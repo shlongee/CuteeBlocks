@@ -9,6 +9,8 @@
 
 #pragma region State
 
+struct CuteeColors;
+
 // One text undo/redo snapshot for the currently edited argument pill
 struct PillTextUndoEntry
 {
@@ -30,6 +32,7 @@ struct ReadoutStyle
 	ImU32 textColor = 0;
 	ImU32 selectionColor = 0;
 	ImU32 caretColor = 0;
+	ImU32 placeholderColor = 0;
 	const char* emptyPlaceholder = "";
 	bool boldText = false;
 	bool centerWhenFits = false; // Centers text inside canvas pills when there's extra room
@@ -101,6 +104,7 @@ bool drawFloatingFieldPopup(
 	FieldPopupState& popup,
 	const FieldSpec& field,
 	std::string& value,
+	const CuteeColors& colors,
 	bool mouseInputsEnabled,
 	int maxUndoSteps,
 	const std::vector<std::string>& declaredVars,

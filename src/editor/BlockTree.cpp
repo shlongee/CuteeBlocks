@@ -3,6 +3,7 @@
 // link:HOW_IT_WORKS.md:How%20Blocks%20Form%20a%20Tree
 
 #include "BlockTree.h"
+#include "ProjectIO.h"
 #include <algorithm>
 #include <cmath>
 #include <imgui_internal.h> // Needed for ImGui::ClearActiveID() when deleting or undoing an actively edited block
@@ -49,6 +50,7 @@ void markCodeNeedToUpdate(EditorState& state)
     state.codeCache.needToUpdate = true;
     if (!state.buildStatusError)
         state.buildStatusText.clear();
+    markProjectDirty(state);
 }
 
 #pragma endregion

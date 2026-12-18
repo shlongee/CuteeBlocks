@@ -4,6 +4,8 @@
 #include "BlockCanvasRenderer.h"
 #include "Compiler.h"
 #include "CuteeUtils.h"
+#include "CuteeTheme.h"
+#include "ProjectIO.h"
 #include "Packs.h"
 #include "VirtualInputs.h"
 #include <SDL3/SDL.h>
@@ -202,6 +204,36 @@ struct EditorState
 
     // --- Missing toolchain auto-download popup ---
     SetupDownloadState setupDownload;
+
+    // --- Main Window, Settings & Custom Theme ---
+    SDL_Window* mainWindow = nullptr;
+    CuteeThemeState theme;
+    bool showCanvasGrid = true;
+    std::string lastProjectPath;
+    bool settingsModalOpen = false;
+    std::string themeColorSearch;
+
+    enum class PendingThemeDialog { None, Import, Export };
+    SDL_Mutex* themeDialogMutex = nullptr;
+    PendingThemeDialog pendingThemeAction = PendingThemeDialog::None;
+    std::string pendingThemePath;
+
+    // --- Project Save / Load, Welcome Menu & Window Close Guard ---
+    std::string currentProjectPath;
+    std::string projectDisplayName = "Untitled";
+    bool projectDirty = false;
+    bool suppressDirtyTracking = false;
+
+    bool welcomeModalOpen = false;
+    bool unsavedModalOpen = false;
+    bool quitConfirmed = false;
+    PendingUnsavedAction pendingConfirmAction = PendingUnsavedAction::None;
+    PendingUnsavedAction afterSaveAction = PendingUnsavedAction::None;
+
+    enum class PendingProjectDialog { None, Open, Save, Cancelled };
+    SDL_Mutex* projectDialogMutex = nullptr;
+    PendingProjectDialog pendingProjectAction = PendingProjectDialog::None;
+    std::string pendingProjectPath;
 };
 
 #pragma endregion

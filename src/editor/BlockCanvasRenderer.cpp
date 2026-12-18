@@ -192,23 +192,24 @@ bool BlockCanvasRenderer::init()
 
 	GL_CALL(GenVertexArrays)(1, &emptyVao);
 
-	uQuadRect = GL_CALL(GetUniformLocation)(program, "uQuadRect");
-	uDisplayPos = GL_CALL(GetUniformLocation)(program, "uDisplayPos");
+	uQuadRect 	 = GL_CALL(GetUniformLocation)(program, "uQuadRect");
+	uDisplayPos  = GL_CALL(GetUniformLocation)(program, "uDisplayPos");
 	uDisplaySize = GL_CALL(GetUniformLocation)(program, "uDisplaySize");
-	uBodyRect = GL_CALL(GetUniformLocation)(program, "uBodyRect");
-	uHeaderRect = GL_CALL(GetUniformLocation)(program, "uHeaderRect");
-	uSpineRect = GL_CALL(GetUniformLocation)(program, "uSpineRect");
-	uFooterRect = GL_CALL(GetUniformLocation)(program, "uFooterRect");
-	uColor = GL_CALL(GetUniformLocation)(program, "uColor");
-	uBlockKind = GL_CALL(GetUniformLocation)(program, "uBlockKind");
-	uRadius = GL_CALL(GetUniformLocation)(program, "uRadius");
-	uFillet = GL_CALL(GetUniformLocation)(program, "uFillet");
-	uZoom = GL_CALL(GetUniformLocation)(program, "uZoom");
-	uSelected = GL_CALL(GetUniformLocation)(program, "uSelected");
-	uHovered = GL_CALL(GetUniformLocation)(program, "uHovered");
-	uDragged = GL_CALL(GetUniformLocation)(program, "uDragged");
-	uIsSnapBar = GL_CALL(GetUniformLocation)(program, "uIsSnapBar");
-	uTime = GL_CALL(GetUniformLocation)(program, "uTime");
+	uBodyRect 	 = GL_CALL(GetUniformLocation)(program, "uBodyRect");
+	uHeaderRect  = GL_CALL(GetUniformLocation)(program, "uHeaderRect");
+	uSpineRect 	 = GL_CALL(GetUniformLocation)(program, "uSpineRect");
+	uFooterRect  = GL_CALL(GetUniformLocation)(program, "uFooterRect");
+	uColor 		 = GL_CALL(GetUniformLocation)(program, "uColor");
+	uAccentColor = GL_CALL(GetUniformLocation)(program, "uAccentColor");
+	uBlockKind 	 = GL_CALL(GetUniformLocation)(program, "uBlockKind");
+	uRadius 	 = GL_CALL(GetUniformLocation)(program, "uRadius");
+	uFillet 	 = GL_CALL(GetUniformLocation)(program, "uFillet");
+	uZoom 		 = GL_CALL(GetUniformLocation)(program, "uZoom");
+	uSelected 	 = GL_CALL(GetUniformLocation)(program, "uSelected");
+	uHovered 	 = GL_CALL(GetUniformLocation)(program, "uHovered");
+	uDragged 	 = GL_CALL(GetUniformLocation)(program, "uDragged");
+	uIsSnapBar 	 = GL_CALL(GetUniformLocation)(program, "uIsSnapBar");
+	uTime 		 = GL_CALL(GetUniformLocation)(program, "uTime");
 
 	return true;
 }
@@ -267,6 +268,7 @@ void BlockCanvasRenderer::drawItem(const SdfDrawCallbackData& data, const ImVec4
 	GL_CALL(Uniform4f)(uSpineRect, it.spineRect.x, it.spineRect.y, it.spineRect.z, it.spineRect.w);
 	GL_CALL(Uniform4f)(uFooterRect, it.footerRect.x, it.footerRect.y, it.footerRect.z, it.footerRect.w);
 	GL_CALL(Uniform4f)(uColor, it.color.x, it.color.y, it.color.z, it.color.w);
+	GL_CALL(Uniform4f)(uAccentColor, it.accentColor.x, it.accentColor.y, it.accentColor.z, it.accentColor.w);
 
 	GL_CALL(Uniform1i)(uBlockKind, it.blockKind);
 	GL_CALL(Uniform1f)(uRadius, it.cornerRadius);

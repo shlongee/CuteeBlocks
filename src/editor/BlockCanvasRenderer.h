@@ -15,6 +15,7 @@ struct SdfBlockDrawItem
 	ImVec4 spineRect{};  // Used for C-shaped Containers
 	ImVec4 footerRect{}; // Used for C-shaped Containers
 	ImVec4 color{};      // RGBA normalized 0.0 .. 1.0
+	ImVec4 accentColor{ 0.0f, 1.0f, 1.0f, 1.0f }; // Outline / snap bar color from active theme
 
 	int blockKind = 0; // 0 = Statement, 1 = Container, 2 = Hat
 	float cornerRadius = 10.0f;
@@ -75,6 +76,7 @@ private:
 	int uSpineRect = -1;
 	int uFooterRect = -1;
 	int uColor = -1;
+	int uAccentColor = -1;
 	int uBlockKind = -1;
 	int uRadius = -1;
 	int uFillet = -1;

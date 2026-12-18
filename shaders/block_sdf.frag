@@ -7,6 +7,7 @@ uniform vec4  uHeaderRect;
 uniform vec4  uSpineRect;
 uniform vec4  uFooterRect;
 uniform vec4  uColor;
+uniform vec4  uAccentColor;
 uniform int   uBlockKind; // 0 = Statement, 1 = Container, 2 = Hat
 uniform float uRadius;
 uniform float uFillet;
@@ -162,7 +163,7 @@ void main()
         float aaSnap = max(fwidth(dSnap), 0.75);
         float fill   = smoothstep(aaSnap, -aaSnap, dSnap);
         if (fill < 0.004) discard;
-        fragColor = vec4(0.0, 1.0, 1.0, fill);
+        fragColor = vec4(uAccentColor.rgb, fill * uAccentColor.a);
         return;
     }
 
@@ -173,9 +174,8 @@ void main()
     float bodyMask    = smoothstep(aa, -aa, d);
     float borderThick = (uSelected > 0.5) ? (1.6 * uZoom) : ((uHovered > 0.5) ? (1.0 * uZoom) : 0.0);
     float borderMask  = (borderThick > 0.0) ? (smoothstep(aa, -aa, abs(d) - borderThick) * bodyMask) : 0.0;
-    vec3  borderCol   = mix(vec3(0.0, 1.0, 1.0), vec3(0, 1.0, 1.0), uSelected);
 
-    vec3  rgb   = mix(uColor.rgb, borderCol, borderMask);
+    vec3  rgb   = mix(uColor.rgb, uAccentColor.rgb, borderMask * uAccentColor.a);
     float alpha = bodyMask * uColor.a;
 
     if (alpha < 0.004)

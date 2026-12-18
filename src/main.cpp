@@ -18,7 +18,8 @@
 #include "CuteeTheme.h"
 #include "Editor.h"
 #include "EditorUI.h"
-#include "StarterGame.h"
+#include "ProjectIO.h"
+#include "Settings.h"
 #include <cstddef>
 #include <cstring>
 #include <string>
@@ -111,6 +112,10 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[])
         SDL_Log("Window creation failed: %s", SDL_GetError());
         return SDL_APP_FAILURE;
     }
+    else
+    {
+        app->state.mainWindow = app->window;
+    }
 
     app->glContext = SDL_GL_CreateContext(app->window);
     if (!app->glContext)
@@ -130,7 +135,8 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[])
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.IniFilename = nullptr;
 
-    applyCuteeTheme(dpiScale);
+    loadAppSettings(app->state);
+    applyCuteeTheme(app->state, dpiScale);
 
     // First font added becomes ImGui's default UI font
     app->state.uiFont = addEmbeddedImGuiFont(io, kUiFontTtf, kUiFontTtfSize, 16.0f);
@@ -161,7 +167,8 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[])
     }
 
     initCodeEditor(app->state);
-    spawnStarterBlocks(app->state);
+    createNewBlankProject(app->state);
+    app->state.welcomeModalOpen = true; // Show launch menu (Continue / New / Open / Starter)
 
     return SDL_APP_CONTINUE;
 }
@@ -175,12 +182,17 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event)
     if (app->sdlImGuiInitialized)
         ImGui_ImplSDL3_ProcessEvent(event);
 
-    if (event->type == SDL_EVENT_QUIT)
+    if (event->type == SDL_EVENT_QUIT ||
+        (event->type == SDL_EVENT_WINDOW_CLOSE_REQUESTED &&
+            app->window && event->window.windowID == SDL_GetWindowID(app->window)))
+    {
+        if (app->state.projectDirty && !app->state.quitConfirmed)
+        {
+            requestProjectAction(app->state, PendingUnsavedAction::QuitApp);
+            return SDL_APP_CONTINUE;
+        }
         return SDL_APP_SUCCESS;
-
-    if (event->type == SDL_EVENT_WINDOW_CLOSE_REQUESTED &&
-        app->window && event->window.windowID == SDL_GetWindowID(app->window))
-        return SDL_APP_SUCCESS;
+    }
 
     return SDL_APP_CONTINUE;
 }
@@ -190,6 +202,9 @@ SDL_AppResult SDL_AppIterate(void* appstate)
     AppContext* app = static_cast<AppContext*>(appstate);
     if (!app || !app->window || !app->glContext)
         return SDL_APP_CONTINUE;
+
+    if (app->state.quitConfirmed)
+        return SDL_APP_SUCCESS;
 
     updateSetupPlaque(app->state);
 
@@ -204,7 +219,7 @@ SDL_AppResult SDL_AppIterate(void* appstate)
 
     ImGui::Render();
 
-    BlockCanvasRenderer::clearScreen(app->window, hexVec4(0x000030));
+    BlockCanvasRenderer::clearScreen(app->window, app->state.theme.colors.canvasBg);
 
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
     SDL_GL_SwapWindow(app->window);

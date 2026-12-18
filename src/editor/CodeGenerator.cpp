@@ -187,12 +187,14 @@ void applyCompilerErrorMarkers(EditorState& state, const std::string& fullLog)
         if (!isError && !isWarn)
             continue;
 
-        ImU32 badgeCol = isError ? hexU32(0xFF0000) : hexU32(0xFFFF00);
-        ImU32 lineBg = isError ? hexU32(0xFF0000, 0x80) : hexU32(0xFFFF00, 0x40);
+        // TextEditor::AddMarker uses 0-based line indices while GCC outputs 1-based line numbers
+        int markerLine = lineNum - 1;
+        ImU32 badgeCol = isError ? vec4ToU32(withAlpha(state.theme.colors.statusError, 0.55f)) : vec4ToU32(withAlpha(state.theme.colors.statusWarning, 0.45f));
+        ImU32 lineBg = isError ? vec4ToU32(withAlpha(state.theme.colors.statusError, 0.35f)) : vec4ToU32(withAlpha(state.theme.colors.statusWarning, 0.20f));
 
         size_t msgPos = line.find(isError ? "error:" : "warning:");
         std::string msg = (msgPos != std::string::npos) ? line.substr(msgPos) : line;
-        state.codeEditor.AddMarker(lineNum, badgeCol, lineBg, msg, msg);
+        state.codeEditor.AddMarker(markerLine, badgeCol, lineBg, msg, msg);
     }
 }
 
