@@ -113,6 +113,9 @@ static void drawTopToolbar(EditorState& state)
         if (ImGui::MenuItem("Load Starter Mini-Game"))
             requestProjectAction(state, PendingUnsavedAction::LoadStarter);
 
+        if (ImGui::MenuItem("Open Game Folder"))
+            openGameOutputFolder();
+
         ImGui::Separator();
 
         if (ImGui::MenuItem("Exit", "Alt+F4"))
@@ -865,7 +868,7 @@ static void drawSetupPlaqueModal(EditorState& state)
     SDL_LockMutex(state.setupDownload.mutex);
     SetupPlaqueMode mode = state.setupDownload.mode;
     bool needCompiler = state.setupDownload.needCompiler;
-    bool needRaylib = state.setupDownload.needRaylib;
+    std::vector<SdkSpec> missingSdks = state.setupDownload.missingSdks;
     bool folderExists = state.setupDownload.folderExists;
     std::string errorMsg = state.setupDownload.errorMessage;
     std::vector<DownloadItemProgress> items = state.setupDownload.items;
@@ -894,12 +897,19 @@ static void drawSetupPlaqueModal(EditorState& state)
             ImGui::TextColored(tc.statusWarning, "Missing tools :c");
             ImGui::Spacing();
 
-            if (needCompiler && needRaylib)
-                ImGui::TextWrapped("Required Compiler and Raylib library not found, click Download to auto-download them :3");
+            std::string sdkNames;
+            for (size_t i = 0; i < missingSdks.size(); i++)
+            {
+                if (i > 0) sdkNames += ", ";
+                sdkNames += missingSdks[i].displayName;
+            }
+
+            if (needCompiler && !sdkNames.empty())
+                ImGui::TextWrapped("Required Compiler and %s not found, click Download to auto-download them :3", sdkNames.c_str());
             else if (needCompiler)
                 ImGui::TextWrapped("Required Compiler not found, click Download to auto-download it :3");
             else
-                ImGui::TextWrapped("Required Raylib library not found, click Download to auto-download it :3");
+                ImGui::TextWrapped("Required %s not found, click Download to auto-download it :3", sdkNames.c_str());
 
             ImGui::Spacing();
             if (!folderExists)

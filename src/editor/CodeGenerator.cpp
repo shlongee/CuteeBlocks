@@ -203,18 +203,18 @@ void triggerBuildAndRun(EditorState& state)
     std::vector<std::string> usedPackIds = collectUsedPackIds(state);
     PackBuildRequirements requirements = gatherPackBuildRequirements(state.packs, usedPackIds);
 
-    ToolchainStatus status = checkToolchainStatus();
+    ToolchainStatus status = checkToolchainStatus(requirements.requiredSdks);
     bool missingCompiler = !status.hasCompiler;
-    bool missingRaylib = requirements.needsRaylib && !status.hasRayLib;
+    bool missingAnySdk = !status.missingSdks.empty();
 
-    if (missingCompiler || missingRaylib)
+    if (missingCompiler || missingAnySdk)
     {
         if (!state.setupDownload.mutex)
             state.setupDownload.mutex = SDL_CreateMutex();
 
         SDL_LockMutex(state.setupDownload.mutex);
         state.setupDownload.needCompiler = missingCompiler;
-        state.setupDownload.needRaylib = missingRaylib;
+        state.setupDownload.missingSdks = status.missingSdks;
         state.setupDownload.folderExists = status.folderExists;
         state.setupDownload.errorMessage.clear();
         state.setupDownload.finishedSuccess = false;
@@ -228,8 +228,8 @@ void triggerBuildAndRun(EditorState& state)
     BuildConfig config;
     config.cppSource = state.codeCache.fullSource;
     config.linkFlags = requirements.linkFlagsWindows;
-    config.needsRaylib = requirements.needsRaylib;
-    config.writeWindowHelper = requirements.writeWindowHelper;
+    config.requiredSdks = requirements.requiredSdks;
+    config.helperFiles = requirements.helperFiles;
     config.windowedApp = requirements.windowedApp;
 
     BuildResult result = buildAndRunCpp(config, state.runningGameProcess);

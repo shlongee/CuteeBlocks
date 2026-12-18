@@ -245,6 +245,71 @@ static PresetMap parsePresetsMap(const json& doc)
 	return presets;
 }
 
+static std::vector<SdkSpec> parseRequiredSdks(const json& doc)
+{
+	std::vector<SdkSpec> sdks;
+	if (!doc.contains("requiredSdks") || !doc["requiredSdks"].is_array())
+		return sdks;
+
+	for (const json& item : doc["requiredSdks"])
+	{
+		if (!item.is_object())
+			continue;
+
+		SdkSpec sdk;
+		sdk.id = item.value("id", "");
+		sdk.displayName = item.value("displayName", sdk.id);
+		sdk.verifyHeader = item.value("verifyHeader", "");
+		sdk.verifyLib = item.value("verifyLib", "");
+		sdk.githubRepo = item.value("githubRepo", "");
+		sdk.urlPattern = item.value("urlPattern", "");
+		sdk.assetContains = item.value("assetContains", "");
+		sdk.assetExt = item.value("assetExt", ".zip");
+		sdk.fallbackUrl = item.value("fallbackUrl", "");
+
+		if (!sdk.id.empty() && !sdk.verifyHeader.empty())
+			sdks.push_back(std::move(sdk));
+	}
+	return sdks;
+}
+
+static std::vector<HelperFileSpec> parseHelperFiles(const json& doc)
+{
+	std::vector<HelperFileSpec> helpers;
+	if (!doc.contains("helperFiles") || !doc["helperFiles"].is_array())
+		return helpers;
+
+	for (const json& item : doc["helperFiles"])
+	{
+		if (!item.is_object())
+			continue;
+
+		HelperFileSpec hf;
+		hf.filename = item.value("filename", "");
+		if (hf.filename.empty())
+			continue;
+
+		if (item.contains("content") && item["content"].is_string())
+		{
+			hf.content = item["content"].get<std::string>();
+		}
+		else if (item.contains("lines") && item["lines"].is_array())
+		{
+			for (const json& line : item["lines"])
+			{
+				if (line.is_string())
+				{
+					hf.content += line.get<std::string>();
+					hf.content.push_back('\n');
+				}
+			}
+		}
+
+		helpers.push_back(std::move(hf));
+	}
+	return helpers;
+}
+
 static bool parsePackFromJsonText(const std::string& jsonText, const std::string& sourceLabel,
 	BlockPack& outPack, std::vector<BlockTemplate>& outTemplates,
 	std::string& outError)
@@ -264,9 +329,9 @@ static bool parsePackFromJsonText(const std::string& jsonText, const std::string
 		outPack.version = document.value("version", "1.0");
 		outPack.description = document.value("description", "");
 		outPack.order = document.value("order", 100);
-		outPack.needsRaylib = document.value("needsRaylib", false);
-		outPack.writeWindowHelper = document.value("writeWindowHelper", false);
 		outPack.windowedApp = document.value("windowedApp", false);
+		outPack.requiredSdks = parseRequiredSdks(document);
+		outPack.helperFiles = parseHelperFiles(document);
 		outPack.includes = parseStringArray(document, "includes");
 		outPack.linkFlagsWindows = parseStringArray(document, "linkFlagsWindows");
 		outPack.linkFlagsWeb = parseStringArray(document, "linkFlagsWeb");
@@ -475,9 +540,23 @@ PackBuildRequirements gatherPackBuildRequirements(const std::vector<BlockPack>& 
 		if (std::find(usedPackIds.begin(), usedPackIds.end(), pack.id) == usedPackIds.end())
 			continue;
 
-		requirements.needsRaylib = requirements.needsRaylib || pack.needsRaylib;
-		requirements.writeWindowHelper = requirements.writeWindowHelper || pack.writeWindowHelper;
 		requirements.windowedApp = requirements.windowedApp || pack.windowedApp;
+
+		for (const SdkSpec& sdk : pack.requiredSdks)
+		{
+			bool alreadyAdded = std::any_of(requirements.requiredSdks.begin(), requirements.requiredSdks.end(),
+				[&](const SdkSpec& existing) { return existing.id == sdk.id; });
+			if (!alreadyAdded)
+				requirements.requiredSdks.push_back(sdk);
+		}
+
+		for (const HelperFileSpec& hf : pack.helperFiles)
+		{
+			bool alreadyAdded = std::any_of(requirements.helperFiles.begin(), requirements.helperFiles.end(),
+				[&](const HelperFileSpec& existing) { return existing.filename == hf.filename; });
+			if (!alreadyAdded)
+				requirements.helperFiles.push_back(hf);
+		}
 
 		for (const std::string& inc : pack.includes)
 			pushUnique(requirements.includes, inc);

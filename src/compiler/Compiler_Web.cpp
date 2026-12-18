@@ -1,11 +1,11 @@
 #include "Compiler.h"
 
 // Cross-platform fallback / future WebAssembly compiler backend :3
-// Keeps Windows-only header (<windows.h>, >winhttp.h>) completely out of Web/Linux/macOS/Android builds
+// Keeps Windows-only headers (<windows.h>, <winhttp.h>) completely out of Web/Linux/macOS/Android builds
 
-ToolchainStatus checkToolchainStatus()
+ToolchainStatus checkToolchainStatus(const std::vector<SdkSpec>&)
 {
-	return { true, true, true };
+	return { true, true,{} };
 }
 
 void startToolchainDownload(SetupDownloadState& download)
@@ -31,4 +31,8 @@ BuildResult buildAndRunCpp(const BuildConfig& config, SDL_Process*&)
 		"Web/cross-platform compiler backend coming soon!",
 		""
 	};
+}
+
+void openGameOutputFolder()
+{
 }

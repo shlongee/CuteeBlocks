@@ -1,38 +1,40 @@
+// Compiler.h : Generic compiler/SDK status, auto-downloader, build runner, and output folder launcher
 #pragma once
 
+#include "Packs.h"
 #include <SDL3/SDL.h>
 #include <string>
 #include <vector>
 
 #pragma region Data Types
 
-// Dynamic build configuration gathered from whichever JSON Packs are used on the canvas! :D
+// Dynamic build configuration gathered from whichever JSON packs are used on the canvas
 struct BuildConfig
 {
 	std::string cppSource;
 	std::vector<std::string> linkFlags;
-	bool needsRaylib = false;
-	bool writeWindowHelper = false;
+	std::vector<SdkSpec> requiredSdks;
+	std::vector<HelperFileSpec> helperFiles;
 	bool windowedApp = false;
 };
 
-// Result returned after compiling & launching the generated C++ project :>
+// Result returned after compiling & launching the generated C++ project
 struct BuildResult
 {
 	bool success = false;
-	std::string statusText; // Short 1-line message for the bottom status bar
-	std::string fullLog; // Full compiler output (goes to VS Output window / comsole)
+	std::string statusText; // Short 1-line summary for the bottom status bar
+	std::string fullLog;    // Full compiler output (logged to VS Output window)
 };
 
-// Tells the UI what exists inside "Compilers+Libraries/" right now 
+// Tells the UI whether g++ and all required pack SDKs exist inside "Compilers+Libraries/"
 struct ToolchainStatus
 {
 	bool folderExists = false;
 	bool hasCompiler = false;
-	bool hasRayLib = false;
+	std::vector<SdkSpec> missingSdks;
 };
 
-// Defines current Plaque shown by the "missing-tools" popup
+// Current screen shown by the "missing tools" modal
 enum class SetupPlaqueMode
 {
 	None,
@@ -41,11 +43,11 @@ enum class SetupPlaqueMode
 	Error
 };
 
-// Beautiful live download/extraction progress for a single item (e.g. w64devkit or Raylib)
+// Live download/extraction progress for a single item (e.g. w64devkit or an SDK)
 struct DownloadItemProgress
 {
-	std::string name;	   // "Compiler (w64devkit)" or "Raylib"
-	std::string phase;	   // "Starting...", "Downloading", "Extracting...", "Done! :D"
+	std::string name;      // e.g. "Compiler (w64devkit)" or "Raylib"
+	std::string phase;     // "Starting...", "Downloading", "Extracting...", "Done! :D"
 	float progress = 0.0f; // 0.0f .. 1.0f
 	Uint64 bytesDone = 0;
 	Uint64 bytesTotal = 0;
@@ -59,7 +61,7 @@ struct SetupDownloadState
 
 	SetupPlaqueMode mode = SetupPlaqueMode::None;
 	bool needCompiler = false;
-	bool needRaylib = false;
+	std::vector<SdkSpec> missingSdks;
 	bool folderExists = false;
 	bool cancelRequested = false;
 	bool finishedSuccess = false;
@@ -72,19 +74,22 @@ struct SetupDownloadState
 
 #pragma region Public Functions
 
-// Check whether "Compilers+Libraries" exists and has both a C++ compiler and Raylib
-ToolchainStatus checkToolchainStatus();
+// Check whether "Compilers+Libraries" exists and has g++ plus every SDK in `requiredSdks`
+ToolchainStatus checkToolchainStatus(const std::vector<SdkSpec>& requiredSdks);
 
-// Start background thread to download & extract missing compiler/Raylib into "Compilers+Libraries"
+// Start background thread to download & extract missing compiler/SDKs into "Compilers+Libraries"
 void startToolchainDownload(SetupDownloadState& download);
 
-// Signal background thread to stop (Waits for it to finish cleanly if needed)
+// Signal background thread to stop and wait cleanly for it
 void cancelToolchainDownload(SetupDownloadState& download);
 
 // Poll thread progress every frame; returns true when download finishes successfully
 bool pollToolchainDownload(SetupDownloadState& download);
 
-// Save 'config.cppSource' to "Your Project/main.cpp", compile with pack flags, and launch "Your Project/Game.exe"
+// Write helper files + main.cpp into "Your Project/", compile with pack flags, and launch Game.exe
 BuildResult buildAndRunCpp(const BuildConfig& config, SDL_Process*& runningGameProcess);
+
+// Ensure "Your Project/" exists and open it in the OS file explorer
+void openGameOutputFolder();
 
 #pragma endregion

@@ -4,8 +4,6 @@
   "version": "1.0",
   "description": "Core C++ variables, math, comparisons, loops & custom code blocks :3",
   "order": 1,
-  "needsRaylib": false,
-  "writeWindowHelper": false,
   "windowedApp": false,
   "includes": [],
   "linkFlagsWindows": [],

@@ -4,8 +4,6 @@
   "version": "1.0",
   "description": "Classic Scratch-inspired Control, Motion, Looks & Math blocks compiled to native C++ :3",
   "order": 2,
-  "needsRaylib": false,
-  "writeWindowHelper": false,
   "windowedApp": false,
   "includes": [
     "<iostream>",
