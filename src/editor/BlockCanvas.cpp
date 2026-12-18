@@ -1,4 +1,4 @@
-// BlockCanvas.cpp : Canvas camera, dot grid, SDF block drawing, pill editing, RMB menus, and input
+// BlockCanvas.cpp : Canvas camera, dot grid, SDF block drawing, pill editing, marquee select, RMB menus, and input
 // link:HOW_IT_WORKS.md:Dragging%20and%20Snapping
 
 #include "BlockCanvas.h"
@@ -41,8 +41,6 @@ static void initPopupSelectionForActiveArg(EditorState& state, int blockId, int 
         ? int(b->arguments[argumentIndex].size())
         : 0;
 
-    // In physical-keyboard-only mode, select all text so typing replaces immediately
-    // In Mouse Keys mode, place caret at the end so calculator/keyboard buttons append cleanly
     if (state.mouseInputsEnabled)
     {
         state.fieldPopup.cursorPos = len;
@@ -58,7 +56,6 @@ static void initPopupSelectionForActiveArg(EditorState& state, int blockId, int 
 
 void startEditingArgument(EditorState& state, int blockId, int argumentIndex, ImVec2 pillMin, ImVec2 pillMax)
 {
-    // Flush any previous pill edit into Block History before starting the new pill
     if (state.editingBlockId != -1)
         commitPillUndoTracking(state);
 
@@ -179,7 +176,7 @@ static void drawSdfBlockAndOverlay(ImDrawList* drawList, EditorState& state, Blo
         bool isEditingThis = (state.editingBlockId == b.id && state.editingArgumentIndex == i);
         bool isUnifiedTextPill = isEditingThis && (!isDropdown || state.fieldPopup.forceKeyboard);
         if (isUnifiedTextPill)
-            continue; // Active text pills render interactively below so caret + drag selection stay crisp
+            continue;
 
         drawList->AddRectFilled(pillMin, pillMax, hexU32(0x000040), pillRound);
         if (isEditingThis)
@@ -262,6 +259,21 @@ static void drawCanvasDotGrid(ImDrawList* drawList, const EditorState& state)
         for (float x = offsetX; x < state.canvasSize.x; x += gridStep)
             drawList->AddCircleFilled(ImVec2(state.canvasOrigin.x + x, state.canvasOrigin.y + y), dotRadius, hexU32(0x002060, 0xAA));
     }
+}
+
+static void drawMarqueeSelectionBox(ImDrawList* drawList, const EditorState& state)
+{
+    if (!state.boxSelectActive)
+        return;
+
+    ImVec2 p0 = worldToScreen(state.boxSelectStartWorld.x, state.boxSelectStartWorld.y, state);
+    ImVec2 p1 = worldToScreen(state.boxSelectEndWorld.x, state.boxSelectEndWorld.y, state);
+
+    ImVec2 rMin(std::min(p0.x, p1.x), std::min(p0.y, p1.y));
+    ImVec2 rMax(std::max(p0.x, p1.x), std::max(p0.y, p1.y));
+
+    drawList->AddRectFilled(rMin, rMax, hexU32(0x00FFFF, 0x28), 2.0f);
+    drawList->AddRect(rMin, rMax, hexU32(0x00FFFF, 0xD0), 2.0f, 0, 1.5f);
 }
 
 #pragma endregion
@@ -362,6 +374,9 @@ static void drawCanvasContextMenu(EditorState& state)
         ImGui::TextDisabled("%d blocks selected", selectedCount);
         ImGui::Separator();
 
+        if (ImGui::MenuItem("Pull Out Selected"))
+            pullOutSelectedBlocks(state);
+
         if (ImGui::MenuItem("Copy Selected", "Ctrl+C"))
             copySelectedBlocks(state);
         if (ImGui::MenuItem("Duplicate Selected", "Ctrl+D"))
@@ -456,12 +471,28 @@ static bool isMouseOverOpenPillOrPopup(const EditorState& state, ImVec2 mousePos
     return false;
 }
 
+static void resolvePendingCollapseNow(EditorState& state)
+{
+    if (state.pendingCollapseSelectId != -1)
+    {
+        selectSingleBlock(state, state.pendingCollapseSelectId);
+        state.pendingCollapseSelectId = -1;
+    }
+}
+
 static void handleCanvasInteractions(EditorState& state)
 {
     ImGuiIO& io = ImGui::GetIO();
     ImVec2 mousePos = io.MousePos;
     ImVec2 worldMouse = screenToWorld(mousePos, state);
     bool canvasFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+
+    // Resolve delayed multi-select collapse once the double-click window passes (so double-click-drag keeps multi-selection intact)
+    if (state.pendingCollapseSelectId != -1 && state.draggedId == -1 && state.pendingDragId == -1)
+    {
+        if (ImGui::GetTime() - state.pendingCollapseStartTime >= double(io.MouseDoubleClickTime))
+            resolvePendingCollapseNow(state);
+    }
 
     // Keep hover and clicks strictly inside the canvas region below the "Canvas" header bar
     bool mouseInsideCanvasArea =
@@ -471,7 +502,7 @@ static void handleCanvasInteractions(EditorState& state)
 
     // Update hover highlight
     state.hoveredId = -1;
-    if (canvasHovered && state.draggedId == -1)
+    if (canvasHovered && state.draggedId == -1 && !state.boxSelectActive)
         state.hoveredId = findTopBlockAt(state, worldMouse);
 
     // Mouse wheel zoom centered on mouse cursor
@@ -519,7 +550,9 @@ static void handleCanvasInteractions(EditorState& state)
             selectSingleBlock(state, newId);
 
             state.grabOffset = { 60.0f, BLOCK_HEIGHT * 0.5f };
+            state.draggedRoots = { { newId, state.grabOffset } };
             state.draggedId = newId;
+            state.draggedSnapBlockId = newId;
             state.hoveredId = newId;
             state.syncCodeScrollToBlockId = newId;
         }
@@ -532,26 +565,23 @@ static void handleCanvasInteractions(EditorState& state)
         ImGui::SetWindowFocus();
         stopEditingArgument(state);
 
-        if (!io.KeyShift)
-            clearSelection(state);
-
         int hitId = findTopBlockAt(state, worldMouse);
         if (Block* hitBlock = findBlock(state, hitId))
         {
-            // Alt+Click opens documentation URL in browser
             if (io.KeyAlt && !hitBlock->docUrl.empty())
             {
+                state.pendingCollapseSelectId = -1;
                 SDL_OpenURL(hitBlock->docUrl.c_str());
             }
             else
             {
-                // Check if user clicked inside an editable argument pill
                 bool clickedPill = false;
                 SDL_FPoint localClick = { worldMouse.x - hitBlock->rect.x, worldMouse.y - hitBlock->rect.y };
                 for (int i = 0; i < int(hitBlock->argumentLocalRects.size()); i++)
                 {
                     if (SDL_PointInRectFloat(&localClick, &hitBlock->argumentLocalRects[i]))
                     {
+                        state.pendingCollapseSelectId = -1;
                         openBlockPillForEdit(state, hitId, i);
                         clickedPill = true;
                         break;
@@ -560,23 +590,106 @@ static void handleCanvasInteractions(EditorState& state)
 
                 if (!clickedPill)
                 {
-                    hitBlock->selected = true;
-                    state.selectedIdLast = hitId;
+                    bool isDoubleClick = (io.MouseClickedCount[0] >= 2);
+                    if (isDoubleClick)
+                        state.pendingCollapseSelectId = -1; // Double-click preserves multi-selection for separation
+
+                    if (io.KeyShift)
+                    {
+                        state.pendingCollapseSelectId = -1;
+                        if (hitBlock->selected)
+                        {
+                            state.pendingDeselectId = hitId;
+                            state.selectedIdLast = hitId;
+                        }
+                        else
+                        {
+                            hitBlock->selected = true;
+                            state.selectedIdLast = hitId;
+                            state.pendingDeselectId = -1;
+                        }
+                    }
+                    else
+                    {
+                        state.pendingDeselectId = -1;
+                        if (hitBlock->selected && countSelectedBlocks(state) > 1)
+                        {
+                            // Keep multi-selection intact until we know if user is dragging, double-clicking, or clicking once
+                            if (!isDoubleClick)
+                                state.pendingCollapseSelectId = hitId;
+                            state.selectedIdLast = hitId;
+                        }
+                        else if (!hitBlock->selected)
+                        {
+                            state.pendingCollapseSelectId = -1;
+                            selectSingleBlock(state, hitId);
+                        }
+                        else
+                        {
+                            state.selectedIdLast = hitId;
+                        }
+                    }
+
                     state.grabOffset = { worldMouse.x - hitBlock->rect.x, worldMouse.y - hitBlock->rect.y };
                     state.pendingDragId = hitId;
-                    state.pendingDragSingle = (io.MouseClickedCount[0] >= 2);
+                    state.pendingDragSingle = isDoubleClick;
                     state.pressMousePos = mousePos;
                     state.syncCodeScrollToBlockId = hitId;
                 }
             }
         }
+        else
+        {
+            // Clicked blank canvas -> start marquee selection box
+            state.pendingCollapseSelectId = -1;
+            state.pendingDeselectId = -1;
+
+            state.boxSelectActive = true;
+            state.boxSelectAdditive = io.KeyShift;
+            state.boxSelectStartWorld = worldMouse;
+            state.boxSelectEndWorld = worldMouse;
+            state.boxSelectBaseIds.clear();
+
+            if (io.KeyShift)
+            {
+                for (int id : state.zOrder)
+                    if (const Block* b = findBlock(state, id); b && b->selected)
+                        state.boxSelectBaseIds.push_back(id);
+            }
+            else
+            {
+                clearSelection(state);
+            }
+        }
+    }
+
+    // Update active marquee selection box while holding Left Mouse
+    if (state.boxSelectActive)
+    {
+        if (ImGui::IsMouseDown(ImGuiMouseButton_Left))
+        {
+            state.boxSelectEndWorld = worldMouse;
+            float x0 = std::min(state.boxSelectStartWorld.x, state.boxSelectEndWorld.x);
+            float y0 = std::min(state.boxSelectStartWorld.y, state.boxSelectEndWorld.y);
+            float x1 = std::max(state.boxSelectStartWorld.x, state.boxSelectEndWorld.x);
+            float y1 = std::max(state.boxSelectStartWorld.y, state.boxSelectEndWorld.y);
+
+            SDL_FRect worldBox = { x0, y0, std::max(1.0f, x1 - x0), std::max(1.0f, y1 - y0) };
+            selectBlocksInBox(state, worldBox, state.boxSelectAdditive ? &state.boxSelectBaseIds : nullptr);
+        }
+        else
+        {
+            state.boxSelectActive = false;
+            state.boxSelectBaseIds.clear();
+        }
     }
 
     // Right click inside Canvas -> open context menu
-    if (canvasHovered && !state.panning && state.draggedId == -1 && ImGui::IsMouseClicked(ImGuiMouseButton_Right))
+    if (canvasHovered && !state.panning && state.draggedId == -1 && !state.boxSelectActive && ImGui::IsMouseClicked(ImGuiMouseButton_Right))
     {
         ImGui::SetWindowFocus();
         stopEditingArgument(state);
+        state.pendingCollapseSelectId = -1;
 
         int hitId = findTopBlockAt(state, worldMouse);
         if (Block* hitBlock = findBlock(state, hitId))
@@ -598,30 +711,40 @@ static void handleCanvasInteractions(EditorState& state)
         ImGui::OpenPopup("##CanvasContextMenu");
     }
 
-    // Start dragging a canvas block once mouse moves >= 5px (double-click-hold extracts 1 single block)
+    // Start dragging once mouse moves >= 5px (drags all selected stacks or extracts only selected blocks on double-click)
     if (state.pendingDragId != -1 && state.draggedId == -1)
     {
         float dist = std::hypot(mousePos.x - state.pressMousePos.x, mousePos.y - state.pressMousePos.y);
         if (dist >= 5.0f)
         {
             int pendingId = state.pendingDragId;
+            bool singleMode = state.pendingDragSingle;
+            state.pendingDragId = -1;
+            state.pendingDragSingle = false;
+            state.pendingDeselectId = -1;
+            state.pendingCollapseSelectId = -1;
+
             if (Block* pending = findBlock(state, pendingId))
             {
                 ImVec2 startWorld(pending->rect.x + state.grabOffset.x, pending->rect.y + state.grabOffset.y);
                 beginDragUndoTracking(state);
-                beginDraggingBlock(state, pendingId, startWorld, state.pendingDragSingle);
+                beginDraggingSelection(state, pendingId, startWorld, singleMode);
             }
-            state.pendingDragId = -1;
-            state.pendingDragSingle = false;
         }
     }
 
-    // Move currently dragged block and check whether mouse is over the left Delete Zone
+    // Move all currently dragged stacks together and check whether mouse is over the left Delete Zone
     state.draggingOverDeleteZone = false;
-    if (Block* dragged = findBlock(state, state.draggedId))
+    if (state.draggedId != -1 && !state.draggedRoots.empty())
     {
-        dragged->rect.x = worldMouse.x - state.grabOffset.x;
-        dragged->rect.y = worldMouse.y - state.grabOffset.y;
+        for (const DraggedStackRoot& dr : state.draggedRoots)
+        {
+            if (Block* root = findBlock(state, dr.rootId))
+            {
+                root->rect.x = worldMouse.x - dr.grabOffset.x;
+                root->rect.y = worldMouse.y - dr.grabOffset.y;
+            }
+        }
         layoutAllBlocks(state);
         markCodeNeedToUpdate(state);
 
@@ -630,29 +753,70 @@ static void handleCanvasInteractions(EditorState& state)
                 mousePos.y >= state.templatePaneRect.y && mousePos.y <= state.templatePaneRect.w);
     }
 
-    // Left Mouse UP: finish drag (snap or drop-to-delete)
+    // Left Mouse UP: finish marquee box, click selection toggles, or finish drag (snap / delete all dragged)
     if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
     {
-        state.pendingDragId = -1;
-        state.pendingDragSingle = false;
-        state.pendingTemplateIndex = -1;
+        if (state.boxSelectActive)
+        {
+            state.boxSelectActive = false;
+            state.boxSelectBaseIds.clear();
+        }
 
-        if (state.draggedId != -1)
+        if (state.draggedId == -1)
+        {
+            if (state.pendingDeselectId != -1)
+            {
+                if (Block* b = findBlock(state, state.pendingDeselectId))
+                    b->selected = false;
+            }
+            else if (state.pendingCollapseSelectId != -1)
+            {
+                state.pendingCollapseStartTime = ImGui::GetTime();
+            }
+        }
+        else
         {
             if (state.draggingOverDeleteZone)
-                deleteStackById(state, state.draggedId, false); // Drag snapshot records the deletion cleanly as 1 step
-            else
+            {
+                // Copy root list first because deleteStackById mutates zOrder/blocks
+                std::vector<int> rootsToDelete;
+                for (const DraggedStackRoot& dr : state.draggedRoots)
+                    rootsToDelete.push_back(dr.rootId);
+                for (int rootId : rootsToDelete)
+                    deleteStackById(state, rootId, false);
+            }
+            else if (state.draggedSnapBlockId != -1)
+            {
                 snapDraggedBlock(state);
+            }
 
             commitDragUndoTracking(state);
             state.draggedId = -1;
+            state.draggedSnapBlockId = -1;
+            state.draggedRoots.clear();
             state.draggingOverDeleteZone = false;
         }
+
+        state.pendingDragId = -1;
+        state.pendingDragSingle = false;
+        state.pendingDeselectId = -1;
+        state.pendingTemplateIndex = -1;
     }
 
     // Canvas keyboard shortcuts (only when Canvas is focused and not typing in a text box or pill)
-    if (canvasFocused && !io.WantTextInput && state.editingBlockId == -1)
+    if (canvasFocused && !io.WantTextInput && state.editingBlockId == -1 &&
+        state.draggedId == -1 && !state.boxSelectActive)
     {
+        bool anyShortcutKey =
+            ImGui::IsKeyPressed(ImGuiKey_Backspace, false) ||
+            ImGui::IsKeyPressed(ImGuiKey_Delete, false) ||
+            (io.KeyCtrl && (ImGui::IsKeyPressed(ImGuiKey_A, false) ||
+                ImGui::IsKeyPressed(ImGuiKey_C, false) ||
+                ImGui::IsKeyPressed(ImGuiKey_V, false) ||
+                ImGui::IsKeyPressed(ImGuiKey_D, false)));
+        if (anyShortcutKey)
+            resolvePendingCollapseNow(state);
+
         if (ImGui::IsKeyPressed(ImGuiKey_Backspace, false))
             deleteSelectedBlocks(state, false);
         else if (ImGui::IsKeyPressed(ImGuiKey_Delete, false))
@@ -751,26 +915,28 @@ void drawBlockCanvasWindow(EditorState& state)
 
     if (state.canvasSize.x > 1.0f && state.canvasSize.y > 1.0f)
     {
-        // Clip grid dots, SDF blocks (via glScissor cmd->ClipRect), pill overlays, and active pill readout below "Canvas" header
+        // Clip grid dots, SDF blocks, snap bar, marquee box, and active pill readout below "Canvas" header
         ImGui::PushClipRect(state.canvasOrigin, canvasMax, true);
 
         drawCanvasDotGrid(drawList, state);
 
         for (int id : state.zOrder)
         {
-            if (state.draggedId != -1 && isInSubtree(state, state.draggedId, id))
-                continue; // Dragged stack draws on ForegroundDrawList on top of sidebars
+            if (state.draggedId != -1 && isBlockBeingDragged(state, id))
+                continue; // Dragged stacks draw on ForegroundDrawList on top of sidebars
 
             if (Block* b = findBlock(state, id))
                 drawSdfBlockAndOverlay(drawList, state, *b, false);
         }
 
-        if (state.draggedId != -1)
+        if (state.draggedId != -1 && state.draggedSnapBlockId != -1 && !state.draggingOverDeleteZone)
         {
-            SnapTarget preview = findSnapTarget(state, state.draggedId);
+            SnapTarget preview = findSnapTarget(state, state.draggedSnapBlockId);
             if (preview.valid)
                 drawGlowingSnapBar(drawList, state, preview);
         }
+
+        drawMarqueeSelectionBox(drawList, state);
 
         // Unified active pill editor (syncs real keyboard typing, Ctrl+Z/Shift+Z/Y, and floating keyboard)
         if (Block* editBlock = findBlock(state, state.editingBlockId))
@@ -786,7 +952,6 @@ void drawBlockCanvasWindow(EditorState& state)
             {
                 std::string& arg = editBlock->arguments[state.editingArgumentIndex];
 
-                // Process physical keyboard input BEFORE drawing so new characters and caret show on the same frame
                 bool kbEdited = false;
                 bool closeRequested = false;
                 int tabDir = 0;
@@ -810,7 +975,6 @@ void drawBlockCanvasWindow(EditorState& state)
                     markCodeNeedToUpdate(state);
                 }
 
-                // Draw the interactive pill directly on the canvas using the exact same caret & selection state
                 float ez = effectiveZoom(state);
                 const SDL_FRect& localPill = editBlock->argumentLocalRects[state.editingArgumentIndex];
                 ImVec2 blockScreen = worldToScreen(editBlock->rect.x, editBlock->rect.y, state);
@@ -863,13 +1027,13 @@ void drawBlockCanvasWindow(EditorState& state)
         ImGui::PopClipRect();
     }
 
-    // Draw the currently dragged stack on ForegroundDrawList so it glides over sidebars into the Delete Zone
+    // Draw all currently dragged stacks on ForegroundDrawList so they glide smoothly over sidebars
     if (state.draggedId != -1)
     {
         ImDrawList* fgDrawList = ImGui::GetForegroundDrawList();
         for (int id : state.zOrder)
         {
-            if (isInSubtree(state, state.draggedId, id))
+            if (isBlockBeingDragged(state, id))
             {
                 if (Block* b = findBlock(state, id))
                     drawSdfBlockAndOverlay(fgDrawList, state, *b, true);

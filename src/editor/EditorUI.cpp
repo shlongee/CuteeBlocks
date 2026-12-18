@@ -224,7 +224,7 @@ static void drawBottomStatusBar(EditorState& state, float statusH)
     }
     else
     {
-        ImGui::TextDisabled("Tip: Right-click for menu | Drag blocks to snap | Double-click-drag to pull 1 block | Space+Drag to pan");
+        ImGui::TextDisabled("Tip: Left-drag empty canvas to box-select | Right-click for menu | Double-click-drag to separate");
     }
 
     ImGui::EndChild();

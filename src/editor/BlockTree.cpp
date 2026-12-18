@@ -7,6 +7,7 @@
 #include <cmath>
 #include <imgui_internal.h> // Needed for ImGui::ClearActiveID() when deleting or undoing an actively edited block
 #include <unordered_map>
+#include <unordered_set>
 
 #pragma region Lookup & Helpers
 
@@ -64,7 +65,6 @@ static BlockHistoryEntry captureHistorySnapshot(const EditorState& state)
     return entry;
 }
 
-// Compares structural state (blocks, positions, links, arguments, zOrder) while ignoring selection-only changes
 static bool areHistorySnapshotsEqual(const BlockHistoryEntry& a, const BlockHistoryEntry& b)
 {
     if (a.zOrder != b.zOrder || a.blocks.size() != b.blocks.size())
@@ -133,9 +133,15 @@ static void applyHistorySnapshot(EditorState& state, BlockHistoryEntry entry)
 
     state.hoveredId = -1;
     state.draggedId = -1;
+    state.draggedSnapBlockId = -1;
+    state.draggedRoots.clear();
     state.pendingDragId = -1;
     state.pendingDragSingle = false;
+    state.pendingDeselectId = -1;
+    state.pendingCollapseSelectId = -1;
     state.pendingTemplateIndex = -1;
+    state.boxSelectActive = false;
+    state.boxSelectBaseIds.clear();
     state.draggingOverDeleteZone = false;
     state.contextBlockId = -1;
     state.hasDragUndoSnapshot = false;
@@ -183,6 +189,16 @@ bool isInSubtree(const EditorState& state, int rootId, int searchId)
     return isInSubtreeDepth(state, rootId, searchId, 0, maxDepth);
 }
 
+bool isBlockBeingDragged(const EditorState& state, int blockId)
+{
+    for (const DraggedStackRoot& dr : state.draggedRoots)
+    {
+        if (isInSubtree(state, dr.rootId, blockId))
+            return true;
+    }
+    return false;
+}
+
 int findRootId(const EditorState& state, int blockId)
 {
     int loopedId = blockId;
@@ -225,7 +241,6 @@ bool hitTestBlock(const Block& b, ImVec2 worldPos)
     if (b.kind == BlockKind::Statement || b.kind == BlockKind::Hat)
         return SDL_PointInRectFloat(&pt, &b.rect);
 
-    // For Containers, only test Header, Left Spine, and Footer so clicking the open middle grabs inner blocks cleanly
     SDL_FRect header = { b.rect.x, b.rect.y, b.rect.w, CONTAINER_HEADER_H };
     SDL_FRect spine = { b.rect.x, b.rect.y + CONTAINER_HEADER_H, CONTAINER_SPINE_W, b.innerHeight };
     SDL_FRect footer = { b.rect.x, b.rect.y + CONTAINER_HEADER_H + b.innerHeight, b.rect.w, CONTAINER_FOOTER_H };
@@ -233,6 +248,21 @@ bool hitTestBlock(const Block& b, ImVec2 worldPos)
     return SDL_PointInRectFloat(&pt, &header)
         || SDL_PointInRectFloat(&pt, &spine)
         || SDL_PointInRectFloat(&pt, &footer);
+}
+
+bool hitTestBlockBox(const Block& b, const SDL_FRect& worldBox)
+{
+    if (b.kind == BlockKind::Statement || b.kind == BlockKind::Hat)
+        return SDL_HasRectIntersectionFloat(&b.rect, &worldBox);
+
+    // For Containers, test Header, Spine, and Footer so boxing inside the empty middle selects inner blocks only
+    SDL_FRect header = { b.rect.x, b.rect.y, b.rect.w, CONTAINER_HEADER_H };
+    SDL_FRect spine = { b.rect.x, b.rect.y + CONTAINER_HEADER_H, CONTAINER_SPINE_W, b.innerHeight };
+    SDL_FRect footer = { b.rect.x, b.rect.y + CONTAINER_HEADER_H + b.innerHeight, b.rect.w, CONTAINER_FOOTER_H };
+
+    return SDL_HasRectIntersectionFloat(&header, &worldBox)
+        || SDL_HasRectIntersectionFloat(&spine, &worldBox)
+        || SDL_HasRectIntersectionFloat(&footer, &worldBox);
 }
 
 int findTopBlockAt(const EditorState& state, ImVec2 worldPos)
@@ -259,7 +289,7 @@ SnapTarget findSnapTarget(const EditorState& state, int draggedId)
 
     for (int targetId : state.zOrder)
     {
-        if (isInSubtree(state, draggedId, targetId))
+        if (isInSubtree(state, draggedId, targetId) || isBlockBeingDragged(state, targetId))
             continue;
 
         const Block* target = findBlock(state, targetId);
@@ -335,8 +365,6 @@ static void detachFromAbove(EditorState& state, int blockId)
     setParentForChain(state, blockId, -1);
 }
 
-// Removes `blockId` from its stack and stitches the block above directly to the block below
-// If `keepInnerChildren` is true (Backspace on a Container), its inner children get spliced into the stack
 static void removeBlockAndSpliceItsStack(EditorState& state, int blockId, bool keepInnerChildren)
 {
     Block* b = findBlock(state, blockId);
@@ -504,6 +532,167 @@ static float layoutChainDepth(EditorState& state, int startId, float x, float y,
     return totalH;
 }
 
+// Extracts all selected blocks cleanly from their surrounding stacks:
+// - singleBlocksOnly == true: preserves links between adjacent selected blocks, stitches unselected neighbors back together
+// - singleBlocksOnly == false: detaches top-most selected blocks and moves their full attached sub-stacks
+// Returns root IDs of all extracted stacks in back-to-front order
+static std::vector<int> extractSelectedSubtrees(EditorState& state, bool singleBlocksOnly)
+{
+    std::vector<int> selectedIds;
+    std::unordered_set<int> selectedSet;
+
+    for (int id : state.zOrder)
+    {
+        if (const Block* b = findBlock(state, id); b && b->selected)
+        {
+            selectedIds.push_back(id);
+            selectedSet.insert(id);
+        }
+    }
+
+    if (selectedIds.empty())
+        return {};
+
+    if (singleBlocksOnly)
+    {
+        // Find contiguous vertical chains (head -> ... -> tail) inside the selection
+        struct SelectedChain { int headId; int tailId; };
+        std::vector<SelectedChain> chains;
+
+        int maxSteps = int(state.blocks.size()) + 1;
+        for (int id : selectedIds)
+        {
+            const Block* b = findBlock(state, id);
+            if (!b)
+                continue;
+
+            bool isHead = (b->prevId == -1 || !selectedSet.contains(b->prevId));
+            if (!isHead)
+                continue;
+
+            int tailId = id;
+            for (int step = 0; step < maxSteps; step++)
+            {
+                const Block* tail = findBlock(state, tailId);
+                if (!tail || tail->nextId == -1 || !selectedSet.contains(tail->nextId))
+                    break;
+                tailId = tail->nextId;
+            }
+            chains.push_back({ id, tailId });
+        }
+
+        // Stitch unselected gaps around each selected chain
+        for (const SelectedChain& ch : chains)
+        {
+            Block* head = findBlock(state, ch.headId);
+            Block* tail = findBlock(state, ch.tailId);
+            if (!head || !tail)
+                continue;
+
+            int abovePrev = head->prevId;
+            int aboveParent = head->parentId;
+            int belowNext = tail->nextId; // Always unselected or -1
+
+            bool hasUnselectedPrev = (abovePrev != -1 && !selectedSet.contains(abovePrev));
+            bool hasUnselectedParent = (abovePrev == -1 && aboveParent != -1 && !selectedSet.contains(aboveParent));
+
+            if (hasUnselectedPrev || hasUnselectedParent)
+            {
+                if (belowNext != -1)
+                {
+                    if (Block* below = findBlock(state, belowNext))
+                        below->prevId = abovePrev;
+
+                    if (hasUnselectedPrev)
+                    {
+                        if (Block* prev = findBlock(state, abovePrev))
+                            prev->nextId = belowNext;
+                        setParentForChain(state, belowNext, aboveParent);
+                    }
+                    else
+                    {
+                        if (Block* parent = findBlock(state, aboveParent); parent && parent->firstChildId == ch.headId)
+                            parent->firstChildId = belowNext;
+                        setParentForChain(state, belowNext, aboveParent);
+                    }
+                }
+                else
+                {
+                    if (hasUnselectedPrev)
+                    {
+                        if (Block* prev = findBlock(state, abovePrev))
+                            prev->nextId = -1;
+                    }
+                    else if (Block* parent = findBlock(state, aboveParent); parent && parent->firstChildId == ch.headId)
+                    {
+                        parent->firstChildId = -1;
+                    }
+                }
+
+                head->prevId = -1;
+                int cur = ch.headId;
+                for (int step = 0; cur != -1 && step < maxSteps; step++)
+                {
+                    Block* cb = findBlock(state, cur);
+                    if (!cb)
+                        break;
+                    cb->parentId = -1;
+                    if (cur == ch.tailId)
+                        break;
+                    cur = cb->nextId;
+                }
+                tail->nextId = -1;
+            }
+            else if (belowNext != -1)
+            {
+                // Head has no unselected block above it, so just separate the unselected tail below
+                tail->nextId = -1;
+                if (Block* below = findBlock(state, belowNext))
+                    below->prevId = -1;
+                setParentForChain(state, belowNext, -1);
+            }
+        }
+    }
+    else
+    {
+        // Normal multi-drag: detach only selected blocks that don't have a selected ancestor above them
+        int maxSteps = int(state.blocks.size()) + 1;
+        for (int id : selectedIds)
+        {
+            bool hasSelectedAncestor = false;
+            int probeId = id;
+            for (int step = 0; step < maxSteps; step++)
+            {
+                const Block* pb = findBlock(state, probeId);
+                if (!pb)
+                    break;
+                int upId = (pb->prevId != -1) ? pb->prevId : pb->parentId;
+                if (upId == -1)
+                    break;
+                if (selectedSet.contains(upId))
+                {
+                    hasSelectedAncestor = true;
+                    break;
+                }
+                probeId = upId;
+            }
+
+            if (!hasSelectedAncestor)
+                detachFromAbove(state, id);
+        }
+    }
+
+    // Collect final root IDs in zOrder
+    std::vector<int> rootIds;
+    for (int id : selectedIds)
+    {
+        const Block* b = findBlock(state, id);
+        if (b && b->prevId == -1 && (b->parentId == -1 || !selectedSet.contains(b->parentId)))
+            rootIds.push_back(id);
+    }
+    return rootIds;
+}
+
 #pragma endregion
 
 #pragma region Selection, Pill Layout & Variables
@@ -536,6 +725,29 @@ void selectAllBlocks(EditorState& state)
         {
             b->selected = true;
             state.selectedIdLast = id;
+        }
+    }
+}
+
+void selectBlocksInBox(EditorState& state, const SDL_FRect& worldBox, const std::vector<int>* baseSelectedIds)
+{
+    std::unordered_set<int> baseSet;
+    if (baseSelectedIds)
+    {
+        for (int id : *baseSelectedIds)
+            baseSet.insert(id);
+    }
+
+    state.selectedIdLast = -1;
+    for (int id : state.zOrder)
+    {
+        if (Block* b = findBlock(state, id))
+        {
+            bool inBase = baseSet.contains(id);
+            bool hitBox = hitTestBlockBox(*b, worldBox);
+            b->selected = inBase || hitBox;
+            if (b->selected)
+                state.selectedIdLast = id;
         }
     }
 }
@@ -764,13 +976,14 @@ void deleteSelectedBlocks(EditorState& state, bool deleteContainedChildren)
 
     state.hoveredId = -1;
     state.draggedId = -1;
+    state.draggedSnapBlockId = -1;
+    state.draggedRoots.clear();
     state.selectedIdLast = -1;
     state.pendingDragId = -1;
 
     markCodeNeedToUpdate(state);
     layoutAllBlocks(state);
 
-    // Keep draw order valid (Container parents behind their children)
     std::vector<int> rootIds;
     for (int id : state.zOrder)
     {
@@ -805,7 +1018,6 @@ void deleteStackById(EditorState& state, int rootId, bool recordUndo)
         });
 
     state.hoveredId = -1;
-    state.draggedId = -1;
     state.selectedIdLast = -1;
     state.pendingDragId = -1;
 
@@ -828,6 +1040,29 @@ void pullOutSingleBlock(EditorState& state, int blockId)
     layoutAllBlocks(state);
     bringStackToFront(state, blockId);
     selectSingleBlock(state, blockId);
+    markCodeNeedToUpdate(state);
+}
+
+void pullOutSelectedBlocks(EditorState& state)
+{
+    if (countSelectedBlocks(state) <= 0)
+        return;
+
+    pushCurrentUndoSnapshot(state);
+
+    std::vector<int> rootIds = extractSelectedSubtrees(state, true);
+    for (int rootId : rootIds)
+    {
+        if (Block* root = findBlock(state, rootId))
+        {
+            root->rect.x += 36.0f;
+            root->rect.y += 10.0f;
+        }
+    }
+
+    layoutAllBlocks(state);
+    for (int rootId : rootIds)
+        bringStackToFront(state, rootId);
     markCodeNeedToUpdate(state);
 }
 
@@ -866,21 +1101,70 @@ void beginDraggingBlock(EditorState& state, int clickedId, ImVec2 worldClickPos,
     layoutAllBlocks(state);
     bringStackToFront(state, clickedId);
 
+    state.draggedRoots = { { clickedId, state.grabOffset } };
     state.draggedId = clickedId;
+    state.draggedSnapBlockId = clickedId;
     state.hoveredId = clickedId;
     state.selectedIdLast = clickedId;
     markCodeNeedToUpdate(state);
 }
 
+void beginDraggingSelection(EditorState& state, int primaryId, ImVec2 worldClickPos, bool singleBlocksOnly)
+{
+    Block* primary = findBlock(state, primaryId);
+    if (!primary)
+        return;
+
+    primary->selected = true;
+
+    if (countSelectedBlocks(state) <= 1)
+    {
+        beginDraggingBlock(state, primaryId, worldClickPos, singleBlocksOnly);
+        return;
+    }
+
+    std::vector<int> rootIds = extractSelectedSubtrees(state, singleBlocksOnly);
+    if (rootIds.empty())
+    {
+        beginDraggingBlock(state, primaryId, worldClickPos, singleBlocksOnly);
+        return;
+    }
+
+    layoutAllBlocks(state);
+
+    state.draggedRoots.clear();
+    for (int rootId : rootIds)
+    {
+        bringStackToFront(state, rootId);
+        if (const Block* root = findBlock(state, rootId))
+        {
+            ImVec2 offset(worldClickPos.x - root->rect.x, worldClickPos.y - root->rect.y);
+            state.draggedRoots.push_back({ rootId, offset });
+        }
+    }
+
+    state.grabOffset = { worldClickPos.x - primary->rect.x, worldClickPos.y - primary->rect.y };
+    state.draggedId = primaryId;
+    state.hoveredId = primaryId;
+    state.selectedIdLast = primaryId;
+
+    // Only auto-snap the primary block under cursor if it's the top root of its own dragged stack
+    bool primaryIsRoot = (primary->prevId == -1 && primary->parentId == -1);
+    state.draggedSnapBlockId = primaryIsRoot ? primaryId : -1;
+
+    markCodeNeedToUpdate(state);
+}
+
 void snapDraggedBlock(EditorState& state)
 {
-    SnapTarget snap = findSnapTarget(state, state.draggedId);
+    int snapSourceId = (state.draggedSnapBlockId != -1) ? state.draggedSnapBlockId : state.draggedId;
+    SnapTarget snap = findSnapTarget(state, snapSourceId);
     if (!snap.valid)
         return;
 
-    Block* dragged = findBlock(state, state.draggedId);
+    Block* dragged = findBlock(state, snapSourceId);
     Block* target = findBlock(state, snap.targetId);
-    int lowestInChainId = findLowestInChainId(state, state.draggedId);
+    int lowestInChainId = findLowestInChainId(state, snapSourceId);
     Block* lowestInChain = findBlock(state, lowestInChainId);
     if (!dragged || !target || !lowestInChain)
         return;
@@ -889,9 +1173,9 @@ void snapDraggedBlock(EditorState& state)
     {
         int oldFirstId = target->firstChildId;
 
-        target->firstChildId = state.draggedId;
+        target->firstChildId = snapSourceId;
         dragged->prevId = -1;
-        setParentForChain(state, state.draggedId, snap.targetId);
+        setParentForChain(state, snapSourceId, snap.targetId);
 
         if (oldFirstId != -1)
         {
@@ -905,9 +1189,9 @@ void snapDraggedBlock(EditorState& state)
         int oldNextId = target->nextId;
         int newParentId = target->parentId;
 
-        target->nextId = state.draggedId;
+        target->nextId = snapSourceId;
         dragged->prevId = snap.targetId;
-        setParentForChain(state, state.draggedId, newParentId);
+        setParentForChain(state, snapSourceId, newParentId);
 
         if (oldNextId != -1)
         {
@@ -1147,7 +1431,6 @@ bool canRedoBlockHistory(const EditorState& state)
 
 void undoBlockHistory(EditorState& state)
 {
-    // If an active pill was edited and user clicked Undo in the toolbar/menu, commit it first so Undo reverts it cleanly
     if (state.editingBlockId != -1)
     {
         commitPillUndoTracking(state);

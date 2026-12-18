@@ -79,6 +79,13 @@ struct BlockHistoryEntry
     int selectedIdLast = -1;
 };
 
+// Tracks one root stack being moved during single or multi-block dragging
+struct DraggedStackRoot
+{
+    int rootId = -1;
+    ImVec2 grabOffset{}; // World-space offset from this root's top-left corner to the cursor
+};
+
 // Cached C++ source & line-to-block mapping (only rebuilt when blocks actually change)
 struct GeneratedCodeCache
 {
@@ -114,15 +121,28 @@ struct EditorState
     BlockHistoryEntry pillUndoSnapshot;
     std::string pillEditOriginalValue;
 
-    // --- Canvas mouse & dragging state ---
-    int draggedId = -1;
+    // --- Canvas mouse, multi-drag & marquee selection box ---
+    int draggedId = -1;                          // Primary block directly under cursor while dragging
+    int draggedSnapBlockId = -1;                 // Block allowed to auto-snap on drop (-1 if none)
+    std::vector<DraggedStackRoot> draggedRoots;  // All root stacks moving together in this drag
     int hoveredId = -1;
     int selectedIdLast = -1;
-    int pendingDragId = -1;         // Clicked block waiting to see if mouse moves >= 5px
-    bool pendingDragSingle = false; // True when double-click-holding to extract just 1 block
-    int pendingTemplateIndex = -1;  // Template dragged from the left sidebar
+
+    int pendingDragId = -1;                      // Clicked block waiting to see if mouse moves >= 5px
+    bool pendingDragSingle = false;              // True when double-click-holding to separate only selected blocks
+    int pendingDeselectId = -1;                  // Shift+click on selected block toggles off if released without drag
+    int pendingCollapseSelectId = -1;            // Click on selected block collapses multi-select after double-click window
+    double pendingCollapseStartTime = 0.0;
+    int pendingTemplateIndex = -1;               // Template dragged from the left sidebar
+
+    bool boxSelectActive = false;
+    bool boxSelectAdditive = false;
+    ImVec2 boxSelectStartWorld{};
+    ImVec2 boxSelectEndWorld{};
+    std::vector<int> boxSelectBaseIds;           // Blocks already selected before Shift+Box drag started
+
     ImVec2 pressMousePos{};
-    ImVec2 grabOffset{};            // World-space offset from block top-left corner to cursor
+    ImVec2 grabOffset{};            // World-space offset from primary dragged block's top-left corner
     ImVec2 canvasOrigin{};          // Top-left screen pixel of the Canvas area (below header)
     ImVec2 canvasSize{};
     ImVec4 templatePaneRect{};      // Screen rect (x0, y0, x1, y1) for drop-to-delete

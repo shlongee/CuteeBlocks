@@ -40,14 +40,10 @@ struct SnapTarget
 
 float getBlockHeaderHeight(BlockKind kind);
 
-// Look up a Block by ID in O(1) time, or return nullptr if not found
 Block* findBlock(EditorState& state, int id);
 const Block* findBlock(const EditorState& state, int id);
 
-// Returns metadata (number / variable / dropdown / color swatch) for argument `argIndex`, or nullptr
 const FieldSpec* getBlockFieldSpec(const EditorState& state, const Block& b, int argIndex);
-
-// Mark generated C++ cache as dirty; clears temporary green status messages while keeping errors visible
 void markCodeNeedToUpdate(EditorState& state);
 
 #pragma endregion
@@ -55,9 +51,11 @@ void markCodeNeedToUpdate(EditorState& state);
 #pragma region Tree Queries & Hit Testing
 
 bool isInSubtree(const EditorState& state, int rootId, int searchId);
+bool isBlockBeingDragged(const EditorState& state, int blockId);
 int findRootId(const EditorState& state, int blockId);
 int findLowestInChainId(const EditorState& state, int blockId);
 bool hitTestBlock(const Block& b, ImVec2 worldPos);
+bool hitTestBlockBox(const Block& b, const SDL_FRect& worldBox);
 int findTopBlockAt(const EditorState& state, ImVec2 worldPos);
 SnapTarget findSnapTarget(const EditorState& state, int draggedId);
 
@@ -68,6 +66,7 @@ SnapTarget findSnapTarget(const EditorState& state, int draggedId);
 void selectSingleBlock(EditorState& state, int blockId);
 void selectWholeStack(EditorState& state, int blockId);
 void selectAllBlocks(EditorState& state);
+void selectBlocksInBox(EditorState& state, const SDL_FRect& worldBox, const std::vector<int>* baseSelectedIds);
 void clearSelection(EditorState& state);
 int countSelectedBlocks(const EditorState& state);
 
@@ -88,11 +87,13 @@ void layoutAllBlocks(EditorState& state);
 void deleteSelectedBlocks(EditorState& state, bool deleteContainedChildren);
 void deleteStackById(EditorState& state, int rootId, bool recordUndo = true);
 
-// Mouse-friendly stack separation without needing double-click-drag
 void pullOutSingleBlock(EditorState& state, int blockId);
+void pullOutSelectedBlocks(EditorState& state);
 void splitStackAbove(EditorState& state, int blockId);
 
+// Starts dragging either 1 block/stack or all currently selected stacks together
 void beginDraggingBlock(EditorState& state, int clickedId, ImVec2 worldClickPos, bool singleBlockOnly);
+void beginDraggingSelection(EditorState& state, int primaryId, ImVec2 worldClickPos, bool singleBlocksOnly);
 void snapDraggedBlock(EditorState& state);
 
 #pragma endregion
@@ -119,7 +120,6 @@ bool canRedoBlockHistory(const EditorState& state);
 void undoBlockHistory(EditorState& state);
 void redoBlockHistory(EditorState& state);
 
-// Multi-frame undo helpers for dragging and inline pill editing (1 clean Undo step per completed gesture)
 void beginDragUndoTracking(EditorState& state);
 void commitDragUndoTracking(EditorState& state);
 

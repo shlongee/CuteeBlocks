@@ -90,20 +90,20 @@ Draw order is stored separately in `std::vector<int> zOrder` (back-to-front). Wh
 ```mermaid
 flowchart TD
     A["Left Click on Canvas"] --> B["findTopBlockAt -> hitTestBlock"]
-    B --> C{"Clicked inside pill?"}
-    C -- Yes --> D["startEditingArgument + FieldPopup"]
-    C -- No --> E["Wait >= 5px drag -> beginDraggingBlock"]
-    E --> F["Double-click-drag: splice stack / Normal: detachFromAbove"]
-    F --> G["layoutAllBlocks + bringStackToFront"]
-    G --> H["Mouse Up: Delete Zone or snapDraggedBlock"]
-    H --> I["findSnapTarget -> isInSubtree"]
-    I --> J["Connect links + layoutAllBlocks + findRootId -> bringStackToFront"]
+    B --> C{"Hit Block or Empty Canvas?"}
+    C -- Empty --> D["Marquee Box Select (Shift adds to selection)"]
+    C -- Pill --> E["startEditingArgument + Pill History + FieldPopup"]
+    C -- Block --> F["Wait >= 5px drag -> beginDraggingSelection"]
+    F --> G["Normal: drag selected stacks / Double-click: extract only selected"]
+    G --> H["Mouse Up: Delete all dragged in Delete Zone OR snap primary root"]
+    H --> I["commitDragUndoTracking (1 clean Undo step)"]
 ```
 
 1. `handleCanvasInteractions` restricts hover and clicks to `state.canvasOrigin .. canvasSize` so clicking the `"Canvas"` header never grabs blocks behind it.
-2. When dragging begins (`>= 5px` mouse movement), `beginDraggingBlock` either splices out just 1 block (double-click-drag) or detaches the whole sub-stack (`detachFromAbove`), then calls `layoutAllBlocks` and `bringStackToFront`.
-3. `findSnapTarget` checks `isInSubtree` so a container can never snap into itself or its own children, testing both **inside a Container's `{ ... }`** and **directly below any block**.
-4. On mouse release, dropping over `state.templatePaneRect` calls `deleteStackById`; otherwise `snapDraggedBlock` stitches `prevId`/`nextId`/`parentId`/`firstChildId`, updates `layoutAllBlocks`, and marks the generated C++ cache dirty (`markCodeNeedToUpdate`).
+2. Left-dragging blank canvas draws a marquee box (`selectBlocksInBox`), testing Container Header/Spine/Footer so boxing inside a Container selects only the inner blocks. Holding `Shift` adds to your previous selection.
+3. Grabbing a block inside a multi-selection moves all selected root stacks (`draggedRoots`) together on `ForegroundDrawList`. Normal drag moves each selected root's full attached stack; double-click-drag separates *only* the selected blocks and stitches unselected neighbors back together.
+4. `findSnapTarget` checks `isInSubtree` and `isBlockBeingDragged` so stacks cannot snap to themselves or other dragged blocks. Only the primary root block under the cursor auto-snaps on drop, while dropping over `templatePaneRect` deletes all dragged stacks together.
+5. `BlockTree.cpp` records 100-step snapshots (`blockUndoStack` / `blockRedoStack`) before block edits, completed drags, and finished pill edits (`Ctrl+Z`, `Ctrl+Shift+Z`, `Ctrl+Y`, top-left Undo/Redo buttons, and blank-canvas right-click menu).
 
 ---
 
