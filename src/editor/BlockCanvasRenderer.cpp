@@ -1,43 +1,48 @@
+// BlockCanvasRenderer.cpp : OpenGL shader loading, screen clearing, and SDF block draw calls.
+// link:HOW_IT_WORKS.md:Rendering%20and%20OpenGL%20Scissor
+
 #include "BlockCanvasRenderer.h"
 #include <algorithm>
 #include <cstddef>
 #include <string>
 
 #ifdef __EMSCRIPTEN__
-	#include <GLES3/gl3.h>
+#include <GLES3/gl3.h>
 #else
-	#include <SDL3/SDL_opengl.h>
-	#include <SDL3/SDL_opengl_glext.h>
+#include <SDL3/SDL_opengl.h>
+#include <SDL3/SDL_opengl_glext.h>
 #endif
 
 #pragma region GL Function Loader (Desktop only)
 
+// Windows opengl32.dll only exposes OpenGL 1.1 symbols directly, so modern OpenGL 3.3 functions
+// (shaders, VAOs, uniforms) must be looked up at runtime via SDL_GL_GetProcAddress
 #ifndef __EMSCRIPTEN__
 namespace
 {
 	struct GlProcs
 	{
-		PFNGLCREATESHADERPROC		CreateShader 	   = nullptr;
-		PFNGLSHADERSOURCEPROC		ShaderSource 	   = nullptr;
-		PFNGLCOMPILESHADERPROC		CompileShader 	   = nullptr;
-		PFNGLGETSHADERIVPROC		GetShaderiv 	   = nullptr; // iv = integer vector
-		PFNGLGETSHADERINFOLOGPROC	GetShaderInfoLog   = nullptr;
-		PFNGLDELETESHADERPROC		DeleteShader 	   = nullptr;
-		PFNGLCREATEPROGRAMPROC		CreateProgram 	   = nullptr;
-		PFNGLATTACHSHADERPROC		AttachShader 	   = nullptr;
-		PFNGLLINKPROGRAMPROC		LinkProgram 	   = nullptr;
-		PFNGLGETPROGRAMIVPROC		GetProgramiv 	   = nullptr;
-		PFNGLGETPROGRAMINFOLOGPROC	GetProgramInfoLog  = nullptr;
-		PFNGLDELETEPROGRAMPROC		DeleteProgram 	   = nullptr;
-		PFNGLUSEPROGRAMPROC			UseProgram 		   = nullptr;
-		PFNGLGETUNIFORMLOCATIONPROC	GetUniformLocation = nullptr;
-		PFNGLUNIFORM1IPROC			Uniform1i 		   = nullptr;
-		PFNGLUNIFORM1FPROC			Uniform1f 		   = nullptr;
-		PFNGLUNIFORM2FPROC			Uniform2f 		   = nullptr;
-		PFNGLUNIFORM4FPROC			Uniform4f 		   = nullptr;
-		PFNGLGENVERTEXARRAYSPROC	GenVertexArrays    = nullptr;
-		PFNGLBINDVERTEXARRAYPROC	BindVertexArray    = nullptr;
-		PFNGLDELETEVERTEXARRAYSPROC	DeleteVertexArrays = nullptr;
+		PFNGLCREATESHADERPROC       CreateShader = nullptr;
+		PFNGLSHADERSOURCEPROC       ShaderSource = nullptr;
+		PFNGLCOMPILESHADERPROC      CompileShader = nullptr;
+		PFNGLGETSHADERIVPROC        GetShaderiv = nullptr; // iv = integer vector
+		PFNGLGETSHADERINFOLOGPROC   GetShaderInfoLog = nullptr;
+		PFNGLDELETESHADERPROC       DeleteShader = nullptr;
+		PFNGLCREATEPROGRAMPROC      CreateProgram = nullptr;
+		PFNGLATTACHSHADERPROC       AttachShader = nullptr;
+		PFNGLLINKPROGRAMPROC        LinkProgram = nullptr;
+		PFNGLGETPROGRAMIVPROC       GetProgramiv = nullptr;
+		PFNGLGETPROGRAMINFOLOGPROC  GetProgramInfoLog = nullptr;
+		PFNGLDELETEPROGRAMPROC      DeleteProgram = nullptr;
+		PFNGLUSEPROGRAMPROC         UseProgram = nullptr;
+		PFNGLGETUNIFORMLOCATIONPROC GetUniformLocation = nullptr;
+		PFNGLUNIFORM1IPROC          Uniform1i = nullptr;
+		PFNGLUNIFORM1FPROC          Uniform1f = nullptr;
+		PFNGLUNIFORM2FPROC          Uniform2f = nullptr;
+		PFNGLUNIFORM4FPROC          Uniform4f = nullptr;
+		PFNGLGENVERTEXARRAYSPROC    GenVertexArrays = nullptr;
+		PFNGLBINDVERTEXARRAYPROC    BindVertexArray = nullptr;
+		PFNGLDELETEVERTEXARRAYSPROC DeleteVertexArrays = nullptr;
 		bool loaded = false;
 	};
 
@@ -93,8 +98,10 @@ static bool ensureGlLoaded() { return true; }
 #pragma region GLSL SDF Shaders
 
 #ifdef __EMSCRIPTEN__
+static const char* kGlslVersion = "#version 300 es";
 static const char* kShaderHeader = "#version 300 es\nprecision highp float;\n";
 #else
+static const char* kGlslVersion = "#version 330";
 static const char* kShaderHeader = "#version 330 core\n";
 #endif
 
@@ -128,6 +135,23 @@ static unsigned int compileShaderStage(unsigned int stage, const unsigned char* 
 #pragma endregion
 
 #pragma region BlockCanvasRenderer Methods
+
+const char* BlockCanvasRenderer::getGlslVersion()
+{
+	return kGlslVersion;
+}
+
+void BlockCanvasRenderer::clearScreen(SDL_Window* window, const ImVec4& clearColor)
+{
+	int fbW = 0, fbH = 0;
+	SDL_GetWindowSizeInPixels(window, &fbW, &fbH);
+	glViewport(0, 0, fbW, fbH);
+
+	// ImGui leaves GL_SCISSOR_TEST enabled at the end of a frame; disable it so glClear wipes the full window
+	glDisable(GL_SCISSOR_TEST);
+	glClearColor(clearColor.x, clearColor.y, clearColor.z, clearColor.w);
+	glClear(GL_COLOR_BUFFER_BIT);
+}
 
 bool BlockCanvasRenderer::init()
 {
@@ -168,31 +192,33 @@ bool BlockCanvasRenderer::init()
 
 	GL_CALL(GenVertexArrays)(1, &emptyVao);
 
-	uQuadRect 	 = GL_CALL(GetUniformLocation)(program, "uQuadRect");
-	uDisplayPos  = GL_CALL(GetUniformLocation)(program, "uDisplayPos");
+	uQuadRect = GL_CALL(GetUniformLocation)(program, "uQuadRect");
+	uDisplayPos = GL_CALL(GetUniformLocation)(program, "uDisplayPos");
 	uDisplaySize = GL_CALL(GetUniformLocation)(program, "uDisplaySize");
-	uBodyRect 	 = GL_CALL(GetUniformLocation)(program, "uBodyRect");
-	uHeaderRect  = GL_CALL(GetUniformLocation)(program, "uHeaderRect");
-	uSpineRect 	 = GL_CALL(GetUniformLocation)(program, "uSpineRect");
-	uFooterRect  = GL_CALL(GetUniformLocation)(program, "uFooterRect");
-	uColor 		 = GL_CALL(GetUniformLocation)(program, "uColor");
-	uBlockKind   = GL_CALL(GetUniformLocation)(program, "uBlockKind");
-	uRadius 	 = GL_CALL(GetUniformLocation)(program, "uRadius");
-	uFillet 	 = GL_CALL(GetUniformLocation)(program, "uFillet");
-	uZoom 		 = GL_CALL(GetUniformLocation)(program, "uZoom");
-	uSelected 	 = GL_CALL(GetUniformLocation)(program, "uSelected");
-	uHovered 	 = GL_CALL(GetUniformLocation)(program, "uHovered");
-	uDragged 	 = GL_CALL(GetUniformLocation)(program, "uDragged");
-	uIsSnapBar 	 = GL_CALL(GetUniformLocation)(program, "uIsSnapBar");
-	uTime 		 = GL_CALL(GetUniformLocation)(program, "uTime");
+	uBodyRect = GL_CALL(GetUniformLocation)(program, "uBodyRect");
+	uHeaderRect = GL_CALL(GetUniformLocation)(program, "uHeaderRect");
+	uSpineRect = GL_CALL(GetUniformLocation)(program, "uSpineRect");
+	uFooterRect = GL_CALL(GetUniformLocation)(program, "uFooterRect");
+	uColor = GL_CALL(GetUniformLocation)(program, "uColor");
+	uBlockKind = GL_CALL(GetUniformLocation)(program, "uBlockKind");
+	uRadius = GL_CALL(GetUniformLocation)(program, "uRadius");
+	uFillet = GL_CALL(GetUniformLocation)(program, "uFillet");
+	uZoom = GL_CALL(GetUniformLocation)(program, "uZoom");
+	uSelected = GL_CALL(GetUniformLocation)(program, "uSelected");
+	uHovered = GL_CALL(GetUniformLocation)(program, "uHovered");
+	uDragged = GL_CALL(GetUniformLocation)(program, "uDragged");
+	uIsSnapBar = GL_CALL(GetUniformLocation)(program, "uIsSnapBar");
+	uTime = GL_CALL(GetUniformLocation)(program, "uTime");
 
 	return true;
 }
 
 void BlockCanvasRenderer::shutdown()
 {
+#ifndef __EMSCRIPTEN__
 	if (!gGl.loaded)
 		return;
+#endif
 
 	if (emptyVao)
 	{
@@ -206,13 +232,12 @@ void BlockCanvasRenderer::shutdown()
 	}
 }
 
-// Const function means that the renderer data won't mutate because function cannot change it :3
 void BlockCanvasRenderer::drawItem(const SdfDrawCallbackData& data, const ImVec4& clipRect) const
 {
 	if (!program || !emptyVao)
 		return;
 
-	// Convert ImGui ClipRect (top-left origin) to OpenGL glScissor (bottom-left pixel origin!)
+	// Convert ImGui ClipRect (top-left origin) to OpenGL glScissor (bottom-left pixel origin)
 	int clipX0 = int((clipRect.x - data.displayPos.x) * data.fbScale.x);
 	int clipY0 = int((clipRect.y - data.displayPos.y) * data.fbScale.y);
 	int clipX1 = int((clipRect.z - data.displayPos.x) * data.fbScale.x);

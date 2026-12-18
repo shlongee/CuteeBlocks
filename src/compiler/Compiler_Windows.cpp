@@ -1,4 +1,5 @@
 #include "Compiler.h"
+#include "CuteeUtils.h"
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
@@ -38,22 +39,6 @@ struct MutexGuard
 	explicit MutexGuard(SDL_Mutex* m) : mutex(m) { if (mutex) SDL_LockMutex(mutex); }
 	~MutexGuard() { if (mutex) SDL_UnlockMutex(mutex); }
 };
-
-// Convert a std::filesystem::path into UTF-8 (what SDL3 expects on Windows :3)
-static std::string toUtf8(const filesystem::path& p)
-{
-	std::u8string u8 = p.u8string();
-	return std::string(u8.begin(), u8.end());
-}
-
-// Convert a UTF-8 string from SDL back into a Windows filesystem path
-static filesystem::path fromUtf8(const char* utf8Str)
-{
-	if (!utf8Str)
-		return {};
-	std::u8string u8(reinterpret_cast<const char8_t*>(utf8Str));
-	return filesystem::path(u8);
-}
 
 // Convert UTF-8 string to Windows UTF-16 wide string for Win32/WinHTTP APIs
 static std::wstring utf8ToWide(const std::string& string)

@@ -1,8 +1,7 @@
-﻿# CMakeLists.txt : CMake project for CuteeBlocks!, include source and define project specific logic here.
-#
+﻿# CMakeLists.txt : Tells Visual Studio & CMake how to download libraries and build CuteeBlocks! :3
 cmake_minimum_required (VERSION 3.24)
 
-# Enable Hot Reload for MSVC compilers if supported.
+# Enable Hot Reload for Visual Studio (MSVC) debug builds if supported.
 if (POLICY CMP0141)
   cmake_policy(SET CMP0141 NEW)
   set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<IF:$<AND:$<C_COMPILER_ID:MSVC>,$<CXX_COMPILER_ID:MSVC>>,$<$<CONFIG:Debug,RelWithDebInfo>:EditAndContinue>,$<$<CONFIG:Debug,RelWithDebInfo>:ProgramDatabase>>")
@@ -10,12 +9,15 @@ endif()
 
 project ("CuteeBlocks!")
 
-# 1. Link the runtime statically (/MT for Release, /MTd for Debug) so no MSVC DLLs are needed :D
+# 1. Bundle the C++ runtime straight inside the .exe on Windows (/MT)
+#    This means people can run CuteeBlocks.exe without installing extra Microsoft DLLs! :D
 if (MSVC)
 	set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
-# 2. Embed fonts & default pack assets into the executable
+# 2. Asset Embedder Helper:
+#    Reads fonts / default JSON packs / GLSL shaders as raw hex bytes and turns them into tiny .cpp files
+#    inside the build folder. That way CuteeBlocks.exe works completely standalone with zero missing asset files!
 function(embed_asset TARGET_LIST_VAR ASSET_PATH SYMBOL_NAME OUT_NAME)
 	if (NOT EXISTS "${ASSET_PATH}")
 		message(FATAL_ERROR "Asset file not found: ${ASSET_PATH}")
@@ -39,19 +41,21 @@ extern const std::size_t @SYMBOL_NAME@Size = sizeof(@SYMBOL_NAME@);
 	set(${TARGET_LIST_VAR} "${${TARGET_LIST_VAR}}" PARENT_SCOPE)
 endfunction()
 
+# List of assets baked straight into the .exe (if you add a new default pack later, add a line here!)
 set(EMBEDDED_ASSETS "")
-embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/assets/JetBrainsMono-Regular.ttf" kJetBrainsMonoTtf EmbeddedJetBrainsMono)
-embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/assets/Nunito-SemiBold.ttf" kNunitoTtf EmbeddedNunito)
-embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/assets/Fredoka-Medium.ttf" kUiFontTtf EmbeddedUiFont)
-embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/cpp_core.pack.json" kDefaultCppPackJson EmbeddedCppPack)
-embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/raylib.pack.json" kDefaultRaylibPackJson EmbeddedRaylibPack)
-embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/scratch.pack.json" kDefaultScratchPackJson EmbeddedScratchPack)
-embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/block_sdf.vert" kBlockSdfVertSource EmbeddedBlockSdfVert)
-embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/block_sdf.frag" kBlockSdfFragSource EmbeddedBlockSdfFrag)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/assets/JetBrainsMono-Regular.ttf" kJetBrainsMonoTtf        EmbeddedJetBrainsMono)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/assets/Nunito-SemiBold.ttf"       kNunitoTtf               EmbeddedNunito)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/assets/Fredoka-Medium.ttf"        kUiFontTtf               EmbeddedUiFont)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/cpp_core.pack.json"         kDefaultCppPackJson      EmbeddedCppPack)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/raylib.pack.json"           kDefaultRaylibPackJson   EmbeddedRaylibPack)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/scratch.pack.json"          kDefaultScratchPackJson  EmbeddedScratchPack)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/block_sdf.vert"           kBlockSdfVertSource      EmbeddedBlockSdfVert)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/block_sdf.frag"           kBlockSdfFragSource      EmbeddedBlockSdfFrag)
 
-# 3. Fetch dependencies (SDL3, nlohmann_json, Dear ImGui docking, ImGuiColorTextEdit) :D
+# 3. Auto-download third-party libraries (SDL3, JSON parser, Dear ImGui, C++ Syntax Text Editor) :D
 include (FetchContent)
 
+# Build everything as static libraries (baked inside CuteeBlocks.exe, no loose .dll files)
 set(SDL_SHARED OFF CACHE BOOL "" FORCE)
 set(SDL_STATIC ON CACHE BOOL "" FORCE)
 set(SDL_FORCE_STATIC_VCRT ON CACHE BOOL "" FORCE)
@@ -92,7 +96,7 @@ FetchContent_Declare (
 
 FetchContent_MakeAvailable(SDL3 nlohmann_json imgui imgui_colortextedit)
 
-# Build Dear ImGui + SDL3/OpenGL3 backends + std::string InputText helper as a static library
+# Dear ImGui doesn't come with its own CMakeLists.txt, so we list the exact .cpp files we need here
 add_library(imgui STATIC
 			"${imgui_SOURCE_DIR}/imgui.cpp"
 			"${imgui_SOURCE_DIR}/imgui_draw.cpp"
@@ -112,7 +116,7 @@ if (EMSCRIPTEN)
 		target_compile_definitions(imgui PUBLIC IMGUI_IMPL_OPENGL_ES3)
 endif()
 
-# Build ImGuiColorTextEdit (just TextEditor.cpp/.h to don't pull optiona; LSP server dependencies!)
+# Build ImGuiColorTextEdit (just TextEditor.cpp/.h so we don't pull optional LSP server dependencies!)
 add_library(imgui_colortextedit STATIC
 			"${imgui_colortextedit_SOURCE_DIR}/TextEditor.cpp"
 			"${imgui_colortextedit_SOURCE_DIR}/TextEditor.h"
@@ -122,10 +126,23 @@ target_link_libraries(imgui_colortextedit PUBLIC imgui)
 set_target_properties(imgui_colortextedit PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 
 # 4. CuteeBlocks executable!
+#    >>> WHENEVER WE ADD A NEW .cpp OR .h FILE, ADD IT TO THIS LIST BELOW! <<<
 add_executable (CuteeBlocks
 	"src/main.cpp"
-	"src/editor/Editor.cpp"
+	"src/CuteeUtils.h"
 	"src/editor/Editor.h"
+	"src/editor/CuteeTheme.cpp"
+	"src/editor/CuteeTheme.h"
+	"src/editor/BlockTree.cpp"
+	"src/editor/BlockTree.h"
+	"src/editor/CodeGenerator.cpp"
+	"src/editor/CodeGenerator.h"
+	"src/editor/BlockCanvas.cpp"
+	"src/editor/BlockCanvas.h"
+	"src/editor/EditorUI.cpp"
+	"src/editor/EditorUI.h"
+	"src/editor/StarterGame.cpp"
+	"src/editor/StarterGame.h"
 	"src/editor/VirtualInputs.cpp"
 	"src/editor/VirtualInputs.h"
 	"src/editor/BlockCanvasRenderer.cpp"
@@ -136,21 +153,21 @@ add_executable (CuteeBlocks
 	"${EMBEDDED_ASSETS}"
 )
 
-# Attach platform-specific compiler/toolchain backend (keeps Win32 APIs out of Web/Android builds!)
+# Attach platform-specific compiler backend (keeps Win32 APIs out of Web/Android builds!)
 if (WIN32)
 	target_sources(CuteeBlocks PRIVATE "src/compiler/Compiler_Windows.cpp")
 else()
 	target_sources(CuteeBlocks PRIVATE "src/compiler/Compiler_Web.cpp")
 endif()
 
-# Using clean "CuteeBlocks" filename without "!" for the .exe/.wasm so tools & URLs work fine :>
+# Use clean "CuteeBlocks" filename without "!" for the .exe/.wasm so tools & URLs work fine :>
 set_target_properties(CuteeBlocks PROPERTIES
 	CXX_STANDARD 20
 	CXX_STANDARD_REQUIRED ON
 	OUTPUT_NAME "CuteeBlocks"
 )
 
-# Hide the console window in Release/RelWithDebInfo; Keep in Debug
+# Hide the extra black console window in Release; keep it visible in Debug for SDL_Log() messages!
 if (WIN32)
 		set_target_properties(CuteeBlocks PROPERTIES
 			WIN32_EXECUTABLE "$<NOT:$<CONFIG:Debug>>"
@@ -164,6 +181,7 @@ target_link_libraries(CuteeBlocks PRIVATE
 			imgui_colortextedit
 )
 
+# Folders where `#include "..."` automatically searches for header files
 target_include_directories(CuteeBlocks PRIVATE
 	"${CMAKE_CURRENT_SOURCE_DIR}/src"
 	"${CMAKE_CURRENT_SOURCE_DIR}/src/compiler"

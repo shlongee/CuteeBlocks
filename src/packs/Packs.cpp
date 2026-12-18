@@ -1,4 +1,5 @@
 #include "Packs.h"
+#include "CuteeUtils.h"
 #include <algorithm>
 #include <cstddef>
 #include <filesystem>
@@ -51,20 +52,6 @@ std::string buildBlockCode(const std::string& format, const std::vector<std::str
 		result += parts[i + 1];
 	}
 	return result;
-}
-
-static filesystem::path fromUtf8(const char* utf8Str)
-{
-	if (!utf8Str)
-		return {};
-	std::u8string u8(reinterpret_cast<const char8_t*>(utf8Str));
-	return filesystem::path(u8);
-}
-
-static std::string toUtf8(const filesystem::path& p)
-{
-	std::u8string u8 = p.u8string();
-	return std::string(u8.begin(), u8.end());
 }
 
 static void pushUnique(std::vector<std::string>& list, const std::string& value)

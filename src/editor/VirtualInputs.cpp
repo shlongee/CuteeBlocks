@@ -1,38 +1,11 @@
 #include "VirtualInputs.h"
+#include "CuteeUtils.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <imgui_stdlib.h>
 
-#pragma region Hex & Text Helpers
-
-static constexpr ImVec4 hexVec4(Uint32 rgb, float alpha = 1.0f)
-{
-    return ImVec4(
-        ((rgb >> 16) & 0xFF) / 255.0f,
-        ((rgb >> 8) & 0xFF) / 255.0f,
-        (rgb & 0xFF) / 255.0f,
-        alpha
-    );
-}
-
-static constexpr ImU32 hexU32(Uint32 rgb, Uint8 alpha = 0xFF)
-{
-    return IM_COL32((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF, alpha);
-}
-
-static bool containsIgnoreCase(const std::string& text, const std::string& query)
-{
-    if (query.empty())
-        return true;
-
-    auto it = std::search(
-        text.begin(), text.end(),
-        query.begin(), query.end(),
-        [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); }
-    );
-    return it != text.end();
-}
+#pragma region Text Helpers
 
 // Inserts `chunk` at the caret, or replaces ONLY the mouse-selected characters :D
 static void insertOrReplaceSelection(FieldPopupState& popup, std::string& value, const std::string& chunk, bool& outValueEdited)
