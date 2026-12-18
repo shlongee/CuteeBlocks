@@ -1,4 +1,4 @@
-// Editor.h : Central data types shared across all CuteeBlocks editor modules.
+// Editor.h : Central data types shared across all CuteeBlocks editor modules
 #pragma once
 
 #include "BlockCanvasRenderer.h"
@@ -49,6 +49,27 @@ struct Block
     float innerHeight = 40.0f;  // Inner gap height for Container blocks
 };
 
+// One block snapshot inside the copy/paste clipboard
+// Uses vector indices (0, 1, 2...) instead of real Block IDs so pasting creates fresh IDs safely
+struct CopiedBlock
+{
+    std::string templateId;
+    std::vector<std::string> arguments;
+    float offsetX = 0.0f; // Position relative to the copied group's anchor
+    float offsetY = 0.0f;
+
+    int nextIdx = -1;
+    int prevIdx = -1;
+    int parentIdx = -1;
+    int firstChildIdx = -1;
+};
+
+struct BlockClipboard
+{
+    std::vector<CopiedBlock> items;
+    bool empty() const { return items.empty(); }
+};
+
 // Cached C++ source & line-to-block mapping (only rebuilt when blocks actually change)
 struct GeneratedCodeCache
 {
@@ -87,12 +108,18 @@ struct EditorState
     ImVec4 templatePaneRect{};      // Screen rect (x0, y0, x1, y1) for drop-to-delete
     bool draggingOverDeleteZone = false;
 
+    // --- Clipboard & Right-Click Context Menu ---
+    BlockClipboard clipboard;
+    int contextBlockId = -1;      // Right-clicked block ID (-1 when blank canvas was right-clicked)
+    ImVec2 contextWorldPos{};     // World coordinates where user right-clicked (used for Paste Here)
+
     // --- Inline pill editing & floating mouse inputs ---
     int editingBlockId = -1;
     int editingArgumentIndex = -1;
     bool editingJustStarted = false;
     FieldPopupState fieldPopup;
     bool mouseInputsEnabled = true; // Floating calculator/keyboard toggle for mouse-only editing :3
+    int maxTextUndoSteps = 50;      // Default text undo history limit per pill edit (ready for future Settings)
 
     // --- Camera & zoom ---
     float camX = 0.0f;
@@ -122,9 +149,8 @@ struct EditorState
     BlockCanvasRenderer canvasRenderer;
 
     // Why std::deque instead of std::vector:
-    // ImGui::GetDrawList()->AddCallback stores raw pointers to these items until ImGui::Render() finishes.
-    // std::vector moves existing elements to new memory when growing (breaking pointers and crashing);
-    // std::deque guarantees existing pointers remain valid on push_back.
+    // ImGui::GetDrawList()->AddCallback stores raw pointers to these items until ImGui::Render() finishes
+    // std::vector reallocates and moves items when growing (breaking pointers); std::deque keeps pointers valid
     std::deque<SdfDrawCallbackData> frameDrawCallbacks;
 
     // --- Compiler / build status ---

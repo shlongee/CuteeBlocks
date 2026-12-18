@@ -1,11 +1,12 @@
-// BlockTree.cpp : All puzzle-block tree operations, snapping, layout, spawning, and deletion.
-// Every loop over nextId/prevId/parentId includes a step cap so a broken link can never freeze the app.
+// BlockTree.cpp : All puzzle-block tree operations, snapping, layout, spawning, deletion, and copy/paste
+// Every loop over nextId/prevId/parentId includes a step cap so a broken link can never freeze the app
 // link:HOW_IT_WORKS.md:How%20Blocks%20Form%20a%20Tree
 
 #include "BlockTree.h"
 #include <algorithm>
 #include <cmath>
-#include <imgui_internal.h>
+#include <imgui_internal.h> // Needed for ImGui::ClearActiveID() when deleting an actively edited block
+#include <unordered_map>
 
 #pragma region Lookup & Helpers
 
@@ -192,83 +193,6 @@ SnapTarget findSnapTarget(const EditorState& state, int draggedId)
 
 #pragma endregion
 
-#pragma region Pill Layout & Variables
-
-void measureBlockParts(const EditorState& state, Block& b, ImFont* blockFont)
-{
-    splitFormatParts(b.codeFormat, b.staticParts);
-    b.staticLocalX.resize(b.staticParts.size());
-    b.argumentLocalRects.resize(b.arguments.size());
-
-    auto measureWidth = [&](const std::string& text) -> float {
-        if (text.empty() || !blockFont)
-            return 0.0f;
-        return blockFont->CalcTextSizeA(16.0f, FLT_MAX, 0.0f, text.c_str(), text.c_str() + text.size()).x + 2.0f;
-        };
-
-    float headerH = getBlockHeaderHeight(b.kind);
-    float pillH = 24.0f;
-    float pillY = (headerH - pillH) * 0.5f;
-    float currentX = 14.0f;
-
-    for (int i = 0; i < int(b.staticParts.size()); i++)
-    {
-        b.staticLocalX[i] = currentX;
-        currentX += measureWidth(b.staticParts[i]);
-
-        if (i < int(b.arguments.size()))
-        {
-            currentX += 4.0f;
-            const FieldSpec* field = getBlockFieldSpec(state, b, i);
-            bool isDropdown = (field && field->kind == FieldKind::Dropdown);
-            bool hasSwatch = false;
-            if (isDropdown)
-            {
-                for (const DropdownOption& opt : field->options)
-                {
-                    if (opt.value == b.arguments[i] && opt.hasSwatch)
-                    {
-                        hasSwatch = true;
-                        break;
-                    }
-                }
-            }
-
-            float extraW = (isDropdown ? 16.0f : 0.0f) + (hasSwatch ? 14.0f : 0.0f);
-            float pillW = std::max(28.0f, measureWidth(b.arguments[i]) + 14.0f + extraW);
-            b.argumentLocalRects[i] = { currentX, pillY, pillW, pillH };
-            currentX += pillW + 4.0f;
-        }
-    }
-
-    b.rect.w = std::max(76.0f, currentX + 14.0f);
-    b.partsNeedToUpdate = false;
-}
-
-std::vector<std::string> collectDeclaredVariables(const EditorState& state)
-{
-    std::vector<std::string> vars;
-    for (int id : state.zOrder)
-    {
-        const Block* b = findBlock(state, id);
-        if (!b) continue;
-        const BlockTemplate* tmplt = findTemplateById(state.blockTemplates, b->templateId);
-        if (!tmplt) continue;
-
-        for (int i = 0; i < int(tmplt->fields.size()) && i < int(b->arguments.size()); i++)
-        {
-            if (tmplt->fields[i].declaresVar && !b->arguments[i].empty())
-            {
-                if (std::find(vars.begin(), vars.end(), b->arguments[i]) == vars.end())
-                    vars.push_back(b->arguments[i]);
-            }
-        }
-    }
-    return vars;
-}
-
-#pragma endregion
-
 #pragma region Internal Tree Link Helpers
 
 static void setParentForChain(EditorState& state, int startId, int newParentId)
@@ -311,8 +235,8 @@ static void detachFromAbove(EditorState& state, int blockId)
     setParentForChain(state, blockId, -1);
 }
 
-// Removes `blockId` from its stack and stitches the block above directly to the block below.
-// If `keepInnerChildren` is true (Backspace on a Container), its inner children get spliced into the stack.
+// Removes `blockId` from its stack and stitches the block above directly to the block below
+// If `keepInnerChildren` is true (Backspace on a Container), its inner children get spliced into the stack
 static void removeBlockAndSpliceItsStack(EditorState& state, int blockId, bool keepInnerChildren)
 {
     Block* b = findBlock(state, blockId);
@@ -492,6 +416,130 @@ static void clearActivePillEdit(EditorState& state)
 
 #pragma endregion
 
+#pragma region Selection, Pill Layout & Variables
+
+void selectSingleBlock(EditorState& state, int blockId)
+{
+    for (auto& [id, b] : state.blocks)
+        b.selected = (id == blockId);
+    state.selectedIdLast = findBlock(state, blockId) ? blockId : -1;
+}
+
+void selectWholeStack(EditorState& state, int blockId)
+{
+    int rootId = findRootId(state, blockId);
+    std::vector<int> stackIds;
+    collectStackIds(state, rootId, stackIds);
+
+    for (auto& [id, b] : state.blocks)
+        b.selected = (std::find(stackIds.begin(), stackIds.end(), id) != stackIds.end());
+
+    state.selectedIdLast = blockId;
+}
+
+void selectAllBlocks(EditorState& state)
+{
+    state.selectedIdLast = -1;
+    for (int id : state.zOrder)
+    {
+        if (Block* b = findBlock(state, id))
+        {
+            b->selected = true;
+            state.selectedIdLast = id;
+        }
+    }
+}
+
+void clearSelection(EditorState& state)
+{
+    for (auto& [id, b] : state.blocks)
+        b.selected = false;
+    state.selectedIdLast = -1;
+}
+
+int countSelectedBlocks(const EditorState& state)
+{
+    int count = 0;
+    for (const auto& [id, b] : state.blocks)
+        if (b.selected) count++;
+    return count;
+}
+
+void measureBlockParts(const EditorState& state, Block& b, ImFont* blockFont)
+{
+    splitFormatParts(b.codeFormat, b.staticParts);
+    b.staticLocalX.resize(b.staticParts.size());
+    b.argumentLocalRects.resize(b.arguments.size());
+
+    auto measureWidth = [&](const std::string& text) -> float {
+        if (text.empty() || !blockFont)
+            return 0.0f;
+        return blockFont->CalcTextSizeA(16.0f, FLT_MAX, 0.0f, text.c_str(), text.c_str() + text.size()).x + 2.0f;
+        };
+
+    float headerH = getBlockHeaderHeight(b.kind);
+    float pillH = 24.0f;
+    float pillY = (headerH - pillH) * 0.5f;
+    float currentX = 14.0f;
+
+    for (int i = 0; i < int(b.staticParts.size()); i++)
+    {
+        b.staticLocalX[i] = currentX;
+        currentX += measureWidth(b.staticParts[i]);
+
+        if (i < int(b.arguments.size()))
+        {
+            currentX += 4.0f;
+            const FieldSpec* field = getBlockFieldSpec(state, b, i);
+            bool isDropdown = (field && field->kind == FieldKind::Dropdown);
+            bool hasSwatch = false;
+            if (isDropdown)
+            {
+                for (const DropdownOption& opt : field->options)
+                {
+                    if (opt.value == b.arguments[i] && opt.hasSwatch)
+                    {
+                        hasSwatch = true;
+                        break;
+                    }
+                }
+            }
+
+            float extraW = (isDropdown ? 16.0f : 0.0f) + (hasSwatch ? 14.0f : 0.0f);
+            float pillW = std::max(28.0f, measureWidth(b.arguments[i]) + 14.0f + extraW);
+            b.argumentLocalRects[i] = { currentX, pillY, pillW, pillH };
+            currentX += pillW + 4.0f;
+        }
+    }
+
+    b.rect.w = std::max(76.0f, currentX + 14.0f);
+    b.partsNeedToUpdate = false;
+}
+
+std::vector<std::string> collectDeclaredVariables(const EditorState& state)
+{
+    std::vector<std::string> vars;
+    for (int id : state.zOrder)
+    {
+        const Block* b = findBlock(state, id);
+        if (!b) continue;
+        const BlockTemplate* tmplt = findTemplateById(state.blockTemplates, b->templateId);
+        if (!tmplt) continue;
+
+        for (int i = 0; i < int(tmplt->fields.size()) && i < int(b->arguments.size()); i++)
+        {
+            if (tmplt->fields[i].declaresVar && !b->arguments[i].empty())
+            {
+                if (std::find(vars.begin(), vars.end(), b->arguments[i]) == vars.end())
+                    vars.push_back(b->arguments[i]);
+            }
+        }
+    }
+    return vars;
+}
+
+#pragma endregion
+
 #pragma region Public Block Actions
 
 void bringStackToFront(EditorState& state, int rootId)
@@ -566,10 +614,7 @@ void spawnTemplateInCenter(EditorState& state, const BlockTemplate& tmplt, ImVec
     layoutAllBlocks(state);
     bringStackToFront(state, newId);
 
-    for (auto& [id, b] : state.blocks)
-        b.selected = (id == newId);
-
-    state.selectedIdLast = newId;
+    selectSingleBlock(state, newId);
     state.hoveredId = newId;
     state.syncCodeScrollToBlockId = newId;
 }
@@ -669,6 +714,38 @@ void deleteStackById(EditorState& state, int rootId)
     layoutAllBlocks(state);
 }
 
+void pullOutSingleBlock(EditorState& state, int blockId)
+{
+    Block* b = findBlock(state, blockId);
+    if (!b)
+        return;
+
+    removeBlockAndSpliceItsStack(state, blockId, false);
+    b->rect.x += 36.0f;
+    b->rect.y += 10.0f;
+
+    layoutAllBlocks(state);
+    bringStackToFront(state, blockId);
+    selectSingleBlock(state, blockId);
+    markCodeNeedToUpdate(state);
+}
+
+void splitStackAbove(EditorState& state, int blockId)
+{
+    Block* b = findBlock(state, blockId);
+    if (!b)
+        return;
+
+    detachFromAbove(state, blockId);
+    b->rect.x += 36.0f;
+    b->rect.y += 10.0f;
+
+    layoutAllBlocks(state);
+    bringStackToFront(state, blockId);
+    selectWholeStack(state, blockId);
+    markCodeNeedToUpdate(state);
+}
+
 void beginDraggingBlock(EditorState& state, int clickedId, ImVec2 worldClickPos, bool singleBlockOnly)
 {
     Block* b = findBlock(state, clickedId);
@@ -740,6 +817,206 @@ void snapDraggedBlock(EditorState& state)
     layoutAllBlocks(state);
     bringStackToFront(state, findRootId(state, snap.targetId));
     markCodeNeedToUpdate(state);
+}
+
+#pragma endregion
+
+#pragma region Copy, Paste & Duplicate
+
+// Converts a list of block IDs into clipboard items with indices relative to `anchorPos`
+// Links pointing outside `ids` automatically become -1 so partial copies stay valid
+static std::vector<CopiedBlock> snapshotBlocksToClipboardItems(
+    const EditorState& state,
+    const std::vector<int>& ids,
+    ImVec2 anchorPos)
+{
+    std::vector<CopiedBlock> items;
+    std::unordered_map<int, int> oldIdToIdx;
+
+    for (int id : ids)
+    {
+        if (findBlock(state, id) && !oldIdToIdx.contains(id))
+            oldIdToIdx[id] = int(oldIdToIdx.size());
+    }
+
+    items.resize(oldIdToIdx.size());
+
+    auto mapOldId = [&](int oldId) -> int {
+        auto it = oldIdToIdx.find(oldId);
+        return (it != oldIdToIdx.end()) ? it->second : -1;
+        };
+
+    for (const auto& [oldId, idx] : oldIdToIdx)
+    {
+        const Block* b = findBlock(state, oldId);
+        if (!b)
+            continue;
+
+        CopiedBlock& c = items[idx];
+        c.templateId = b->templateId;
+        c.arguments = b->arguments;
+        c.offsetX = b->rect.x - anchorPos.x;
+        c.offsetY = b->rect.y - anchorPos.y;
+        c.nextIdx = mapOldId(b->nextId);
+        c.prevIdx = mapOldId(b->prevId);
+        c.parentIdx = mapOldId(b->parentId);
+        c.firstChildIdx = mapOldId(b->firstChildId);
+    }
+
+    return items;
+}
+
+static void spawnClipboardItems(EditorState& state, const std::vector<CopiedBlock>& items, ImVec2 worldPos)
+{
+    if (items.empty())
+        return;
+
+    std::vector<int> newIds(items.size(), -1);
+
+    for (int i = 0; i < int(items.size()); i++)
+    {
+        const BlockTemplate* tmplt = findTemplateById(state.blockTemplates, items[i].templateId);
+        if (!tmplt)
+            continue;
+
+        int newId = spawnBlock(state, *tmplt, worldPos.x + items[i].offsetX, worldPos.y + items[i].offsetY);
+        setBlockArguments(state, newId, items[i].arguments);
+        newIds[i] = newId;
+    }
+
+    auto mapIdx = [&](int idx) -> int {
+        return (idx >= 0 && idx < int(newIds.size())) ? newIds[idx] : -1;
+        };
+
+    for (int i = 0; i < int(items.size()); i++)
+    {
+        Block* b = findBlock(state, newIds[i]);
+        if (!b)
+            continue;
+
+        b->nextId = mapIdx(items[i].nextIdx);
+        b->prevId = mapIdx(items[i].prevIdx);
+        b->parentId = mapIdx(items[i].parentIdx);
+        b->firstChildId = mapIdx(items[i].firstChildIdx);
+    }
+
+    clearSelection(state);
+    for (int id : newIds)
+    {
+        if (Block* b = findBlock(state, id))
+        {
+            b->selected = true;
+            if (state.selectedIdLast == -1)
+                state.selectedIdLast = id;
+        }
+    }
+
+    layoutAllBlocks(state);
+
+    for (int id : newIds)
+    {
+        if (const Block* b = findBlock(state, id); b && b->prevId == -1 && b->parentId == -1)
+            bringStackToFront(state, id);
+    }
+
+    if (state.selectedIdLast != -1)
+        state.syncCodeScrollToBlockId = state.selectedIdLast;
+
+    markCodeNeedToUpdate(state);
+}
+
+static std::vector<CopiedBlock> buildSelectedSnapshot(const EditorState& state, ImVec2& outAnchor)
+{
+    std::vector<int> selectedIds;
+    float minX = 0.0f;
+    float minY = 0.0f;
+    bool first = true;
+
+    for (int id : state.zOrder)
+    {
+        const Block* b = findBlock(state, id);
+        if (!b || !b->selected)
+            continue;
+
+        selectedIds.push_back(id);
+        if (first)
+        {
+            minX = b->rect.x;
+            minY = b->rect.y;
+            first = false;
+        }
+        else
+        {
+            minX = std::min(minX, b->rect.x);
+            minY = std::min(minY, b->rect.y);
+        }
+    }
+
+    outAnchor = { minX, minY };
+    return snapshotBlocksToClipboardItems(state, selectedIds, outAnchor);
+}
+
+void copySingleBlock(EditorState& state, int blockId)
+{
+    const Block* b = findBlock(state, blockId);
+    if (!b)
+        return;
+
+    state.clipboard.items = snapshotBlocksToClipboardItems(state, { blockId }, { b->rect.x, b->rect.y });
+}
+
+void copyBlockStack(EditorState& state, int rootId)
+{
+    const Block* root = findBlock(state, rootId);
+    if (!root)
+        return;
+
+    std::vector<int> ids;
+    collectStackIds(state, rootId, ids);
+    state.clipboard.items = snapshotBlocksToClipboardItems(state, ids, { root->rect.x, root->rect.y });
+}
+
+void copySelectedBlocks(EditorState& state)
+{
+    ImVec2 anchor{};
+    std::vector<CopiedBlock> snapshot = buildSelectedSnapshot(state, anchor);
+    if (!snapshot.empty())
+        state.clipboard.items = std::move(snapshot);
+}
+
+void pasteClipboard(EditorState& state, ImVec2 worldPos)
+{
+    spawnClipboardItems(state, state.clipboard.items, worldPos);
+}
+
+void duplicateSingleBlock(EditorState& state, int blockId)
+{
+    const Block* b = findBlock(state, blockId);
+    if (!b)
+        return;
+
+    // Uses a temporary snapshot instead of state.clipboard so Duplicate doesn't overwrite what you copied
+    std::vector<CopiedBlock> temp = snapshotBlocksToClipboardItems(state, { blockId }, { b->rect.x, b->rect.y });
+    spawnClipboardItems(state, temp, { b->rect.x + 36.0f, b->rect.y + 36.0f });
+}
+
+void duplicateBlockStack(EditorState& state, int rootId)
+{
+    const Block* root = findBlock(state, rootId);
+    if (!root)
+        return;
+
+    std::vector<int> ids;
+    collectStackIds(state, rootId, ids);
+    std::vector<CopiedBlock> temp = snapshotBlocksToClipboardItems(state, ids, { root->rect.x, root->rect.y });
+    spawnClipboardItems(state, temp, { root->rect.x + 36.0f, root->rect.y + 36.0f });
+}
+
+void duplicateSelectedBlocks(EditorState& state)
+{
+    ImVec2 anchor{};
+    std::vector<CopiedBlock> temp = buildSelectedSnapshot(state, anchor);
+    spawnClipboardItems(state, temp, { anchor.x + 36.0f, anchor.y + 36.0f });
 }
 
 #pragma endregion

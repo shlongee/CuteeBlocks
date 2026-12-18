@@ -193,7 +193,7 @@ static void drawBottomStatusBar(EditorState& state, float statusH)
     }
     else
     {
-        ImGui::TextDisabled("Tip: Drag blocks to snap | Double-click-drag to pull 1 block | Space+Drag to pan | Wheel to zoom");
+        ImGui::TextDisabled("Tip: Right-click for menu | Drag blocks to snap | Double-click-drag to pull 1 block | Space+Drag to pan");
     }
 
     ImGui::EndChild();
@@ -631,7 +631,7 @@ void renderEditorUI(EditorState& state)
             bool keepOpen = drawFloatingFieldPopup(
                 state.fieldPopup, activeField,
                 editBlock->arguments[state.editingArgumentIndex],
-                state.mouseInputsEnabled, declaredVars, virtualEdited
+                state.mouseInputsEnabled, state.maxTextUndoSteps, declaredVars, virtualEdited
             );
 
             if (virtualEdited)
@@ -641,8 +641,9 @@ void renderEditorUI(EditorState& state)
                 markCodeNeedToUpdate(state);
             }
 
-            bool clickedOutside = ImGui::IsMouseClicked(ImGuiMouseButton_Left)
+            bool clickedOutside = (ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right))
                 && !state.fieldPopup.windowHovered
+                && !state.fieldPopup.pillHovered
                 && !state.fieldPopup.pillClickedThisFrame;
             if (!keepOpen || clickedOutside)
                 stopEditingArgument(state);

@@ -1,13 +1,13 @@
-// BlockCanvas.cpp : Canvas camera, dot grid, SDF block drawing, pill editing, and drag/snap input
+// BlockCanvas.cpp : Canvas camera, dot grid, SDF block drawing, pill editing, RMB menus, and input
 // link:HOW_IT_WORKS.md:Dragging%20and%20Snapping
 
 #include "BlockCanvas.h"
 #include "BlockTree.h"
+#include "CodeGenerator.h"
 #include "CuteeTheme.h"
 #include <algorithm>
 #include <cmath>
-#include <imgui_stdlib.h>
-#include <imgui_internal.h>
+#include <imgui_internal.h> // Needed for ImGui::ClearActiveID()
 
 #pragma region Camera & Coordinate Helpers
 
@@ -34,6 +34,28 @@ ImVec2 worldToScreen(float worldX, float worldY, const EditorState& state)
     };
 }
 
+static void initPopupSelectionForActiveArg(EditorState& state, int blockId, int argumentIndex)
+{
+    const Block* b = findBlock(state, blockId);
+    int len = (b && argumentIndex >= 0 && argumentIndex < int(b->arguments.size()))
+        ? int(b->arguments[argumentIndex].size())
+        : 0;
+
+    // In physical-keyboard-only mode, select all text so typing replaces immediately
+    // In Mouse Keys mode, place caret at the end so calculator/keyboard buttons append cleanly
+    if (state.mouseInputsEnabled)
+    {
+        state.fieldPopup.cursorPos = len;
+        state.fieldPopup.selAnchor = len;
+    }
+    else
+    {
+        state.fieldPopup.selAnchor = 0;
+        state.fieldPopup.cursorPos = len;
+    }
+    state.fieldPopup.lastEditTime = ImGui::GetTime();
+}
+
 void startEditingArgument(EditorState& state, int blockId, int argumentIndex, ImVec2 pillMin, ImVec2 pillMax)
 {
     ImGui::ClearActiveID();
@@ -46,16 +68,25 @@ void startEditingArgument(EditorState& state, int blockId, int argumentIndex, Im
     state.fieldPopup.anchorMin = pillMin;
     state.fieldPopup.anchorMax = pillMax;
     state.fieldPopup.pillClickedThisFrame = true;
+    initPopupSelectionForActiveArg(state, blockId, argumentIndex);
+    ensurePillTextInputActive();
 }
 
 void stopEditingArgument(EditorState& state)
 {
     if (state.editingBlockId != -1)
+    {
         ImGui::ClearActiveID();
-    state.editingBlockId = -1;
-    state.editingArgumentIndex = -1;
-    state.editingJustStarted = false;
-    state.fieldPopup.windowHovered = false;
+        state.editingBlockId = -1;
+        state.editingArgumentIndex = -1;
+        state.editingJustStarted = false;
+        state.fieldPopup.windowHovered = false;
+        state.fieldPopup.pillHovered = false;
+        state.fieldPopup.draggingSelection = false;
+        state.fieldPopup.popupMin = {};
+        state.fieldPopup.popupMax = {};
+        stopPillTextInputIfIdle();
+    }
 }
 
 #pragma endregion
@@ -139,55 +170,53 @@ static void drawSdfBlockAndOverlay(ImDrawList* drawList, EditorState& state, Blo
         float pillRound = isRoundPill ? (pillH * 0.5f) : (4.0f * ez);
 
         bool isEditingThis = (state.editingBlockId == b.id && state.editingArgumentIndex == i);
-        bool showTextInputBox = isEditingThis && (!isDropdown || state.fieldPopup.forceKeyboard);
-        if (!showTextInputBox)
+        bool isUnifiedTextPill = isEditingThis && (!isDropdown || state.fieldPopup.forceKeyboard);
+        if (isUnifiedTextPill)
+            continue; // Active text pills render interactively below so caret + drag selection stay crisp
+
+        drawList->AddRectFilled(pillMin, pillMax, hexU32(0x000040), pillRound);
+        if (isEditingThis)
+            drawList->AddRect(pillMin, pillMax, hexU32(0x00FFFF), pillRound, 0, 1.5f * ez);
+
+        float leftPad = 7.0f * ez;
+        float rightPad = isDropdown ? (16.0f * ez) : (7.0f * ez);
+
+        if (isDropdown && field)
         {
-            drawList->AddRectFilled(pillMin, pillMax, hexU32(0x000040), pillRound);
-            if (isEditingThis)
-                drawList->AddRect(pillMin, pillMax, hexU32(0x00FFFF), pillRound, 0, 1.5f * ez);
-
-            float leftPad = 7.0f * ez;
-            float rightPad = isDropdown ? (16.0f * ez) : (7.0f * ez);
-
-            // Color swatch dot on Color Dropdowns :3
-            if (isDropdown && field)
+            for (const DropdownOption& opt : field->options)
             {
-                for (const DropdownOption& opt : field->options)
+                if (opt.value == b.arguments[i] && opt.hasSwatch)
                 {
-                    if (opt.value == b.arguments[i] && opt.hasSwatch)
-                    {
-                        float dotR = 5.5f * ez;
-                        ImVec2 dotC(pillMin.x + 11.0f * ez, pillMin.y + pillH * 0.5f);
-                        drawList->AddCircleFilled(dotC, dotR, IM_COL32(opt.swatch.r, opt.swatch.g, opt.swatch.b, opt.swatch.a));
-                        drawList->AddCircle(dotC, dotR, hexU32(0xFFFFBF), 0, 1.0f);
-                        leftPad += 14.0f * ez;
-                        break;
-                    }
+                    float dotR = 5.5f * ez;
+                    ImVec2 dotC(pillMin.x + 11.0f * ez, pillMin.y + pillH * 0.5f);
+                    drawList->AddCircleFilled(dotC, dotR, IM_COL32(opt.swatch.r, opt.swatch.g, opt.swatch.b, opt.swatch.a));
+                    drawList->AddCircle(dotC, dotR, hexU32(0xFFFFBF), 0, 1.0f);
+                    leftPad += 14.0f * ez;
+                    break;
                 }
             }
+        }
 
-            const std::string& arg = b.arguments[i];
-            float argW = (state.blockFont && !arg.empty())
-                ? state.blockFont->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, arg.c_str(), arg.c_str() + arg.size()).x + 0.7f
-                : 0.0f;
-            float innerW = std::max(1.0f, pillW - leftPad - rightPad);
-            float pillTextX = pillMin.x + leftPad + std::max(0.0f, (innerW - argW) * 0.5f);
-            float pillTextY = pillMin.y + (pillH - textH) * 0.5f;
-            drawBoldText(drawList, state.blockFont, fontSize, ImVec2(pillTextX, pillTextY), hexU32(0xFFFFFF), arg);
+        const std::string& arg = b.arguments[i];
+        float argW = (state.blockFont && !arg.empty())
+            ? state.blockFont->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, arg.c_str(), arg.c_str() + arg.size()).x + 0.7f
+            : 0.0f;
+        float innerW = std::max(1.0f, pillW - leftPad - rightPad);
+        float pillTextX = pillMin.x + leftPad + std::max(0.0f, (innerW - argW) * 0.5f);
+        float pillTextY = pillMin.y + (pillH - textH) * 0.5f;
+        drawBoldText(drawList, state.blockFont, fontSize, ImVec2(pillTextX, pillTextY), hexU32(0xFFFFFF), arg);
 
-            // Downward dropdown triangle arrow
-            if (isDropdown)
-            {
-                float ax = pillMax.x - 10.0f * ez;
-                float ay = pillMin.y + pillH * 0.5f;
-                float sz = 4.2f * ez;
-                drawList->AddTriangleFilled(
-                    ImVec2(ax - sz, ay - sz * 0.45f),
-                    ImVec2(ax + sz, ay - sz * 0.45f),
-                    ImVec2(ax, ay + sz * 0.65f),
-                    hexU32(0x00FFFF)
-                );
-            }
+        if (isDropdown)
+        {
+            float ax = pillMax.x - 10.0f * ez;
+            float ay = pillMin.y + pillH * 0.5f;
+            float sz = 4.2f * ez;
+            drawList->AddTriangleFilled(
+                ImVec2(ax - sz, ay - sz * 0.45f),
+                ImVec2(ax + sz, ay - sz * 0.45f),
+                ImVec2(ax, ay + sz * 0.65f),
+                hexU32(0x00FFFF)
+            );
         }
     }
 }
@@ -230,13 +259,195 @@ static void drawCanvasDotGrid(ImDrawList* drawList, const EditorState& state)
 
 #pragma endregion
 
+#pragma region Right-Click Context Menu
+
+static void openBlockPillForEdit(EditorState& state, int blockId, int argIndex)
+{
+    const Block* b = findBlock(state, blockId);
+    if (!b || argIndex < 0 || argIndex >= int(b->argumentLocalRects.size()))
+        return;
+
+    float ez = effectiveZoom(state);
+    ImVec2 blockScreen = worldToScreen(b->rect.x, b->rect.y, state);
+    const SDL_FRect& lp = b->argumentLocalRects[argIndex];
+    ImVec2 pillMin(blockScreen.x + lp.x * ez, blockScreen.y + lp.y * ez);
+    ImVec2 pillMax(pillMin.x + lp.w * ez, pillMin.y + lp.h * ez);
+
+    startEditingArgument(state, blockId, argIndex, pillMin, pillMax);
+    selectSingleBlock(state, blockId);
+    state.syncCodeScrollToBlockId = blockId;
+}
+
+static void drawCanvasContextMenu(EditorState& state)
+{
+    if (!ImGui::BeginPopup("##CanvasContextMenu"))
+        return;
+
+    int selectedCount = countSelectedBlocks(state);
+
+    // Case 1: Right-clicked a single block
+    if (state.contextBlockId != -1 && selectedCount <= 1)
+    {
+        Block* b = findBlock(state, state.contextBlockId);
+        if (!b)
+        {
+            ImGui::EndPopup();
+            return;
+        }
+
+        if (!b->arguments.empty())
+        {
+            if (ImGui::MenuItem("Edit Value..."))
+                openBlockPillForEdit(state, b->id, 0);
+            ImGui::Separator();
+        }
+
+        if (ImGui::MenuItem("Select Stack"))
+            selectWholeStack(state, b->id);
+
+        bool connectedAbove = (b->prevId != -1 || b->parentId != -1);
+        bool connectedBelow = (b->nextId != -1);
+        if (connectedAbove || connectedBelow)
+        {
+            if (ImGui::MenuItem("Pull Out (1 Block)"))
+                pullOutSingleBlock(state, b->id);
+        }
+        if (connectedAbove && connectedBelow)
+        {
+            if (ImGui::MenuItem("Split Stack Here"))
+                splitStackAbove(state, b->id);
+        }
+
+        ImGui::Separator();
+
+        if (ImGui::MenuItem("Duplicate Block"))
+            duplicateSingleBlock(state, b->id);
+        if (ImGui::MenuItem("Duplicate Stack", "Ctrl+D"))
+            duplicateBlockStack(state, b->id);
+
+        if (ImGui::MenuItem("Copy Single Block"))
+            copySingleBlock(state, b->id);
+        if (ImGui::MenuItem("Copy Block Stack", "Ctrl+C"))
+            copyBlockStack(state, b->id);
+
+        if (ImGui::MenuItem("Paste Here", "Ctrl+V", false, !state.clipboard.empty()))
+            pasteClipboard(state, { b->rect.x + 36.0f, b->rect.y + 36.0f });
+
+        if (!b->docUrl.empty())
+        {
+            ImGui::Separator();
+            if (ImGui::MenuItem("Open Docs", "Alt+Click"))
+                SDL_OpenURL(b->docUrl.c_str());
+        }
+
+        ImGui::Separator();
+
+        ImGui::PushStyleColor(ImGuiCol_Text, hexVec4(0xFF7080));
+        if (ImGui::MenuItem("Delete Single", "Backspace"))
+            deleteSelectedBlocks(state, false);
+        if (ImGui::MenuItem("Delete Stack", "Delete"))
+            deleteStackById(state, b->id);
+        ImGui::PopStyleColor();
+    }
+    // Case 2: Right-clicked inside a multi-block selection
+    else if (state.contextBlockId != -1 && selectedCount > 1)
+    {
+        ImGui::TextDisabled("%d blocks selected", selectedCount);
+        ImGui::Separator();
+
+        if (ImGui::MenuItem("Copy Selected", "Ctrl+C"))
+            copySelectedBlocks(state);
+        if (ImGui::MenuItem("Duplicate Selected", "Ctrl+D"))
+            duplicateSelectedBlocks(state);
+        if (ImGui::MenuItem("Paste Here", "Ctrl+V", false, !state.clipboard.empty()))
+            pasteClipboard(state, state.contextWorldPos);
+
+        ImGui::Separator();
+
+        ImGui::PushStyleColor(ImGuiCol_Text, hexVec4(0xFF7080));
+        if (ImGui::MenuItem("Delete Selected (Keep Inside)", "Backspace"))
+            deleteSelectedBlocks(state, false);
+        if (ImGui::MenuItem("Delete Selected (+ Inside)", "Delete"))
+            deleteSelectedBlocks(state, true);
+        ImGui::PopStyleColor();
+    }
+    // Case 3: Right-clicked blank canvas space
+    else
+    {
+        if (ImGui::MenuItem("Paste Here", "Ctrl+V", false, !state.clipboard.empty()))
+            pasteClipboard(state, state.contextWorldPos);
+
+        ImGui::Separator();
+
+        if (ImGui::MenuItem("Select All", "Ctrl+A", false, !state.blocks.empty()))
+            selectAllBlocks(state);
+        if (ImGui::MenuItem("Clear Selection", nullptr, false, selectedCount > 0))
+            clearSelection(state);
+
+        ImGui::Separator();
+
+        if (ImGui::MenuItem(state.mouseInputsEnabled ? "Mouse Keys: ON" : "Mouse Keys: OFF"))
+            state.mouseInputsEnabled = !state.mouseInputsEnabled;
+        if (ImGui::MenuItem("Reset View (100%)"))
+        {
+            state.camX = 0.0f;
+            state.camY = 0.0f;
+            state.zoom = 1.0f;
+        }
+
+        ImGui::Separator();
+
+        ImGui::PushStyleColor(ImGuiCol_Text, hexVec4(0x00FF80));
+        if (ImGui::MenuItem("Run (Build & Launch)", "Ctrl+R"))
+            triggerBuildAndRun(state);
+        ImGui::PopStyleColor();
+    }
+
+    ImGui::EndPopup();
+}
+
+#pragma endregion
+
 #pragma region Canvas Mouse & Keyboard Input
+
+// Checks using the current frame's mouse position so clicking onto another pill switches cleanly in 1 click
+static bool isMouseOverOpenPillOrPopup(const EditorState& state, ImVec2 mousePos)
+{
+    if (state.editingBlockId == -1)
+        return false;
+
+    if (state.fieldPopup.draggingSelection)
+        return true;
+
+    if (mousePos.x >= state.fieldPopup.popupMin.x && mousePos.x <= state.fieldPopup.popupMax.x &&
+        mousePos.y >= state.fieldPopup.popupMin.y && mousePos.y <= state.fieldPopup.popupMax.y)
+        return true;
+
+    const Block* editBlock = findBlock(state, state.editingBlockId);
+    if (editBlock &&
+        state.editingArgumentIndex >= 0 &&
+        state.editingArgumentIndex < int(editBlock->argumentLocalRects.size()))
+    {
+        float ez = effectiveZoom(state);
+        const SDL_FRect& lp = editBlock->argumentLocalRects[state.editingArgumentIndex];
+        ImVec2 blockScreen = worldToScreen(editBlock->rect.x, editBlock->rect.y, state);
+        ImVec2 pMin(blockScreen.x + lp.x * ez, blockScreen.y + lp.y * ez);
+        ImVec2 pMax(pMin.x + lp.w * ez, pMin.y + lp.h * ez);
+
+        if (mousePos.x >= pMin.x && mousePos.x <= pMax.x &&
+            mousePos.y >= pMin.y && mousePos.y <= pMax.y)
+            return true;
+    }
+
+    return false;
+}
 
 static void handleCanvasInteractions(EditorState& state)
 {
     ImGuiIO& io = ImGui::GetIO();
     ImVec2 mousePos = io.MousePos;
     ImVec2 worldMouse = screenToWorld(mousePos, state);
+    bool canvasFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
 
     // Keep hover and clicks strictly inside the canvas region below the "Canvas" header bar
     bool mouseInsideCanvasArea =
@@ -290,29 +501,24 @@ static void handleCanvasInteractions(EditorState& state)
             layoutAllBlocks(state);
             bringStackToFront(state, newId);
 
-            for (auto& [id, b] : state.blocks)
-                b.selected = (id == newId);
+            selectSingleBlock(state, newId);
 
             state.grabOffset = { 60.0f, BLOCK_HEIGHT * 0.5f };
             state.draggedId = newId;
             state.hoveredId = newId;
-            state.selectedIdLast = newId;
             state.syncCodeScrollToBlockId = newId;
         }
     }
 
-    // Left click inside Canvas
-    if (canvasHovered && !state.panning && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+    // Left click inside Canvas (skipped while clicking inside an active pill or popup so caret dragging doesn't cancel edit)
+    bool clickingOpenPopupOrPill = isMouseOverOpenPillOrPopup(state, mousePos);
+    if (canvasHovered && !state.panning && !clickingOpenPopupOrPill && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
     {
         ImGui::SetWindowFocus();
         stopEditingArgument(state);
 
         if (!io.KeyShift)
-        {
-            state.selectedIdLast = -1;
-            for (auto& [id, b] : state.blocks)
-                b.selected = false;
-        }
+            clearSelection(state);
 
         int hitId = findTopBlockAt(state, worldMouse);
         if (Block* hitBlock = findBlock(state, hitId))
@@ -331,15 +537,7 @@ static void handleCanvasInteractions(EditorState& state)
                 {
                     if (SDL_PointInRectFloat(&localClick, &hitBlock->argumentLocalRects[i]))
                     {
-                        float ez = effectiveZoom(state);
-                        ImVec2 blockScreen = worldToScreen(hitBlock->rect.x, hitBlock->rect.y, state);
-                        const SDL_FRect& lp = hitBlock->argumentLocalRects[i];
-                        ImVec2 pillMin(blockScreen.x + lp.x * ez, blockScreen.y + lp.y * ez);
-                        ImVec2 pillMax(pillMin.x + lp.w * ez, pillMin.y + lp.h * ez);
-                        startEditingArgument(state, hitId, i, pillMin, pillMax);
-                        hitBlock->selected = true;
-                        state.selectedIdLast = hitId;
-                        state.syncCodeScrollToBlockId = hitId;
+                        openBlockPillForEdit(state, hitId, i);
                         clickedPill = true;
                         break;
                     }
@@ -359,7 +557,31 @@ static void handleCanvasInteractions(EditorState& state)
         }
     }
 
-    // Step 3 (mouse-only): RMB context menu on block / selection / blank canvas will go right here :3
+    // Right click inside Canvas -> open context menu
+    if (canvasHovered && !state.panning && state.draggedId == -1 && ImGui::IsMouseClicked(ImGuiMouseButton_Right))
+    {
+        ImGui::SetWindowFocus();
+        stopEditingArgument(state);
+
+        int hitId = findTopBlockAt(state, worldMouse);
+        if (Block* hitBlock = findBlock(state, hitId))
+        {
+            if (!hitBlock->selected)
+                selectSingleBlock(state, hitId);
+            else
+                state.selectedIdLast = hitId;
+
+            state.contextBlockId = hitId;
+            state.syncCodeScrollToBlockId = hitId;
+        }
+        else
+        {
+            state.contextBlockId = -1;
+        }
+
+        state.contextWorldPos = worldMouse;
+        ImGui::OpenPopup("##CanvasContextMenu");
+    }
 
     // Start dragging a canvas block once mouse moves >= 5px (double-click-hold extracts 1 single block)
     if (state.pendingDragId != -1 && state.draggedId == -1)
@@ -411,13 +633,43 @@ static void handleCanvasInteractions(EditorState& state)
         }
     }
 
-    // Keyboard shortcuts on Canvas (only when not typing in search box, pill, or code editor)
-    if (!io.WantTextInput && state.editingBlockId == -1)
+    // Canvas keyboard shortcuts (only when Canvas is focused and not typing in a text box or pill)
+    if (canvasFocused && !io.WantTextInput && state.editingBlockId == -1)
     {
         if (ImGui::IsKeyPressed(ImGuiKey_Backspace, false))
             deleteSelectedBlocks(state, false);
         else if (ImGui::IsKeyPressed(ImGuiKey_Delete, false))
             deleteSelectedBlocks(state, true);
+
+        if (io.KeyCtrl)
+        {
+            if (ImGui::IsKeyPressed(ImGuiKey_A, false))
+                selectAllBlocks(state);
+            else if (ImGui::IsKeyPressed(ImGuiKey_C, false))
+            {
+                int selectedCount = countSelectedBlocks(state);
+                if (selectedCount == 1 && state.selectedIdLast != -1)
+                    copyBlockStack(state, state.selectedIdLast);
+                else if (selectedCount > 0)
+                    copySelectedBlocks(state);
+            }
+            else if (ImGui::IsKeyPressed(ImGuiKey_V, false) && !state.clipboard.empty())
+            {
+                ImVec2 pastePos = mouseInsideCanvasArea
+                    ? worldMouse
+                    : screenToWorld({ state.canvasOrigin.x + state.canvasSize.x * 0.5f,
+                                      state.canvasOrigin.y + state.canvasSize.y * 0.5f }, state);
+                pasteClipboard(state, pastePos);
+            }
+            else if (ImGui::IsKeyPressed(ImGuiKey_D, false))
+            {
+                int selectedCount = countSelectedBlocks(state);
+                if (selectedCount == 1 && state.selectedIdLast != -1)
+                    duplicateBlockStack(state, state.selectedIdLast);
+                else if (selectedCount > 0)
+                    duplicateSelectedBlocks(state);
+            }
+        }
     }
 }
 
@@ -432,7 +684,6 @@ void drawBlockCanvasWindow(EditorState& state)
     bool canvasFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
 
     // Draw the "Canvas" header first so canvasOrigin starts directly below it
-    // Header height matching EditorUI's drawPaneHeader
     {
         ImDrawList* headerDl = ImGui::GetWindowDrawList();
         float w = ImGui::GetWindowWidth();
@@ -479,9 +730,11 @@ void drawBlockCanvasWindow(EditorState& state)
 
     handleCanvasInteractions(state);
 
+    state.fieldPopup.pillHovered = false;
+
     if (state.canvasSize.x > 1.0f && state.canvasSize.y > 1.0f)
     {
-        // Clip grid dots, SDF blocks (via glScissor cmd->ClipRect), pill overlays, and InputText below the "Canvas" header
+        // Clip grid dots, SDF blocks (via glScissor cmd->ClipRect), pill overlays, and active pill readout below "Canvas" header
         ImGui::PushClipRect(state.canvasOrigin, canvasMax, true);
 
         drawCanvasDotGrid(drawList, state);
@@ -495,7 +748,6 @@ void drawBlockCanvasWindow(EditorState& state)
                 drawSdfBlockAndOverlay(drawList, state, *b, false);
         }
 
-        // Glowing cyan snap bar if dragging near a valid target
         if (state.draggedId != -1)
         {
             SnapTarget preview = findSnapTarget(state, state.draggedId);
@@ -503,85 +755,88 @@ void drawBlockCanvasWindow(EditorState& state)
                 drawGlowingSnapBar(drawList, state, preview);
         }
 
-        // Inline ImGui::InputText for text-editable pills (floating popup renders separately in EditorUI)
+        // Unified active pill editor (syncs real keyboard typing, Ctrl+Z/Shift+Z/Y, and floating keyboard)
         if (Block* editBlock = findBlock(state, state.editingBlockId))
         {
             const FieldSpec* fieldSpec = getBlockFieldSpec(state, *editBlock, state.editingArgumentIndex);
             FieldSpec fallbackField{ FieldKind::Text, "Value", "", false,{} };
             const FieldSpec& activeField = fieldSpec ? *fieldSpec : fallbackField;
 
-            bool showTextInputBox = (activeField.kind != FieldKind::Dropdown || state.fieldPopup.forceKeyboard);
-            if (showTextInputBox &&
+            bool isUnifiedTextPill = (activeField.kind != FieldKind::Dropdown || state.fieldPopup.forceKeyboard);
+            if (isUnifiedTextPill &&
                 state.editingArgumentIndex >= 0 &&
                 state.editingArgumentIndex < int(editBlock->argumentLocalRects.size()))
             {
-                float ez = effectiveZoom(state);
-                const SDL_FRect& localPill = editBlock->argumentLocalRects[state.editingArgumentIndex];
-                ImVec2 blockScreen = worldToScreen(editBlock->rect.x, editBlock->rect.y, state);
-                ImVec2 pillPos(blockScreen.x + localPill.x * ez, blockScreen.y + localPill.y * ez);
-                float pillW = localPill.w * ez;
-                float pillH = localPill.h * ez;
+                std::string& arg = editBlock->arguments[state.editingArgumentIndex];
 
-                ImGui::SetCursorScreenPos(pillPos);
-                ImGui::SetNextItemWidth(pillW);
-
-                if (state.blockFont)
-                    ImGui::PushFont(state.blockFont, std::max(6.0f, 16.0f * state.zoom));
-
-                float padY = std::max(1.0f, (pillH - ImGui::GetFontSize()) * 0.5f);
-                ImGui::PushStyleColor(ImGuiCol_FrameBg, hexVec4(0x000030));
-                ImGui::PushStyleColor(ImGuiCol_Text, hexVec4(0xFFFFFF));
-                ImGui::PushStyleColor(ImGuiCol_Border, hexVec4(0x00FFFF));
-                ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 5.0f * ez);
-                ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7.0f * ez, padY));
-                ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.5f);
-
-                ImGui::PushID(editBlock->id);
-                ImGui::PushID(state.editingArgumentIndex);
-
+                // Process physical keyboard input BEFORE drawing so new characters and caret show on the same frame
+                bool kbEdited = false;
+                bool closeRequested = false;
+                int tabDir = 0;
                 if (state.editingJustStarted)
                 {
-                    ImGui::SetKeyboardFocusHere();
                     state.editingJustStarted = false;
+                    ensurePillTextInputActive();
+                }
+                else
+                {
+                    handleActivePillKeyboardInput(
+                        state.fieldPopup, arg, state.maxTextUndoSteps,
+                        kbEdited, closeRequested, tabDir
+                    );
                 }
 
-                std::string& arg = editBlock->arguments[state.editingArgumentIndex];
-                ImGuiInputTextFlags inputFlags = ImGuiInputTextFlags_EnterReturnsTrue;
-                if (!state.mouseInputsEnabled)
-                    inputFlags |= ImGuiInputTextFlags_AutoSelectAll;
-
-                bool enterPressed = ImGui::InputText("##ActivePillEdit", &arg, inputFlags);
-                if (ImGui::IsItemEdited())
+                if (kbEdited)
                 {
-                    state.fieldPopup.cursorPos = int(arg.size());
-                    state.fieldPopup.selAnchor = state.fieldPopup.cursorPos;
                     editBlock->label = buildBlockCode(editBlock->codeFormat, editBlock->arguments);
                     editBlock->partsNeedToUpdate = true;
                     markCodeNeedToUpdate(state);
                 }
 
-                bool tabPressed = ImGui::IsItemActive() && ImGui::IsKeyPressed(ImGuiKey_Tab);
-                bool escPressed = ImGui::IsItemActive() && ImGui::IsKeyPressed(ImGuiKey_Escape);
-                bool lostFocus = !state.mouseInputsEnabled && !ImGui::IsItemActive() && !ImGui::IsItemHovered();
+                // Draw the interactive pill directly on the canvas using the exact same caret & selection state
+                float ez = effectiveZoom(state);
+                const SDL_FRect& localPill = editBlock->argumentLocalRects[state.editingArgumentIndex];
+                ImVec2 blockScreen = worldToScreen(editBlock->rect.x, editBlock->rect.y, state);
+                ImVec2 pillPos(blockScreen.x + localPill.x * ez, blockScreen.y + localPill.y * ez);
+                ImVec2 pillSize(localPill.w * ez, localPill.h * ez);
+
+                bool isRoundPill = (activeField.kind == FieldKind::Number || activeField.kind == FieldKind::Variable);
+                ReadoutStyle pillStyle;
+                pillStyle.font = state.blockFont;
+                pillStyle.fontSize = std::max(6.0f, 16.0f * ez);
+                pillStyle.padX = 7.0f * ez;
+                pillStyle.rounding = isRoundPill ? (pillSize.y * 0.5f) : (4.0f * ez);
+                pillStyle.bgColor = hexU32(0x000030);
+                pillStyle.borderColor = hexU32(0x00FFFF);
+                pillStyle.activeBorderColor = hexU32(0x00FFFF);
+                pillStyle.textColor = hexU32(0xFFFFFF);
+                pillStyle.selectionColor = hexU32(0x2050D0, 0xB0);
+                pillStyle.caretColor = hexU32(0xFFFF00);
+                pillStyle.boldText = true;
+                pillStyle.centerWhenFits = true;
+
+                ImGui::SetCursorScreenPos(pillPos);
+                ImGui::PushID(editBlock->id);
+                ImGui::PushID(state.editingArgumentIndex);
+
+                bool pillHovered = false, pillActive = false;
+                drawInteractiveReadout(
+                    state.fieldPopup, "##ActiveCanvasPill", pillSize, arg,
+                    state.fieldPopup.pillScrollX, pillStyle, pillHovered, pillActive,
+                    !state.fieldPopup.pillClickedThisFrame
+                );
+                state.fieldPopup.pillHovered = pillHovered || pillActive;
 
                 ImGui::PopID();
                 ImGui::PopID();
 
-                ImGui::PopStyleVar(3);
-                ImGui::PopStyleColor(3);
-                if (state.blockFont)
-                    ImGui::PopFont();
-
-                if (tabPressed && !editBlock->arguments.empty())
+                if (tabDir != 0 && !editBlock->arguments.empty())
                 {
-                    ImGui::ClearActiveID();
-                    int dir = ImGui::GetIO().KeyShift ? -1 : 1;
                     int count = int(editBlock->arguments.size());
-                    state.editingArgumentIndex = (state.editingArgumentIndex + dir + count) % count;
-                    state.editingJustStarted = true;
-                    state.fieldPopup.cursorPos = -1;
+                    int nextArg = (state.editingArgumentIndex + tabDir + count) % count;
+                    openBlockPillForEdit(state, editBlock->id, nextArg);
                 }
-                else if (enterPressed || escPressed || lostFocus)
+                else if (closeRequested)
                 {
                     stopEditingArgument(state);
                 }
@@ -604,6 +859,8 @@ void drawBlockCanvasWindow(EditorState& state)
             }
         }
     }
+
+    drawCanvasContextMenu(state);
 
     ImGui::End();
 }

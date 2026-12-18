@@ -128,5 +128,7 @@ flowchart TD
 ## Mouse-Only Inputs and Popups
 
 1. `measureBlockParts` measures static code pieces and argument values at `zoom = 1.0` to cache `argumentLocalRects` pill hitboxes on each `Block`.
-2. Clicking a pill calls `startEditingArgument`, anchoring `FieldPopupState` right beneath the pill while also opening an inline `ImGui::InputText` (for non-dropdown fields).
-3. `drawFloatingFieldPopup` in `VirtualInputs.cpp` picks the matching popup from the block JSON's `FieldKind`: `Dropdown` (searchable list + color swatches), `Number` (calculator keypad + variable chips), or `Text`/`Variable`/`Code` (QWERTY + symbol keyboard + variable chips).
+2. Clicking a pill (or choosing `Edit Value...` from the right-click context menu) calls `startEditingArgument`, which initializes `FieldPopupState` and calls `ensurePillTextInputActive()` so SDL3 delivers physical keyboard text input cleanly.
+3. Both the active canvas pill (`BlockCanvas.cpp`) and the floating popup readout (`VirtualInputs.cpp`) render through `drawInteractiveReadout`, sharing the exact same `cursorPos`, `selAnchor`, `undoStack`, and `redoStack` (default `maxTextUndoSteps = 50`).
+4. Physical keyboard input (`handleActivePillKeyboardInput`) and floating keypad/keyboard buttons push to the same undo history, supporting `Ctrl+Z`, `Ctrl+Shift+Z` / `Ctrl+Y`, `Ctrl+A/C/X/V`, arrow selection, and word jumps.
+5. On the floating QWERTY keyboard, single-clicking `Shift` enables one-shot uppercase, double-clicking `Shift` locks `CAPS` until clicked again, and holding physical `Shift` syncs live (temporarily toggling back to lowercase when `CAPS` is already active).
