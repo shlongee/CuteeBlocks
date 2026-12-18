@@ -7,6 +7,7 @@
 #include "CuteeTheme.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <imgui_internal.h> // For DockBuilderSplitNode initial 3-column IDE layout
 #include <imgui_stdlib.h>   // For ImGui::InputTextWithHint with std::string
 #include <vector>
@@ -52,36 +53,57 @@ static float getToolbarHeight()
 static void drawTopToolbar(EditorState& state)
 {
     ImGuiStyle& style = ImGui::GetStyle();
+    float s = style.FontScaleDpi;
     float toolbarH = getToolbarHeight();
 
     ImGui::PushStyleColor(ImGuiCol_ChildBg, hexVec4(0x000040));
     ImGui::BeginChild("##TopToolbar", ImVec2(0.0f, toolbarH), false, ImGuiWindowFlags_NoScrollbar);
-    ImGui::SetCursorPos(ImVec2(12.0f, 7.0f));
+    ImGui::SetCursorPos(ImVec2(12.0f * s, 7.0f * s));
 
-    // App badge + counts
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(hexVec4(0xFF00FF), "CuteeBlocks!");
-    ImGui::SameLine();
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled(" | %zu packs | %zu blocks", state.packs.size(), state.blocks.size());
-
-    // Step 4: Undo / Redo buttons will sit cleanly on the left side here
-
-    // Auto-size right-side toolbar buttons from text width
     float padX = style.FramePadding.x * 2.0f;
     float btnH = ImGui::GetFrameHeight();
+    float histBtnW = std::max(ImGui::CalcTextSize("Undo").x, ImGui::CalcTextSize("Redo").x) + padX;
+
+    // App badge
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(hexVec4(0xFF00FF), "CuteeBlocks!");
+
+    // Top-left Undo / Redo buttons (placed before dynamic block counts so they never shift horizontally)
+    ImGui::SameLine(0.0f, 12.0f * s);
+    bool canUndo = (state.draggedId == -1) && canUndoBlockHistory(state);
+    ImGui::BeginDisabled(!canUndo);
+    if (ImGui::Button("Undo", ImVec2(histBtnW, btnH)))
+        undoBlockHistory(state);
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("Undo (Ctrl+Z)");
+
+    ImGui::SameLine(0.0f, 6.0f * s);
+    bool canRedo = (state.draggedId == -1) && canRedoBlockHistory(state);
+    ImGui::BeginDisabled(!canRedo);
+    if (ImGui::Button("Redo", ImVec2(histBtnW, btnH)))
+        redoBlockHistory(state);
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("Redo (Ctrl+Shift+Z / Ctrl+Y)");
+
+    ImGui::SameLine(0.0f, 10.0f * s);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextDisabled("| %zu packs | %zu blocks", state.packs.size(), state.blocks.size());
+
+    // Auto-size right-side toolbar buttons from fixed max text widths so nothing jitters
     float zoomW = ImGui::CalcTextSize("250%").x;
     float resetViewW = ImGui::CalcTextSize("Reset View").x + padX;
     float resetLayoutW = ImGui::CalcTextSize("Reset Layout").x + padX;
     const char* mouseKeysLbl = state.mouseInputsEnabled ? "Mouse Keys: ON" : "Mouse Keys: OFF";
     float mouseKeysW = ImGui::CalcTextSize("Mouse Keys: OFF").x + padX;
     float runBtnW = btnH;
-    float btnGap = style.ItemSpacing.x;
-    float groupGap = 18.0f;
-    float rightTotalW = mouseKeysW + groupGap + zoomW + groupGap + resetViewW + btnGap + resetLayoutW + groupGap + runBtnW + 14.0f;
+    float groupGap = 18.0f * s;
+    float resetGap = 14.0f * s; // Subtle extra breathing room between Reset View and Reset Layout
+    float rightTotalW = mouseKeysW + groupGap + zoomW + groupGap + resetViewW + resetGap + resetLayoutW + groupGap + runBtnW + 14.0f * s;
 
     float rightStart = ImGui::GetWindowWidth() - rightTotalW;
-    if (rightStart > ImGui::GetCursorPosX() + 12.0f)
+    if (rightStart > ImGui::GetCursorPosX() + 12.0f * s)
         ImGui::SameLine(rightStart);
     else
         ImGui::SameLine(0.0f, groupGap);
@@ -96,8 +118,17 @@ static void drawTopToolbar(EditorState& state)
 
     ImGui::SameLine(0.0f, groupGap);
 
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(hexVec4(0x80A0FF), "%d%%", int(state.zoom * 100.0f + 0.5f));
+    // Fixed-width centered zoom label so "99%" -> "100%" never shifts neighboring buttons
+    ImVec2 zoomPos = ImGui::GetCursorScreenPos();
+    ImGui::Dummy(ImVec2(zoomW, btnH));
+    char zoomBuf[16];
+    std::snprintf(zoomBuf, sizeof(zoomBuf), "%d%%", int(state.zoom * 100.0f + 0.5f));
+    ImVec2 curZoomSz = ImGui::CalcTextSize(zoomBuf);
+    ImGui::GetWindowDrawList()->AddText(
+        ImVec2(zoomPos.x + (zoomW - curZoomSz.x) * 0.5f, zoomPos.y + (btnH - curZoomSz.y) * 0.5f),
+        hexU32(0x80A0FF),
+        zoomBuf
+    );
 
     ImGui::SameLine(0.0f, groupGap);
     if (ImGui::Button("Reset View", ImVec2(resetViewW, btnH)))
@@ -107,7 +138,7 @@ static void drawTopToolbar(EditorState& state)
         state.zoom = 1.0f;
     }
 
-    ImGui::SameLine();
+    ImGui::SameLine(0.0f, resetGap);
     if (ImGui::Button("Reset Layout", ImVec2(resetLayoutW, btnH)))
         state.resetLayoutRequested = true;
 
@@ -355,6 +386,7 @@ static void drawCodePaneWindow(EditorState& state)
     ImGui::PopStyleVar();
 
     bool codeFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+    state.codeEditorFocused = codeFocused;
     drawPaneHeader("Generated C++", codeFocused);
 
     rebuildCodeCacheIfNeeded(state);
@@ -552,6 +584,19 @@ void renderEditorUI(EditorState& state)
     // Global shortcut: Ctrl+R to Build & Run from anywhere
     if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_R, false))
         triggerBuildAndRun(state);
+
+    // Global Block Undo / Redo shortcuts (skipped while typing in search, pill, popup, drag, or C++ editor)
+    ImGuiIO& io = ImGui::GetIO();
+    if (io.KeyCtrl && !io.WantTextInput && state.editingBlockId == -1 &&
+        state.draggedId == -1 && !state.codeEditorFocused &&
+        !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId))
+    {
+        if (!io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z, true))
+            undoBlockHistory(state);
+        else if ((io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z, true)) ||
+            (!io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Y, true)))
+            redoBlockHistory(state);
+    }
 
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(viewport->WorkPos);

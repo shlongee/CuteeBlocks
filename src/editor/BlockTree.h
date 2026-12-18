@@ -1,4 +1,4 @@
-// BlockTree.h : Block dimensions, tree traversal, snapping, spawning, deleting, copy/paste, and pill layout
+// BlockTree.h : Block dimensions, tree traversal, snapping, spawning, deleting, copy/paste, and Undo/Redo
 // link:HOW_IT_WORKS.md:How%20Blocks%20Form%20a%20Tree
 #pragma once
 
@@ -86,7 +86,7 @@ void bringStackToFront(EditorState& state, int rootId);
 void layoutAllBlocks(EditorState& state);
 
 void deleteSelectedBlocks(EditorState& state, bool deleteContainedChildren);
-void deleteStackById(EditorState& state, int rootId);
+void deleteStackById(EditorState& state, int rootId, bool recordUndo = true);
 
 // Mouse-friendly stack separation without needing double-click-drag
 void pullOutSingleBlock(EditorState& state, int blockId);
@@ -108,5 +108,22 @@ void pasteClipboard(EditorState& state, ImVec2 worldPos);
 void duplicateSingleBlock(EditorState& state, int blockId);
 void duplicateBlockStack(EditorState& state, int rootId);
 void duplicateSelectedBlocks(EditorState& state);
+
+#pragma endregion
+
+#pragma region Block History (Undo / Redo)
+
+bool canUndoBlockHistory(const EditorState& state);
+bool canRedoBlockHistory(const EditorState& state);
+
+void undoBlockHistory(EditorState& state);
+void redoBlockHistory(EditorState& state);
+
+// Multi-frame undo helpers for dragging and inline pill editing (1 clean Undo step per completed gesture)
+void beginDragUndoTracking(EditorState& state);
+void commitDragUndoTracking(EditorState& state);
+
+void beginPillUndoTracking(EditorState& state, int blockId, int argIndex);
+void commitPillUndoTracking(EditorState& state);
 
 #pragma endregion

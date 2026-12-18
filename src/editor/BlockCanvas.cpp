@@ -58,6 +58,10 @@ static void initPopupSelectionForActiveArg(EditorState& state, int blockId, int 
 
 void startEditingArgument(EditorState& state, int blockId, int argumentIndex, ImVec2 pillMin, ImVec2 pillMax)
 {
+    // Flush any previous pill edit into Block History before starting the new pill
+    if (state.editingBlockId != -1)
+        commitPillUndoTracking(state);
+
     ImGui::ClearActiveID();
     state.editingBlockId = blockId;
     state.editingArgumentIndex = argumentIndex;
@@ -69,6 +73,7 @@ void startEditingArgument(EditorState& state, int blockId, int argumentIndex, Im
     state.fieldPopup.anchorMax = pillMax;
     state.fieldPopup.pillClickedThisFrame = true;
     initPopupSelectionForActiveArg(state, blockId, argumentIndex);
+    beginPillUndoTracking(state, blockId, argumentIndex);
     ensurePillTextInputActive();
 }
 
@@ -76,6 +81,8 @@ void stopEditingArgument(EditorState& state)
 {
     if (state.editingBlockId != -1)
     {
+        commitPillUndoTracking(state);
+
         ImGui::ClearActiveID();
         state.editingBlockId = -1;
         state.editingArgumentIndex = -1;
@@ -374,6 +381,13 @@ static void drawCanvasContextMenu(EditorState& state)
     // Case 3: Right-clicked blank canvas space
     else
     {
+        if (ImGui::MenuItem("Undo", "Ctrl+Z", false, canUndoBlockHistory(state)))
+            undoBlockHistory(state);
+        if (ImGui::MenuItem("Redo", "Ctrl+Shift+Z", false, canRedoBlockHistory(state)))
+            redoBlockHistory(state);
+
+        ImGui::Separator();
+
         if (ImGui::MenuItem("Paste Here", "Ctrl+V", false, !state.clipboard.empty()))
             pasteClipboard(state, state.contextWorldPos);
 
@@ -495,6 +509,7 @@ static void handleCanvasInteractions(EditorState& state)
             const BlockTemplate& tmplt = state.blockTemplates[state.pendingTemplateIndex];
             state.pendingTemplateIndex = -1;
 
+            beginDragUndoTracking(state);
             int newId = spawnBlock(state, tmplt, worldMouse.x - 60.0f, worldMouse.y - (BLOCK_HEIGHT * 0.5f));
             if (Block* nb = findBlock(state, newId))
                 measureBlockParts(state, *nb, state.blockFont);
@@ -593,6 +608,7 @@ static void handleCanvasInteractions(EditorState& state)
             if (Block* pending = findBlock(state, pendingId))
             {
                 ImVec2 startWorld(pending->rect.x + state.grabOffset.x, pending->rect.y + state.grabOffset.y);
+                beginDragUndoTracking(state);
                 beginDraggingBlock(state, pendingId, startWorld, state.pendingDragSingle);
             }
             state.pendingDragId = -1;
@@ -624,10 +640,11 @@ static void handleCanvasInteractions(EditorState& state)
         if (state.draggedId != -1)
         {
             if (state.draggingOverDeleteZone)
-                deleteStackById(state, state.draggedId);
+                deleteStackById(state, state.draggedId, false); // Drag snapshot records the deletion cleanly as 1 step
             else
                 snapDraggedBlock(state);
 
+            commitDragUndoTracking(state);
             state.draggedId = -1;
             state.draggingOverDeleteZone = false;
         }

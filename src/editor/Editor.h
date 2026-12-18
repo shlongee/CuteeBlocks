@@ -70,6 +70,15 @@ struct BlockClipboard
     bool empty() const { return items.empty(); }
 };
 
+// One full-canvas snapshot for Undo / Redo (keeps blocks, draw order, and ID counter 100% in sync)
+struct BlockHistoryEntry
+{
+    std::unordered_map<int, Block> blocks;
+    std::vector<int> zOrder;
+    int nextId = 0;
+    int selectedIdLast = -1;
+};
+
 // Cached C++ source & line-to-block mapping (only rebuilt when blocks actually change)
 struct GeneratedCodeCache
 {
@@ -93,6 +102,17 @@ struct EditorState
     std::vector<BlockTemplate> blockTemplates;
     GeneratedCodeCache codeCache;
     int nextId = 0;
+
+    // --- Block History (Undo / Redo) ---
+    std::vector<BlockHistoryEntry> blockUndoStack;
+    std::vector<BlockHistoryEntry> blockRedoStack;
+    int maxBlockUndoSteps = 100; // Default block history limit (ready for future Settings)
+
+    bool hasDragUndoSnapshot = false;
+    BlockHistoryEntry dragUndoSnapshot;
+    bool hasPillUndoSnapshot = false;
+    BlockHistoryEntry pillUndoSnapshot;
+    std::string pillEditOriginalValue;
 
     // --- Canvas mouse & dragging state ---
     int draggedId = -1;
@@ -142,6 +162,7 @@ struct EditorState
     // --- Syntax-highlighted C++ Code Editor (ImGuiColorTextEdit) ---
     TextEditor codeEditor;
     bool codeEditorInitialized = false;
+    bool codeEditorFocused = false;
     int syncCodeScrollToBlockId = -1;
     size_t lastSyncedCodeLine = size_t(-1);
 

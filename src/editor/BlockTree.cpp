@@ -1,11 +1,11 @@
-// BlockTree.cpp : All puzzle-block tree operations, snapping, layout, spawning, deletion, and copy/paste
+// BlockTree.cpp : All puzzle-block tree operations, snapping, layout, spawning, deletion, copy/paste, and Undo/Redo
 // Every loop over nextId/prevId/parentId includes a step cap so a broken link can never freeze the app
 // link:HOW_IT_WORKS.md:How%20Blocks%20Form%20a%20Tree
 
 #include "BlockTree.h"
 #include <algorithm>
 #include <cmath>
-#include <imgui_internal.h> // Needed for ImGui::ClearActiveID() when deleting an actively edited block
+#include <imgui_internal.h> // Needed for ImGui::ClearActiveID() when deleting or undoing an actively edited block
 #include <unordered_map>
 
 #pragma region Lookup & Helpers
@@ -48,6 +48,106 @@ void markCodeNeedToUpdate(EditorState& state)
     state.codeCache.needToUpdate = true;
     if (!state.buildStatusError)
         state.buildStatusText.clear();
+}
+
+#pragma endregion
+
+#pragma region Internal History Snapshot Helpers
+
+static BlockHistoryEntry captureHistorySnapshot(const EditorState& state)
+{
+    BlockHistoryEntry entry;
+    entry.blocks = state.blocks;
+    entry.zOrder = state.zOrder;
+    entry.nextId = state.nextId;
+    entry.selectedIdLast = state.selectedIdLast;
+    return entry;
+}
+
+// Compares structural state (blocks, positions, links, arguments, zOrder) while ignoring selection-only changes
+static bool areHistorySnapshotsEqual(const BlockHistoryEntry& a, const BlockHistoryEntry& b)
+{
+    if (a.zOrder != b.zOrder || a.blocks.size() != b.blocks.size())
+        return false;
+
+    for (const auto& [id, blockA] : a.blocks)
+    {
+        auto it = b.blocks.find(id);
+        if (it == b.blocks.end())
+            return false;
+
+        const Block& blockB = it->second;
+        if (std::abs(blockA.rect.x - blockB.rect.x) > 0.01f ||
+            std::abs(blockA.rect.y - blockB.rect.y) > 0.01f ||
+            blockA.nextId != blockB.nextId ||
+            blockA.prevId != blockB.prevId ||
+            blockA.parentId != blockB.parentId ||
+            blockA.firstChildId != blockB.firstChildId ||
+            blockA.arguments != blockB.arguments)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void pushUndoSnapshotEntry(EditorState& state, BlockHistoryEntry entry)
+{
+    int limit = std::max(1, state.maxBlockUndoSteps);
+    if (int(state.blockUndoStack.size()) >= limit)
+        state.blockUndoStack.erase(state.blockUndoStack.begin(),
+            state.blockUndoStack.begin() + (int(state.blockUndoStack.size()) - limit + 1));
+
+    state.blockUndoStack.push_back(std::move(entry));
+    state.blockRedoStack.clear();
+}
+
+static void pushCurrentUndoSnapshot(EditorState& state)
+{
+    pushUndoSnapshotEntry(state, captureHistorySnapshot(state));
+}
+
+static void clearActivePillEdit(EditorState& state)
+{
+    if (state.editingBlockId != -1)
+    {
+        ImGui::ClearActiveID();
+        state.editingBlockId = -1;
+        state.editingArgumentIndex = -1;
+        state.editingJustStarted = false;
+        state.fieldPopup.windowHovered = false;
+        state.fieldPopup.pillHovered = false;
+        state.fieldPopup.draggingSelection = false;
+        state.fieldPopup.popupMin = {};
+        state.fieldPopup.popupMax = {};
+        stopPillTextInputIfIdle();
+    }
+}
+
+static void applyHistorySnapshot(EditorState& state, BlockHistoryEntry entry)
+{
+    state.blocks = std::move(entry.blocks);
+    state.zOrder = std::move(entry.zOrder);
+    state.nextId = entry.nextId;
+    state.selectedIdLast = entry.selectedIdLast;
+
+    state.hoveredId = -1;
+    state.draggedId = -1;
+    state.pendingDragId = -1;
+    state.pendingDragSingle = false;
+    state.pendingTemplateIndex = -1;
+    state.draggingOverDeleteZone = false;
+    state.contextBlockId = -1;
+    state.hasDragUndoSnapshot = false;
+
+    for (auto& [id, b] : state.blocks)
+        b.partsNeedToUpdate = true;
+
+    layoutAllBlocks(state);
+    markCodeNeedToUpdate(state);
+
+    if (state.selectedIdLast != -1)
+        state.syncCodeScrollToBlockId = state.selectedIdLast;
 }
 
 #pragma endregion
@@ -404,16 +504,6 @@ static float layoutChainDepth(EditorState& state, int startId, float x, float y,
     return totalH;
 }
 
-static void clearActivePillEdit(EditorState& state)
-{
-    if (state.editingBlockId != -1)
-        ImGui::ClearActiveID();
-    state.editingBlockId = -1;
-    state.editingArgumentIndex = -1;
-    state.editingJustStarted = false;
-    state.fieldPopup.windowHovered = false;
-}
-
 #pragma endregion
 
 #pragma region Selection, Pill Layout & Variables
@@ -610,6 +700,8 @@ void setBlockArguments(EditorState& state, int blockId, std::vector<std::string>
 
 void spawnTemplateInCenter(EditorState& state, const BlockTemplate& tmplt, ImVec2 worldCenter)
 {
+    pushCurrentUndoSnapshot(state);
+
     int newId = spawnBlock(state, tmplt, worldCenter.x - 100.0f, worldCenter.y - (BLOCK_HEIGHT * 0.5f));
     layoutAllBlocks(state);
     bringStackToFront(state, newId);
@@ -630,6 +722,8 @@ void deleteSelectedBlocks(EditorState& state, bool deleteContainedChildren)
 
     if (selectedIds.empty())
         return;
+
+    pushCurrentUndoSnapshot(state);
 
     std::vector<int> allDeleteIds;
     for (int id : selectedIds)
@@ -687,10 +781,15 @@ void deleteSelectedBlocks(EditorState& state, bool deleteContainedChildren)
         bringStackToFront(state, rootId);
 }
 
-void deleteStackById(EditorState& state, int rootId)
+void deleteStackById(EditorState& state, int rootId, bool recordUndo)
 {
     std::vector<int> toDeleteIds;
     collectStackIds(state, rootId, toDeleteIds);
+    if (toDeleteIds.empty())
+        return;
+
+    if (recordUndo)
+        pushCurrentUndoSnapshot(state);
 
     for (int id : toDeleteIds)
     {
@@ -720,6 +819,8 @@ void pullOutSingleBlock(EditorState& state, int blockId)
     if (!b)
         return;
 
+    pushCurrentUndoSnapshot(state);
+
     removeBlockAndSpliceItsStack(state, blockId, false);
     b->rect.x += 36.0f;
     b->rect.y += 10.0f;
@@ -735,6 +836,8 @@ void splitStackAbove(EditorState& state, int blockId)
     Block* b = findBlock(state, blockId);
     if (!b)
         return;
+
+    pushCurrentUndoSnapshot(state);
 
     detachFromAbove(state, blockId);
     b->rect.x += 36.0f;
@@ -823,8 +926,6 @@ void snapDraggedBlock(EditorState& state)
 
 #pragma region Copy, Paste & Duplicate
 
-// Converts a list of block IDs into clipboard items with indices relative to `anchorPos`
-// Links pointing outside `ids` automatically become -1 so partial copies stay valid
 static std::vector<CopiedBlock> snapshotBlocksToClipboardItems(
     const EditorState& state,
     const std::vector<int>& ids,
@@ -986,6 +1087,10 @@ void copySelectedBlocks(EditorState& state)
 
 void pasteClipboard(EditorState& state, ImVec2 worldPos)
 {
+    if (state.clipboard.empty())
+        return;
+
+    pushCurrentUndoSnapshot(state);
     spawnClipboardItems(state, state.clipboard.items, worldPos);
 }
 
@@ -995,7 +1100,8 @@ void duplicateSingleBlock(EditorState& state, int blockId)
     if (!b)
         return;
 
-    // Uses a temporary snapshot instead of state.clipboard so Duplicate doesn't overwrite what you copied
+    pushCurrentUndoSnapshot(state);
+
     std::vector<CopiedBlock> temp = snapshotBlocksToClipboardItems(state, { blockId }, { b->rect.x, b->rect.y });
     spawnClipboardItems(state, temp, { b->rect.x + 36.0f, b->rect.y + 36.0f });
 }
@@ -1005,6 +1111,8 @@ void duplicateBlockStack(EditorState& state, int rootId)
     const Block* root = findBlock(state, rootId);
     if (!root)
         return;
+
+    pushCurrentUndoSnapshot(state);
 
     std::vector<int> ids;
     collectStackIds(state, rootId, ids);
@@ -1016,7 +1124,123 @@ void duplicateSelectedBlocks(EditorState& state)
 {
     ImVec2 anchor{};
     std::vector<CopiedBlock> temp = buildSelectedSnapshot(state, anchor);
+    if (temp.empty())
+        return;
+
+    pushCurrentUndoSnapshot(state);
     spawnClipboardItems(state, temp, { anchor.x + 36.0f, anchor.y + 36.0f });
+}
+
+#pragma endregion
+
+#pragma region Block History (Undo / Redo)
+
+bool canUndoBlockHistory(const EditorState& state)
+{
+    return !state.blockUndoStack.empty();
+}
+
+bool canRedoBlockHistory(const EditorState& state)
+{
+    return !state.blockRedoStack.empty();
+}
+
+void undoBlockHistory(EditorState& state)
+{
+    // If an active pill was edited and user clicked Undo in the toolbar/menu, commit it first so Undo reverts it cleanly
+    if (state.editingBlockId != -1)
+    {
+        commitPillUndoTracking(state);
+        clearActivePillEdit(state);
+    }
+
+    if (state.blockUndoStack.empty())
+        return;
+
+    BlockHistoryEntry redoEntry = captureHistorySnapshot(state);
+    int limit = std::max(1, state.maxBlockUndoSteps);
+    if (int(state.blockRedoStack.size()) >= limit)
+        state.blockRedoStack.erase(state.blockRedoStack.begin(),
+            state.blockRedoStack.begin() + (int(state.blockRedoStack.size()) - limit + 1));
+    state.blockRedoStack.push_back(std::move(redoEntry));
+
+    BlockHistoryEntry prev = std::move(state.blockUndoStack.back());
+    state.blockUndoStack.pop_back();
+    applyHistorySnapshot(state, std::move(prev));
+}
+
+void redoBlockHistory(EditorState& state)
+{
+    if (state.editingBlockId != -1)
+    {
+        commitPillUndoTracking(state);
+        clearActivePillEdit(state);
+    }
+
+    if (state.blockRedoStack.empty())
+        return;
+
+    BlockHistoryEntry undoEntry = captureHistorySnapshot(state);
+    int limit = std::max(1, state.maxBlockUndoSteps);
+    if (int(state.blockUndoStack.size()) >= limit)
+        state.blockUndoStack.erase(state.blockUndoStack.begin(),
+            state.blockUndoStack.begin() + (int(state.blockUndoStack.size()) - limit + 1));
+    state.blockUndoStack.push_back(std::move(undoEntry));
+
+    BlockHistoryEntry next = std::move(state.blockRedoStack.back());
+    state.blockRedoStack.pop_back();
+    applyHistorySnapshot(state, std::move(next));
+}
+
+void beginDragUndoTracking(EditorState& state)
+{
+    state.dragUndoSnapshot = captureHistorySnapshot(state);
+    state.hasDragUndoSnapshot = true;
+}
+
+void commitDragUndoTracking(EditorState& state)
+{
+    if (!state.hasDragUndoSnapshot)
+        return;
+
+    BlockHistoryEntry current = captureHistorySnapshot(state);
+    if (!areHistorySnapshotsEqual(state.dragUndoSnapshot, current))
+        pushUndoSnapshotEntry(state, std::move(state.dragUndoSnapshot));
+
+    state.hasDragUndoSnapshot = false;
+    state.dragUndoSnapshot = {};
+}
+
+void beginPillUndoTracking(EditorState& state, int blockId, int argIndex)
+{
+    const Block* b = findBlock(state, blockId);
+    if (!b || argIndex < 0 || argIndex >= int(b->arguments.size()))
+    {
+        state.hasPillUndoSnapshot = false;
+        state.pillEditOriginalValue.clear();
+        return;
+    }
+
+    state.pillUndoSnapshot = captureHistorySnapshot(state);
+    state.pillEditOriginalValue = b->arguments[argIndex];
+    state.hasPillUndoSnapshot = true;
+}
+
+void commitPillUndoTracking(EditorState& state)
+{
+    if (!state.hasPillUndoSnapshot)
+        return;
+
+    const Block* b = findBlock(state, state.editingBlockId);
+    if (b && state.editingArgumentIndex >= 0 && state.editingArgumentIndex < int(b->arguments.size()))
+    {
+        if (b->arguments[state.editingArgumentIndex] != state.pillEditOriginalValue)
+            pushUndoSnapshotEntry(state, std::move(state.pillUndoSnapshot));
+    }
+
+    state.hasPillUndoSnapshot = false;
+    state.pillUndoSnapshot = {};
+    state.pillEditOriginalValue.clear();
 }
 
 #pragma endregion
