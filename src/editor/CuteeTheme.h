@@ -23,6 +23,7 @@ struct CuteeColors
     // --- Windows & Text ---
     ImVec4 windowBg{};
     ImVec4 popupBg{};
+    ImVec4 modalDimBg{};
     ImVec4 panelHeaderBg{};
     ImVec4 panelHeaderFocusedBg{};
     ImVec4 panelHeaderText{};

@@ -1,10 +1,11 @@
-// BlockTree.cpp : All puzzle-block tree operations, snapping, layout, spawning, deletion, copy/paste, and Undo/Redo
+// BlockTree.cpp : All puzzle-block tree operations, snapping, layout, spawning, deletion, tabs, copy/paste, and Undo/Redo
 // Every loop over nextId/prevId/parentId includes a step cap so a broken link can never freeze the app
 // link:HOW_IT_WORKS.md:How%20Blocks%20Form%20a%20Tree
 
 #include "BlockTree.h"
 #include "ProjectIO.h"
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <imgui_internal.h> // Needed for ImGui::ClearActiveID() when deleting or undoing an actively edited block
 #include <unordered_map>
@@ -328,8 +329,8 @@ SnapTarget findSnapTarget(const EditorState& state, int draggedId)
         if (!target || target->tabId != dragged->tabId)
             continue;
 
-        // 1. Check snapping INSIDE a Container's {...}
-        if (target->kind == BlockKind::Container)
+        // 1. Check snapping INSIDE a Container's {...} (top-level declarations never nest inside containers)
+        if (target->kind == BlockKind::Container && !dragged->isTopLevel)
         {
             float snapX = target->rect.x + CONTAINER_SPINE_W;
             float snapY = target->rect.y + CONTAINER_HEADER_H;
@@ -340,14 +341,20 @@ SnapTarget findSnapTarget(const EditorState& state, int draggedId)
                 best = { true, targetId, true, snapX, snapY, std::max(50.0f, target->rect.w - CONTAINER_SPINE_W), dx + dy };
         }
 
-        // 2. Check snapping BELOW any block
-        float snapX = target->rect.x;
-        float snapY = target->rect.y + target->rect.h;
-        float dx = std::abs(dragged->rect.x - snapX);
-        float dy = std::abs(dragged->rect.y - snapY);
+        // 2. Check snapping BELOW any block (top-level blocks only stack with other root-level top-level blocks)
+        bool canSnapBelow = dragged->isTopLevel
+            ? (target->isTopLevel && target->parentId == -1)
+            : !target->isTopLevel;
+        if (canSnapBelow)
+        {
+            float snapX = target->rect.x;
+            float snapY = target->rect.y + target->rect.h;
+            float dx = std::abs(dragged->rect.x - snapX);
+            float dy = std::abs(dragged->rect.y - snapY);
 
-        if (dx < 42.0f && dy < 28.0f && (dx + dy) < best.bestDist)
-            best = { true, targetId, false, snapX, snapY, target->rect.w, dx + dy };
+            if (dx < 42.0f && dy < 28.0f && (dx + dy) < best.bestDist)
+                best = { true, targetId, false, snapX, snapY, target->rect.w, dx + dy };
+        }
     }
 
     return best;
@@ -564,10 +571,9 @@ static float layoutChainDepth(EditorState& state, int startId, float x, float y,
     return totalH;
 }
 
-// Extracts all selected blocks cleanly from their surrounding stacks:
+// Extracts all selected blocks cleanly from their surrounding stacks
 // - singleBlocksOnly == true: preserves links between adjacent selected blocks, stitches unselected neighbors back together
 // - singleBlocksOnly == false: detaches top-most selected blocks and moves their full attached sub-stacks
-// Returns root IDs of all extracted stacks in back-to-front order
 static std::vector<int> extractSelectedSubtrees(EditorState& state, bool singleBlocksOnly)
 {
     std::vector<int> selectedIds;
@@ -587,7 +593,6 @@ static std::vector<int> extractSelectedSubtrees(EditorState& state, bool singleB
 
     if (singleBlocksOnly)
     {
-        // Find contiguous vertical chains (head -> ... -> tail) inside the selection
         struct SelectedChain { int headId; int tailId; };
         std::vector<SelectedChain> chains;
 
@@ -613,7 +618,6 @@ static std::vector<int> extractSelectedSubtrees(EditorState& state, bool singleB
             chains.push_back({ id, tailId });
         }
 
-        // Stitch unselected gaps around each selected chain
         for (const SelectedChain& ch : chains)
         {
             Block* head = findBlock(state, ch.headId);
@@ -623,7 +627,7 @@ static std::vector<int> extractSelectedSubtrees(EditorState& state, bool singleB
 
             int abovePrev = head->prevId;
             int aboveParent = head->parentId;
-            int belowNext = tail->nextId; // Always unselected or -1
+            int belowNext = tail->nextId;
 
             bool hasUnselectedPrev = (abovePrev != -1 && !selectedSet.contains(abovePrev));
             bool hasUnselectedParent = (abovePrev == -1 && aboveParent != -1 && !selectedSet.contains(aboveParent));
@@ -677,7 +681,6 @@ static std::vector<int> extractSelectedSubtrees(EditorState& state, bool singleB
             }
             else if (belowNext != -1)
             {
-                // Head has no unselected block above it, so just separate the unselected tail below
                 tail->nextId = -1;
                 if (Block* below = findBlock(state, belowNext))
                     below->prevId = -1;
@@ -687,7 +690,6 @@ static std::vector<int> extractSelectedSubtrees(EditorState& state, bool singleB
     }
     else
     {
-        // Normal multi-drag: detach only selected blocks that don't have a selected ancestor above them
         int maxSteps = int(state.blocks.size()) + 1;
         for (int id : selectedIds)
         {
@@ -714,7 +716,6 @@ static std::vector<int> extractSelectedSubtrees(EditorState& state, bool singleB
         }
     }
 
-    // Collect final root IDs in zOrder
     std::vector<int> rootIds;
     for (int id : selectedIds)
     {
@@ -855,26 +856,543 @@ void measureBlockParts(const EditorState& state, Block& b, ImFont* blockFont)
     b.partsNeedToUpdate = false;
 }
 
-std::vector<std::string> collectDeclaredVariables(const EditorState& state)
+enum class SymbolKind { Variable, Function, Type };
+
+// Extract `Type` and `Name` from a simple C++ parameter like "const Player& player" or "float dt"
+static void parseSingleParam(std::string param, std::string& outType, std::string& outName)
 {
-    std::vector<std::string> vars;
+    outType.clear();
+    outName.clear();
+
+    size_t eqPos = param.find('=');
+    if (eqPos != std::string::npos)
+        param = param.substr(0, eqPos);
+
+    while (!param.empty() && std::isspace(static_cast<unsigned char>(param.back())))
+        param.pop_back();
+    if (param.empty())
+        return;
+
+    size_t nameEnd = param.size();
+    size_t nameStart = nameEnd;
+    while (nameStart > 0 && (std::isalnum(static_cast<unsigned char>(param[nameStart - 1])) || param[nameStart - 1] == '_'))
+        nameStart--;
+
+    if (nameStart == nameEnd)
+        return;
+
+    outName = param.substr(nameStart, nameEnd - nameStart);
+    outType = param.substr(0, nameStart);
+}
+
+// Strip pointers, references, `const`, and spaces so "const Player& " -> "Player"
+static std::string cleanTypeName(std::string rawType)
+{
+    size_t constPos = rawType.find("const");
+    if (constPos != std::string::npos &&
+        (constPos == 0 || !std::isalnum(static_cast<unsigned char>(rawType[constPos - 1]))) &&
+        (constPos + 5 >= rawType.size() || !std::isalnum(static_cast<unsigned char>(rawType[constPos + 5]))))
+    {
+        rawType.erase(constPos, 5);
+    }
+
+    std::string cleaned;
+    for (char ch : rawType)
+    {
+        if (ch != '&' && ch != '*' && !std::isspace(static_cast<unsigned char>(ch)))
+            cleaned.push_back(ch);
+    }
+    return cleaned;
+}
+
+static std::vector<std::string> collectDeclaredSymbols(const EditorState& state, SymbolKind kind)
+{
+    std::vector<std::string> out;
+    auto pushUniqueSymbol = [&](const std::string& sym) {
+        if (!sym.empty() && std::find(out.begin(), out.end(), sym) == out.end())
+            out.push_back(sym);
+        };
+
+    if (kind != SymbolKind::Variable)
+    {
+        for (int id : state.zOrder)
+        {
+            const Block* b = findBlock(state, id);
+            if (!b) continue;
+            const BlockTemplate* tmplt = findTemplateById(state.blockTemplates, b->templateId);
+            if (!tmplt) continue;
+
+            for (int i = 0; i < int(tmplt->fields.size()) && i < int(b->arguments.size()); i++)
+            {
+                const FieldSpec& fs = tmplt->fields[i];
+                bool matches = (kind == SymbolKind::Function && fs.declaresFunc)
+                    || (kind == SymbolKind::Type && fs.declaresType);
+                if (matches)
+                    pushUniqueSymbol(b->arguments[i]);
+            }
+        }
+        if (kind == SymbolKind::Type)
+        {
+            pushUniqueSymbol("int");
+            pushUniqueSymbol("float");
+            pushUniqueSymbol("bool");
+            pushUniqueSymbol("std::string");
+        }
+        return out;
+    }
+
+    // 1. Collect all Struct definitions and their member field names (e.g. "Player" -> { "posX", "posY", ... })
+    std::unordered_map<std::string, std::vector<std::string>> structFields;
+    int maxSteps = int(state.blocks.size()) + 1;
+
+    for (int id : state.zOrder)
+    {
+        const Block* b = findBlock(state, id);
+        if (!b || b->templateId != "cpp.struct" || b->arguments.empty() || b->arguments[0].empty())
+            continue;
+
+        std::vector<std::string>& fields = structFields[b->arguments[0]];
+        int childId = b->firstChildId;
+        for (int step = 0; childId != -1 && step < maxSteps; step++)
+        {
+            const Block* cb = findBlock(state, childId);
+            if (!cb) break;
+
+            if ((cb->templateId == "cpp.struct_field" || cb->templateId == "cpp.struct_field_custom") &&
+                cb->arguments.size() >= 2 && !cb->arguments[1].empty())
+            {
+                fields.push_back(cb->arguments[1]);
+            }
+            else if (const BlockTemplate* cTmplt = findTemplateById(state.blockTemplates, cb->templateId))
+            {
+                for (int fi = 0; fi < int(cTmplt->fields.size()) && fi < int(cb->arguments.size()); fi++)
+                {
+                    if (cTmplt->fields[fi].declaresVar && !cb->arguments[fi].empty())
+                        fields.push_back(cb->arguments[fi]);
+                }
+            }
+            childId = cb->nextId;
+        }
+    }
+
+    auto addVarAndStructMembers = [&](const std::string& rawType, const std::string& varName) {
+        if (varName.empty())
+            return;
+        pushUniqueSymbol(varName);
+
+        std::string typeName = cleanTypeName(rawType);
+        auto it = structFields.find(typeName);
+        if (it != structFields.end())
+        {
+            for (const std::string& member : it->second)
+                pushUniqueSymbol(varName + "." + member);
+        }
+    };
+
+    std::unordered_map<std::string, std::string> listElementTypes;
+
+    // 2. Collect variables & enum values across blocks (expanding struct members automatically)
     for (int id : state.zOrder)
     {
         const Block* b = findBlock(state, id);
         if (!b) continue;
+
+        const Block* parent = (b->parentId != -1) ? findBlock(state, b->parentId) : nullptr;
+        if (parent && parent->templateId == "cpp.struct")
+            continue; // Struct members belong to struct instances (player.posX), not standalone globals
+
+        if (parent && parent->templateId == "cpp.enum" && b->templateId == "cpp.enum_value")
+        {
+            if (!parent->arguments.empty() && !parent->arguments[0].empty() &&
+                !b->arguments.empty() && !b->arguments[0].empty())
+            {
+                pushUniqueSymbol(parent->arguments[0] + "::" + b->arguments[0]);
+            }
+            continue;
+        }
+
         const BlockTemplate* tmplt = findTemplateById(state.blockTemplates, b->templateId);
         if (!tmplt) continue;
+
+        if ((b->templateId == "cpp.var_of_type" || b->templateId == "cpp.global_struct_var" ||
+            b->templateId == "cpp.var_typed" || b->templateId == "cpp.global_var" ||
+            b->templateId == "cpp.struct_field_custom") &&
+            b->arguments.size() >= 2)
+        {
+            addVarAndStructMembers(b->arguments[0], b->arguments[1]);
+            continue;
+        }
+
+        if ((b->templateId == "cpp.list_create" || b->templateId == "cpp.global_list") && b->arguments.size() >= 2)
+        {
+            std::string elemType = cleanTypeName(b->arguments[0]);
+            std::string listName = b->arguments[1];
+            if (!listName.empty())
+            {
+                pushUniqueSymbol(listName);
+                if (!elemType.empty())
+                    listElementTypes[listName] = elemType;
+            }
+            continue;
+        }
+
+        if (b->templateId == "cpp.list_foreach" && b->arguments.size() >= 2)
+        {
+            std::string itemVar = b->arguments[0];
+            std::string listName = b->arguments[1];
+            auto itElem = listElementTypes.find(listName);
+            addVarAndStructMembers((itElem != listElementTypes.end()) ? itElem->second : "", itemVar);
+            continue;
+        }
 
         for (int i = 0; i < int(tmplt->fields.size()) && i < int(b->arguments.size()); i++)
         {
             if (tmplt->fields[i].declaresVar && !b->arguments[i].empty())
+                addVarAndStructMembers("", b->arguments[i]);
+        }
+    }
+
+    // 3. If currently editing inside a Function, include its parameters (e.g. "Player& player, float dt")
+    if (state.editingBlockId != -1)
+    {
+        const Block* cur = findBlock(state, state.editingBlockId);
+        for (int step = 0; cur && step < maxSteps; step++)
+        {
+            if (cur->isFunction)
             {
-                if (std::find(vars.begin(), vars.end(), b->arguments[i]) == vars.end())
-                    vars.push_back(b->arguments[i]);
+                std::string paramsStr;
+                if (cur->templateId == "cpp.func_void" && cur->arguments.size() >= 2)
+                    paramsStr = cur->arguments[1];
+                else if (cur->templateId == "cpp.func_typed" && cur->arguments.size() >= 3)
+                    paramsStr = cur->arguments[2];
+
+                size_t start = 0;
+                while (start <= paramsStr.size())
+                {
+                    size_t comma = paramsStr.find(',', start);
+                    std::string oneParam = (comma == std::string::npos)
+                        ? paramsStr.substr(start)
+                        : paramsStr.substr(start, comma - start);
+
+                    std::string pType, pName;
+                    parseSingleParam(oneParam, pType, pName);
+                    addVarAndStructMembers(pType, pName);
+
+                    if (comma == std::string::npos)
+                        break;
+                    start = comma + 1;
+                }
+                break;
+            }
+            if (cur->templateId == "cpp.list_reverse_for")
+                pushUniqueSymbol("i");
+
+            cur = (cur->parentId != -1) ? findBlock(state, cur->parentId) : nullptr;
+        }
+    }
+
+    return out;
+}
+
+std::vector<std::string> collectDeclaredVariables(const EditorState& state)
+{
+    return collectDeclaredSymbols(state, SymbolKind::Variable);
+}
+
+std::vector<std::string> collectDeclaredFunctions(const EditorState& state)
+{
+    return collectDeclaredSymbols(state, SymbolKind::Function);
+}
+
+std::vector<std::string> collectDeclaredTypes(const EditorState& state)
+{
+    return collectDeclaredSymbols(state, SymbolKind::Type);
+}
+
+#pragma endregion
+
+#pragma region Script Tabs
+
+ScriptTab* findTabById(EditorState& state, int tabId)
+{
+    for (ScriptTab& tab : state.tabs)
+        if (tab.id == tabId)
+            return &tab;
+    return nullptr;
+}
+
+const ScriptTab* findTabById(const EditorState& state, int tabId)
+{
+    for (const ScriptTab& tab : state.tabs)
+        if (tab.id == tabId)
+            return &tab;
+    return nullptr;
+}
+
+void syncActiveTabCamera(EditorState& state)
+{
+    if (ScriptTab* tab = findTabById(state, state.activeTabId))
+    {
+        tab->camX = state.camX;
+        tab->camY = state.camY;
+        tab->zoom = state.zoom;
+    }
+}
+
+void switchActiveTab(EditorState& state, int newTabId)
+{
+    if (newTabId == state.activeTabId)
+        return;
+
+    const ScriptTab* target = findTabById(state, newTabId);
+    if (!target)
+        return;
+
+    clearActivePillEdit(state);
+    clearSelection(state);
+    state.hoveredId = -1;
+    state.pendingDragId = -1;
+    state.pendingDeselectId = -1;
+    state.pendingCollapseSelectId = -1;
+    state.boxSelectActive = false;
+    state.boxSelectBaseIds.clear();
+
+    syncActiveTabCamera(state);
+    state.activeTabId = newTabId;
+
+    if (const ScriptTab* nextTab = findTabById(state, newTabId))
+    {
+        state.camX = nextTab->camX;
+        state.camY = nextTab->camY;
+        state.zoom = nextTab->zoom;
+    }
+}
+
+int createScriptTab(EditorState& state, const std::string& name)
+{
+    pushCurrentUndoSnapshot(state);
+    syncActiveTabCamera(state);
+
+    int newId = state.nextTabId++;
+    std::string finalName = name;
+    if (finalName.empty())
+        finalName = "Script " + std::to_string(state.tabs.size() + 1);
+
+    state.tabs.push_back({ newId, finalName, 0.0f, 0.0f, 1.0f });
+    switchActiveTab(state, newId);
+    markCodeNeedToUpdate(state);
+    return newId;
+}
+
+void renameScriptTab(EditorState& state, int tabId, const std::string& newName)
+{
+    if (newName.empty())
+        return;
+
+    ScriptTab* tab = findTabById(state, tabId);
+    if (!tab || tab->name == newName)
+        return;
+
+    pushCurrentUndoSnapshot(state);
+    tab->name = newName;
+    markCodeNeedToUpdate(state);
+}
+
+int duplicateScriptTab(EditorState& state, int sourceTabId)
+{
+    const ScriptTab* sourceTab = findTabById(state, sourceTabId);
+    if (!sourceTab)
+        return -1;
+
+    pushCurrentUndoSnapshot(state);
+    syncActiveTabCamera(state);
+
+    std::string newName = sourceTab->name + " Copy";
+    float copyCamX = sourceTab->camX;
+    float copyCamY = sourceTab->camY;
+    float copyZoom = sourceTab->zoom;
+
+    int newTabId = state.nextTabId++;
+    auto insertPos = std::find_if(state.tabs.begin(), state.tabs.end(),
+        [&](const ScriptTab& t) { return t.id == sourceTabId; });
+    if (insertPos != state.tabs.end())
+        ++insertPos;
+    state.tabs.insert(insertPos, { newTabId, newName, copyCamX, copyCamY, copyZoom });
+
+    std::unordered_map<int, int> oldToNewId;
+    std::vector<int> clonedIds;
+    for (int id : state.zOrder)
+    {
+        const Block* src = findBlock(state, id);
+        if (!src || src->tabId != sourceTabId)
+            continue;
+
+        int newId = state.nextId++;
+        oldToNewId[id] = newId;
+        clonedIds.push_back(newId);
+
+        Block copy = *src;
+        copy.id = newId;
+        copy.tabId = newTabId;
+        copy.selected = false;
+        state.blocks[newId] = std::move(copy);
+    }
+
+    // Append cloned IDs AFTER the loop finishes so iterating zOrder stays safe
+    for (int newId : clonedIds)
+        state.zOrder.push_back(newId);
+
+    auto remap = [&](int oldId) -> int {
+        auto it = oldToNewId.find(oldId);
+        return (it != oldToNewId.end()) ? it->second : -1;
+        };
+
+    for (int newId : clonedIds)
+    {
+        Block& b = state.blocks[newId];
+        b.nextId = remap(b.nextId);
+        b.prevId = remap(b.prevId);
+        b.parentId = remap(b.parentId);
+        b.firstChildId = remap(b.firstChildId);
+    }
+
+    switchActiveTab(state, newTabId);
+    layoutAllBlocks(state);
+    markCodeNeedToUpdate(state);
+    return newTabId;
+}
+
+void moveScriptTab(EditorState& state, int tabId, int delta)
+{
+    int idx = -1;
+    for (int i = 0; i < int(state.tabs.size()); i++)
+    {
+        if (state.tabs[i].id == tabId)
+        {
+            idx = i;
+            break;
+        }
+    }
+
+    int targetIdx = idx + delta;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= int(state.tabs.size()))
+        return;
+
+    pushCurrentUndoSnapshot(state);
+    std::swap(state.tabs[idx], state.tabs[targetIdx]);
+    markCodeNeedToUpdate(state);
+}
+
+void deleteScriptTab(EditorState& state, int tabId)
+{
+    if (state.tabs.size() <= 1)
+        return;
+
+    int idx = -1;
+    for (int i = 0; i < int(state.tabs.size()); i++)
+    {
+        if (state.tabs[i].id == tabId)
+        {
+            idx = i;
+            break;
+        }
+    }
+    if (idx < 0)
+        return;
+
+    pushCurrentUndoSnapshot(state);
+
+    if (const Block* editB = findBlock(state, state.editingBlockId); editB && editB->tabId == tabId)
+        clearActivePillEdit(state);
+
+    std::erase_if(state.zOrder, [&](int id) {
+        const Block* b = findBlock(state, id);
+        return !b || b->tabId == tabId;
+        });
+    std::erase_if(state.blocks, [&](const auto& pair) {
+        return pair.second.tabId == tabId;
+        });
+
+    state.tabs.erase(state.tabs.begin() + idx);
+
+    if (state.activeTabId == tabId)
+    {
+        int fallbackIdx = std::min(idx, int(state.tabs.size()) - 1);
+        state.activeTabId = state.tabs[fallbackIdx].id;
+        state.camX = state.tabs[fallbackIdx].camX;
+        state.camY = state.tabs[fallbackIdx].camY;
+        state.zoom = state.tabs[fallbackIdx].zoom;
+    }
+
+    clearSelection(state);
+    state.hoveredId = -1;
+    layoutAllBlocks(state);
+    markCodeNeedToUpdate(state);
+}
+
+void moveStackToTab(EditorState& state, int blockId, int targetTabId)
+{
+    if (!findTabById(state, targetTabId) || !findBlock(state, blockId))
+        return;
+
+    int rootId = findRootId(state, blockId);
+    const Block* root = findBlock(state, rootId);
+    if (!root || root->tabId == targetTabId)
+        return;
+
+    pushCurrentUndoSnapshot(state);
+
+    std::vector<int> stackIds;
+    collectStackIds(state, rootId, stackIds);
+    for (int id : stackIds)
+    {
+        if (id == state.editingBlockId)
+            clearActivePillEdit(state);
+
+        if (Block* sb = findBlock(state, id))
+        {
+            sb->tabId = targetTabId;
+            sb->selected = false;
+        }
+    }
+
+    state.selectedIdLast = -1;
+    state.hoveredId = -1;
+    markCodeNeedToUpdate(state);
+}
+
+void moveSelectedToTab(EditorState& state, int targetTabId)
+{
+    if (!findTabById(state, targetTabId) || countSelectedBlocks(state) <= 0)
+        return;
+
+    pushCurrentUndoSnapshot(state);
+
+    std::vector<int> rootIds = extractSelectedSubtrees(state, false);
+    for (int rootId : rootIds)
+    {
+        std::vector<int> stackIds;
+        collectStackIds(state, rootId, stackIds);
+        for (int id : stackIds)
+        {
+            if (id == state.editingBlockId)
+                clearActivePillEdit(state);
+
+            if (Block* sb = findBlock(state, id))
+            {
+                sb->tabId = targetTabId;
+                sb->selected = false;
             }
         }
     }
-    return vars;
+
+    layoutAllBlocks(state);
+    for (int rootId : rootIds)
+        bringStackToFront(state, rootId);
+
+    state.selectedIdLast = -1;
+    state.hoveredId = -1;
+    markCodeNeedToUpdate(state);
 }
 
 #pragma endregion
@@ -929,7 +1447,12 @@ int spawnBlock(EditorState& state, const BlockTemplate& tmplt, float x, float y)
         (tmplt.kind == BlockKind::Container) ? (CONTAINER_HEADER_H + CONTAINER_MIN_INNER_H + CONTAINER_FOOTER_H) : getBlockHeaderHeight(tmplt.kind)
     };
     b.isEntry = tmplt.isEntry;
+    b.isTopLevel = tmplt.isTopLevel;
+    b.isFunction = tmplt.isFunction;
+    b.topLevelPriority = tmplt.topLevelPriority;
     b.emitsCode = tmplt.emitsCode;
+    b.blockOpen = tmplt.blockOpen;
+    b.blockClose = tmplt.blockClose;
 
     state.zOrder.push_back(id);
     markCodeNeedToUpdate(state);
@@ -961,7 +1484,7 @@ void spawnTemplateInCenter(EditorState& state, const BlockTemplate& tmplt, ImVec
     state.syncCodeScrollToBlockId = newId;
 }
 
-void deleteSelectedBlocks(EditorState& state, bool deleteContainedChildren)
+void deleteSelectedBlocks(EditorState& state, bool deleteFollowingStack)
 {
     std::vector<int> selectedIds;
     for (int id : state.zOrder)
@@ -981,17 +1504,10 @@ void deleteSelectedBlocks(EditorState& state, bool deleteContainedChildren)
         if (std::find(allDeleteIds.begin(), allDeleteIds.end(), id) != allDeleteIds.end())
             continue;
 
-        if (deleteContainedChildren)
+        if (deleteFollowingStack)
         {
-            removeBlockAndSpliceItsStack(state, id, false);
-            allDeleteIds.push_back(id);
-
-            Block* b = findBlock(state, id);
-            if (b && b->firstChildId != -1)
-            {
-                collectStackIds(state, b->firstChildId, allDeleteIds);
-                b->firstChildId = -1;
-            }
+            detachFromAbove(state, id);
+            collectStackIds(state, id, allDeleteIds);
         }
         else
         {
@@ -1000,10 +1516,17 @@ void deleteSelectedBlocks(EditorState& state, bool deleteContainedChildren)
         }
     }
 
+    // Remove duplicates in case multiple blocks from the same stack were selected together
+    std::sort(allDeleteIds.begin(), allDeleteIds.end());
+    allDeleteIds.erase(std::unique(allDeleteIds.begin(), allDeleteIds.end()), allDeleteIds.end());
+
     for (int id : allDeleteIds)
     {
         if (id == state.editingBlockId)
             clearActivePillEdit(state);
+
+        if (deleteFollowingStack)
+            unlinkBlockCompletely(state, id);
 
         state.blocks.erase(id);
     }
@@ -1186,7 +1709,6 @@ void beginDraggingSelection(EditorState& state, int primaryId, ImVec2 worldClick
     state.hoveredId = primaryId;
     state.selectedIdLast = primaryId;
 
-    // Only auto-snap the primary block under cursor if it's the top root of its own dragged stack
     bool primaryIsRoot = (primary->prevId == -1 && primary->parentId == -1);
     state.draggedSnapBlockId = primaryIsRoot ? primaryId : -1;
 
@@ -1562,295 +2084,6 @@ void commitPillUndoTracking(EditorState& state)
     state.hasPillUndoSnapshot = false;
     state.pillUndoSnapshot = {};
     state.pillEditOriginalValue.clear();
-}
-
-#pragma endregion
-
-#pragma region Script Tabs
-
-ScriptTab* findTabById(EditorState& state, int tabId)
-{
-    for (ScriptTab& tab : state.tabs)
-        if (tab.id == tabId)
-            return &tab;
-    return nullptr;
-}
-
-const ScriptTab* findTabById(const EditorState& state, int tabId)
-{
-    for (const ScriptTab& tab : state.tabs)
-        if (tab.id == tabId)
-            return &tab;
-    return nullptr;
-}
-
-void syncActiveTabCamera(EditorState& state)
-{
-    if (ScriptTab* tab = findTabById(state, state.activeTabId))
-    {
-        tab->camX = state.camX;
-        tab->camY = state.camY;
-        tab->zoom = state.zoom;
-    }
-}
-
-void switchActiveTab(EditorState& state, int newTabId)
-{
-    if (newTabId == state.activeTabId)
-        return;
-
-    const ScriptTab* target = findTabById(state, newTabId);
-    if (!target)
-        return;
-
-    clearActivePillEdit(state);
-    clearSelection(state);
-    state.hoveredId = -1;
-    state.pendingDragId = -1;
-    state.pendingDeselectId = -1;
-    state.pendingCollapseSelectId = -1;
-    state.boxSelectActive = false;
-    state.boxSelectBaseIds.clear();
-
-    syncActiveTabCamera(state);
-    state.activeTabId = newTabId;
-
-    // Re-fetch after syncActiveTabCamera (and copy camera into live state)
-    if (const ScriptTab* nextTab = findTabById(state, newTabId))
-    {
-        state.camX = nextTab->camX;
-        state.camY = nextTab->camY;
-        state.zoom = nextTab->zoom;
-    }
-}
-
-int createScriptTab(EditorState& state, const std::string& name)
-{
-    pushCurrentUndoSnapshot(state);
-    syncActiveTabCamera(state);
-
-    int newId = state.nextTabId++;
-    std::string finalName = name;
-    if (finalName.empty())
-        finalName = "Script " + std::to_string(state.tabs.size() + 1);
-
-    state.tabs.push_back({ newId, finalName, 0.0f, 0.0f, 1.0f });
-    switchActiveTab(state, newId);
-    markCodeNeedToUpdate(state);
-    return newId;
-}
-
-void renameScriptTab(EditorState& state, int tabId, const std::string& newName)
-{
-    if (newName.empty())
-        return;
-
-    ScriptTab* tab = findTabById(state, tabId);
-    if (!tab || tab->name == newName)
-        return;
-
-    pushCurrentUndoSnapshot(state);
-    tab->name = newName;
-    markCodeNeedToUpdate(state);
-}
-
-int duplicateScriptTab(EditorState& state, int sourceTabId)
-{
-    const ScriptTab* sourceTab = findTabById(state, sourceTabId);
-    if (!sourceTab)
-        return -1;
-
-    pushCurrentUndoSnapshot(state);
-    syncActiveTabCamera(state);
-
-    // Snapshot source tab properties before pushing into state.tabs (push_back could reallocate vector)
-    std::string newName = sourceTab->name + " Copy";
-    float copyCamX = sourceTab->camX;
-    float copyCamY = sourceTab->camY;
-    float copyZoom = sourceTab->zoom;
-
-    int newTabId = state.nextTabId++;
-    auto insertPos = std::find_if(state.tabs.begin(), state.tabs.end(),
-        [&](const ScriptTab& t) { return t.id == sourceTabId; });
-    if (insertPos != state.tabs.end())
-        ++insertPos;
-    state.tabs.insert(insertPos, { newTabId, newName, copyCamX, copyCamY, copyZoom });
-
-    // Clone all blocks on sourceTabId while mapping old block IDs -> new block IDs
-    std::unordered_map<int, int> oldToNewId;
-    std::vector<int> clonedIds;
-    for (int id : state.zOrder)
-    {
-        const Block* src = findBlock(state, id);
-        if (!src || src->tabId != sourceTabId)
-            continue;
-
-        int newId = state.nextId++;
-        oldToNewId[id] = newId;
-        clonedIds.push_back(newId);
-
-        Block copy = *src;
-        copy.id = newId;
-        copy.tabId = newTabId;
-        copy.selected = false;
-        state.blocks[newId] = std::move(copy);
-    }
-
-    // Append cloned IDs AFTER the loop finishes so iterating zOrder stays safe
-    for (int newId : clonedIds)
-        state.zOrder.push_back(newId);
-
-    auto remap = [&](int oldId) -> int {
-        auto it = oldToNewId.find(oldId);
-        return (it != oldToNewId.end()) ? it->second : -1;
-        };
-
-    for (int newId : clonedIds)
-    {
-        Block& b = state.blocks[newId];
-        b.nextId = remap(b.nextId);
-        b.prevId = remap(b.prevId);
-        b.parentId = remap(b.parentId);
-        b.firstChildId = remap(b.firstChildId);
-    }
-
-    switchActiveTab(state, newTabId);
-    layoutAllBlocks(state);
-    markCodeNeedToUpdate(state);
-    return newTabId;
-}
-
-void moveScriptTab(EditorState& state, int tabId, int delta)
-{
-    int idx = -1;
-    for (int i = 0; i < int(state.tabs.size()); i++)
-    {
-        if (state.tabs[i].id == tabId)
-        {
-            idx = i;
-            break;
-        }
-    }
-
-    int targetIdx = idx + delta;
-    if (idx < 0 || targetIdx < 0 || targetIdx >= int(state.tabs.size()))
-        return;
-
-    pushCurrentUndoSnapshot(state);
-    std::swap(state.tabs[idx], state.tabs[targetIdx]);
-    markCodeNeedToUpdate(state);
-}
-
-void deleteScriptTab(EditorState& state, int tabId)
-{
-    if (state.tabs.size() <= 1)
-        return; // Always keep at least 1 tab
-
-    int idx = -1;
-    for (int i = 0; i < int(state.tabs.size()); i++)
-    {
-        if (state.tabs[i].id == tabId)
-        {
-            idx = i;
-            break;
-        }
-    }
-    if (idx < 0)
-        return;
-
-    pushCurrentUndoSnapshot(state);
-
-    if (const Block* editB = findBlock(state, state.editingBlockId); editB && editB->tabId == tabId)
-        clearActivePillEdit(state);
-
-    std::erase_if(state.zOrder, [&](int id) {
-        const Block* b = findBlock(state, id);
-        return !b || b->tabId == tabId;
-        });
-    std::erase_if(state.blocks, [&](const auto& pair) {
-        return pair.second.tabId == tabId;
-        });
-
-    state.tabs.erase(state.tabs.begin() + idx);
-
-    if (state.activeTabId == tabId)
-    {
-        int fallbackIdx = std::min(idx, int(state.tabs.size()) - 1);
-        state.activeTabId = state.tabs[fallbackIdx].id;
-        state.camX = state.tabs[fallbackIdx].camX;
-        state.camY = state.tabs[fallbackIdx].camY;
-        state.zoom = state.tabs[fallbackIdx].zoom;
-    }
-
-    clearSelection(state);
-    state.hoveredId = -1;
-    layoutAllBlocks(state);
-    markCodeNeedToUpdate(state);
-}
-
-void moveStackToTab(EditorState& state, int blockId, int targetTabId)
-{
-    if (!findTabById(state, targetTabId) || !findBlock(state, blockId))
-        return;
-
-    int rootId = findRootId(state, blockId);
-    const Block* root = findBlock(state, rootId);
-    if (!root || root->tabId == targetTabId)
-        return;
-
-    pushCurrentUndoSnapshot(state);
-
-    std::vector<int> stackIds;
-    collectStackIds(state, rootId, stackIds);
-    for (int id : stackIds)
-    {
-        if (id == state.editingBlockId)
-            clearActivePillEdit(state);
-
-        if (Block* sb = findBlock(state, id))
-        {
-            sb->tabId = targetTabId;
-            sb->selected = false;
-        }
-    }
-
-    state.selectedIdLast = -1;
-    state.hoveredId = -1;
-    markCodeNeedToUpdate(state);
-}
-
-void moveSelectedToTab(EditorState& state, int targetTabId)
-{
-    if (!findTabById(state, targetTabId) || countSelectedBlocks(state) <= 0)
-        return;
-
-    pushCurrentUndoSnapshot(state);
-
-    std::vector<int> rootIds = extractSelectedSubtrees(state, false);
-    for (int rootId : rootIds)
-    {
-        std::vector<int> stackIds;
-        collectStackIds(state, rootId, stackIds);
-        for (int id : stackIds)
-        {
-            if (id == state.editingBlockId)
-                clearActivePillEdit(state);
-
-            if (Block* sb = findBlock(state, id))
-            {
-                sb->tabId = targetTabId;
-                sb->selected = false;
-            }
-        }
-    }
-
-    layoutAllBlocks(state);
-    for (int rootId : rootIds)
-        bringStackToFront(state, rootId);
-
-    state.selectedIdLast = -1;
-    state.hoveredId = -1;
-    markCodeNeedToUpdate(state);
 }
 
 #pragma endregion

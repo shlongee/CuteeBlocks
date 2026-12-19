@@ -1,0 +1,1312 @@
+{
+  "activeTabId": 0,
+  "blocks": [
+    {
+      "arguments": [
+        "GameState"
+      ],
+      "firstChildId": 4,
+      "id": 1,
+      "nextId": 2,
+      "parentId": -1,
+      "prevId": -1,
+      "tabId": 1,
+      "templateId": "cpp.enum",
+      "x": 118.39999389648438,
+      "y": 40.400001525878906
+    },
+    {
+      "arguments": [
+        "Title"
+      ],
+      "firstChildId": -1,
+      "id": 4,
+      "nextId": 5,
+      "parentId": 1,
+      "prevId": -1,
+      "tabId": 1,
+      "templateId": "cpp.enum_value",
+      "x": 142.39999389648438,
+      "y": 84.4000015258789
+    },
+    {
+      "arguments": [
+        "Gameplay"
+      ],
+      "firstChildId": -1,
+      "id": 5,
+      "nextId": 6,
+      "parentId": 1,
+      "prevId": 4,
+      "tabId": 1,
+      "templateId": "cpp.enum_value",
+      "x": 142.39999389648438,
+      "y": 128.39999389648438
+    },
+    {
+      "arguments": [
+        "GameOver"
+      ],
+      "firstChildId": -1,
+      "id": 6,
+      "nextId": -1,
+      "parentId": 1,
+      "prevId": 5,
+      "tabId": 1,
+      "templateId": "cpp.enum_value",
+      "x": 142.39999389648438,
+      "y": 172.39999389648438
+    },
+    {
+      "arguments": [
+        "Player"
+      ],
+      "firstChildId": 8,
+      "id": 2,
+      "nextId": 109,
+      "parentId": -1,
+      "prevId": 1,
+      "tabId": 1,
+      "templateId": "cpp.struct",
+      "x": 118.39999389648438,
+      "y": 238.39999389648438
+    },
+    {
+      "arguments": [
+        "float",
+        "posX",
+        "400.0f"
+      ],
+      "firstChildId": -1,
+      "id": 8,
+      "nextId": 9,
+      "parentId": 2,
+      "prevId": -1,
+      "tabId": 1,
+      "templateId": "cpp.struct_field",
+      "x": 142.39999389648438,
+      "y": 282.3999938964844
+    },
+    {
+      "arguments": [
+        "float",
+        "posY",
+        "225.0f"
+      ],
+      "firstChildId": -1,
+      "id": 9,
+      "nextId": 10,
+      "parentId": 2,
+      "prevId": 8,
+      "tabId": 1,
+      "templateId": "cpp.struct_field",
+      "x": 142.39999389648438,
+      "y": 326.3999938964844
+    },
+    {
+      "arguments": [
+        "float",
+        "speed",
+        "250.0f"
+      ],
+      "firstChildId": -1,
+      "id": 10,
+      "nextId": 11,
+      "parentId": 2,
+      "prevId": 9,
+      "tabId": 1,
+      "templateId": "cpp.struct_field",
+      "x": 142.39999389648438,
+      "y": 370.3999938964844
+    },
+    {
+      "arguments": [
+        "float",
+        "radius",
+        "20.0f"
+      ],
+      "firstChildId": -1,
+      "id": 11,
+      "nextId": 13,
+      "parentId": 2,
+      "prevId": 10,
+      "tabId": 1,
+      "templateId": "cpp.struct_field",
+      "x": 142.39999389648438,
+      "y": 414.3999938964844
+    },
+    {
+      "arguments": [
+        "color",
+        "90.0f",
+        "1.0f",
+        "1.0f"
+      ],
+      "firstChildId": -1,
+      "id": 13,
+      "nextId": -1,
+      "parentId": 2,
+      "prevId": 11,
+      "tabId": 1,
+      "templateId": "raylib.color_hsv",
+      "x": 142.39999389648438,
+      "y": 458.3999938964844
+    },
+    {
+      "arguments": [
+        "Bullet",
+        "bullets"
+      ],
+      "firstChildId": -1,
+      "id": 109,
+      "nextId": 104,
+      "parentId": -1,
+      "prevId": 2,
+      "tabId": 1,
+      "templateId": "cpp.global_list",
+      "x": 118.39999389648438,
+      "y": 524.4000244140625
+    },
+    {
+      "arguments": [
+        "Bullet"
+      ],
+      "firstChildId": 105,
+      "id": 104,
+      "nextId": 110,
+      "parentId": -1,
+      "prevId": 109,
+      "tabId": 1,
+      "templateId": "cpp.struct",
+      "x": 118.39999389648438,
+      "y": 568.4000244140625
+    },
+    {
+      "arguments": [
+        "float",
+        "x",
+        "0.0f"
+      ],
+      "firstChildId": -1,
+      "id": 105,
+      "nextId": 106,
+      "parentId": 104,
+      "prevId": -1,
+      "tabId": 1,
+      "templateId": "cpp.struct_field",
+      "x": 142.39999389648438,
+      "y": 612.4000244140625
+    },
+    {
+      "arguments": [
+        "float",
+        "y",
+        "0.0f"
+      ],
+      "firstChildId": -1,
+      "id": 106,
+      "nextId": 107,
+      "parentId": 104,
+      "prevId": 105,
+      "tabId": 1,
+      "templateId": "cpp.struct_field",
+      "x": 142.39999389648438,
+      "y": 656.4000244140625
+    },
+    {
+      "arguments": [
+        "float",
+        "speed",
+        "450.0f"
+      ],
+      "firstChildId": -1,
+      "id": 107,
+      "nextId": 108,
+      "parentId": 104,
+      "prevId": 106,
+      "tabId": 1,
+      "templateId": "cpp.struct_field",
+      "x": 142.39999389648438,
+      "y": 700.4000244140625
+    },
+    {
+      "arguments": [
+        "float",
+        "radius",
+        "6.0f"
+      ],
+      "firstChildId": -1,
+      "id": 108,
+      "nextId": -1,
+      "parentId": 104,
+      "prevId": 107,
+      "tabId": 1,
+      "templateId": "cpp.struct_field",
+      "x": 142.39999389648438,
+      "y": 744.4000244140625
+    },
+    {
+      "arguments": [
+        "UpdateBullets",
+        "float dt, int maxWidth"
+      ],
+      "firstChildId": 111,
+      "id": 110,
+      "nextId": 3,
+      "parentId": -1,
+      "prevId": 104,
+      "tabId": 1,
+      "templateId": "cpp.func_void",
+      "x": 118.39999389648438,
+      "y": 810.4000244140625
+    },
+    {
+      "arguments": [
+        "bullets"
+      ],
+      "firstChildId": 112,
+      "id": 111,
+      "nextId": -1,
+      "parentId": 110,
+      "prevId": -1,
+      "tabId": 1,
+      "templateId": "cpp.list_reverse_for",
+      "x": 142.39999389648438,
+      "y": 854.4000244140625
+    },
+    {
+      "arguments": [
+        "bullets",
+        "i",
+        "x",
+        "+=",
+        "bullets[i].speed * dt"
+      ],
+      "firstChildId": -1,
+      "id": 112,
+      "nextId": 115,
+      "parentId": 111,
+      "prevId": -1,
+      "tabId": 1,
+      "templateId": "cpp.list_item_field",
+      "x": 166.39999389648438,
+      "y": 898.4000244140625
+    },
+    {
+      "arguments": [
+        "bullets[i].x",
+        ">",
+        "maxWidth"
+      ],
+      "firstChildId": 118,
+      "id": 115,
+      "nextId": -1,
+      "parentId": 111,
+      "prevId": 112,
+      "tabId": 1,
+      "templateId": "cpp.if_compare",
+      "x": 166.39999389648438,
+      "y": 942.4000244140625
+    },
+    {
+      "arguments": [
+        "bullets",
+        "bullets",
+        "i"
+      ],
+      "firstChildId": -1,
+      "id": 118,
+      "nextId": -1,
+      "parentId": 115,
+      "prevId": -1,
+      "tabId": 1,
+      "templateId": "cpp.list_remove_at",
+      "x": 190.39999389648438,
+      "y": 986.4000244140625
+    },
+    {
+      "arguments": [
+        "UpdatePlayer",
+        "Player& player, float dt"
+      ],
+      "firstChildId": 15,
+      "id": 3,
+      "nextId": -1,
+      "parentId": -1,
+      "prevId": 110,
+      "tabId": 1,
+      "templateId": "cpp.func_void",
+      "x": 118.39999389648438,
+      "y": 1096.4000244140625
+    },
+    {
+      "arguments": [
+        "KEY_D"
+      ],
+      "firstChildId": 17,
+      "id": 15,
+      "nextId": 18,
+      "parentId": 3,
+      "prevId": -1,
+      "tabId": 1,
+      "templateId": "raylib.if_key_down",
+      "x": 142.39999389648438,
+      "y": 1140.4000244140625
+    },
+    {
+      "arguments": [
+        "player.posX",
+        "player.speed * dt"
+      ],
+      "firstChildId": -1,
+      "id": 17,
+      "nextId": -1,
+      "parentId": 15,
+      "prevId": -1,
+      "tabId": 1,
+      "templateId": "cpp.add_assign",
+      "x": 166.39999389648438,
+      "y": 1184.4000244140625
+    },
+    {
+      "arguments": [
+        "KEY_A"
+      ],
+      "firstChildId": 19,
+      "id": 18,
+      "nextId": 20,
+      "parentId": 3,
+      "prevId": 15,
+      "tabId": 1,
+      "templateId": "raylib.if_key_down",
+      "x": 142.39999389648438,
+      "y": 1250.4000244140625
+    },
+    {
+      "arguments": [
+        "player.posX",
+        "-player.speed * dt"
+      ],
+      "firstChildId": -1,
+      "id": 19,
+      "nextId": -1,
+      "parentId": 18,
+      "prevId": -1,
+      "tabId": 1,
+      "templateId": "cpp.add_assign",
+      "x": 166.39999389648438,
+      "y": 1294.4000244140625
+    },
+    {
+      "arguments": [
+        "KEY_W"
+      ],
+      "firstChildId": 21,
+      "id": 20,
+      "nextId": 22,
+      "parentId": 3,
+      "prevId": 18,
+      "tabId": 1,
+      "templateId": "raylib.if_key_down",
+      "x": 142.39999389648438,
+      "y": 1360.4000244140625
+    },
+    {
+      "arguments": [
+        "player.posY",
+        "-player.speed * dt"
+      ],
+      "firstChildId": -1,
+      "id": 21,
+      "nextId": -1,
+      "parentId": 20,
+      "prevId": -1,
+      "tabId": 1,
+      "templateId": "cpp.add_assign",
+      "x": 166.39999389648438,
+      "y": 1404.4000244140625
+    },
+    {
+      "arguments": [
+        "KEY_S"
+      ],
+      "firstChildId": 23,
+      "id": 22,
+      "nextId": -1,
+      "parentId": 3,
+      "prevId": 20,
+      "tabId": 1,
+      "templateId": "raylib.if_key_down",
+      "x": 142.39999389648438,
+      "y": 1470.4000244140625
+    },
+    {
+      "arguments": [
+        "player.posY",
+        "player.speed * dt"
+      ],
+      "firstChildId": -1,
+      "id": 23,
+      "nextId": -1,
+      "parentId": 22,
+      "prevId": -1,
+      "tabId": 1,
+      "templateId": "cpp.add_assign",
+      "x": 166.39999389648438,
+      "y": 1514.4000244140625
+    },
+    {
+      "arguments": [],
+      "firstChildId": -1,
+      "id": 0,
+      "nextId": 24,
+      "parentId": -1,
+      "prevId": -1,
+      "tabId": 0,
+      "templateId": "cpp.on_launch",
+      "x": 48.0,
+      "y": 36.0
+    },
+    {
+      "arguments": [
+        "screenWidth",
+        "800"
+      ],
+      "firstChildId": -1,
+      "id": 24,
+      "nextId": 25,
+      "parentId": -1,
+      "prevId": 0,
+      "tabId": 0,
+      "templateId": "cpp.var_int",
+      "x": 48.0,
+      "y": 84.0
+    },
+    {
+      "arguments": [
+        "screenHeight",
+        "450"
+      ],
+      "firstChildId": -1,
+      "id": 25,
+      "nextId": 26,
+      "parentId": -1,
+      "prevId": 24,
+      "tabId": 0,
+      "templateId": "cpp.var_int",
+      "x": 48.0,
+      "y": 128.0
+    },
+    {
+      "arguments": [
+        "screenWidth",
+        "screenHeight",
+        "Epic Game :3"
+      ],
+      "firstChildId": -1,
+      "id": 26,
+      "nextId": 27,
+      "parentId": -1,
+      "prevId": 25,
+      "tabId": 0,
+      "templateId": "raylib.init_window",
+      "x": 48.0,
+      "y": 172.0
+    },
+    {
+      "arguments": [
+        "60"
+      ],
+      "firstChildId": -1,
+      "id": 27,
+      "nextId": 32,
+      "parentId": -1,
+      "prevId": 26,
+      "tabId": 0,
+      "templateId": "raylib.set_target_fps",
+      "x": 48.0,
+      "y": 216.0
+    },
+    {
+      "arguments": [
+        "GameState",
+        "currentState",
+        "GameState::Title"
+      ],
+      "firstChildId": -1,
+      "id": 32,
+      "nextId": 42,
+      "parentId": -1,
+      "prevId": 27,
+      "tabId": 0,
+      "templateId": "cpp.struct_field_custom",
+      "x": 48.0,
+      "y": 260.0
+    },
+    {
+      "arguments": [
+        "Player",
+        "player",
+        "{}"
+      ],
+      "firstChildId": -1,
+      "id": 42,
+      "nextId": 142,
+      "parentId": -1,
+      "prevId": 32,
+      "tabId": 0,
+      "templateId": "cpp.struct_field_custom",
+      "x": 48.0,
+      "y": 304.0
+    },
+    {
+      "arguments": [
+        "int",
+        "scores"
+      ],
+      "firstChildId": -1,
+      "id": 142,
+      "nextId": 143,
+      "parentId": -1,
+      "prevId": 42,
+      "tabId": 0,
+      "templateId": "cpp.list_create",
+      "x": 48.0,
+      "y": 348.0
+    },
+    {
+      "arguments": [
+        "scores",
+        "10"
+      ],
+      "firstChildId": -1,
+      "id": 143,
+      "nextId": 144,
+      "parentId": -1,
+      "prevId": 142,
+      "tabId": 0,
+      "templateId": "cpp.list_add",
+      "x": 48.0,
+      "y": 392.0
+    },
+    {
+      "arguments": [
+        "scores",
+        "25"
+      ],
+      "firstChildId": -1,
+      "id": 144,
+      "nextId": 145,
+      "parentId": -1,
+      "prevId": 143,
+      "tabId": 0,
+      "templateId": "cpp.list_add",
+      "x": 48.0,
+      "y": 436.0
+    },
+    {
+      "arguments": [
+        "scores",
+        "0",
+        "40"
+      ],
+      "firstChildId": -1,
+      "id": 145,
+      "nextId": 146,
+      "parentId": -1,
+      "prevId": 144,
+      "tabId": 0,
+      "templateId": "cpp.list_set",
+      "x": 48.0,
+      "y": 480.0
+    },
+    {
+      "arguments": [
+        "firstScore",
+        "0"
+      ],
+      "firstChildId": -1,
+      "id": 146,
+      "nextId": 147,
+      "parentId": -1,
+      "prevId": 145,
+      "tabId": 0,
+      "templateId": "cpp.var_int",
+      "x": 48.0,
+      "y": 524.0
+    },
+    {
+      "arguments": [
+        "firstScore",
+        "scores",
+        "0"
+      ],
+      "firstChildId": -1,
+      "id": 147,
+      "nextId": 43,
+      "parentId": -1,
+      "prevId": 146,
+      "tabId": 0,
+      "templateId": "cpp.list_get",
+      "x": 48.0,
+      "y": 568.0
+    },
+    {
+      "arguments": [],
+      "firstChildId": 45,
+      "id": 43,
+      "nextId": 94,
+      "parentId": -1,
+      "prevId": 147,
+      "tabId": 0,
+      "templateId": "raylib.while_open",
+      "x": 48.0,
+      "y": 612.0
+    },
+    {
+      "arguments": [
+        "dt"
+      ],
+      "firstChildId": -1,
+      "id": 45,
+      "nextId": 46,
+      "parentId": 43,
+      "prevId": -1,
+      "tabId": 0,
+      "templateId": "raylib.get_frame_time",
+      "x": 72.0,
+      "y": 656.0
+    },
+    {
+      "arguments": [
+        "currentState"
+      ],
+      "firstChildId": 47,
+      "id": 46,
+      "nextId": 69,
+      "parentId": 43,
+      "prevId": 45,
+      "tabId": 0,
+      "templateId": "cpp.switch",
+      "x": 72.0,
+      "y": 700.0
+    },
+    {
+      "arguments": [
+        "GameState::Title"
+      ],
+      "firstChildId": 49,
+      "id": 47,
+      "nextId": 58,
+      "parentId": 46,
+      "prevId": -1,
+      "tabId": 0,
+      "templateId": "cpp.case",
+      "x": 96.0,
+      "y": 744.0
+    },
+    {
+      "arguments": [
+        "KEY_ENTER"
+      ],
+      "firstChildId": 57,
+      "id": 49,
+      "nextId": -1,
+      "parentId": 47,
+      "prevId": -1,
+      "tabId": 0,
+      "templateId": "raylib.if_key_pressed",
+      "x": 120.0,
+      "y": 788.0
+    },
+    {
+      "arguments": [
+        "currentState",
+        "GameState::Gameplay"
+      ],
+      "firstChildId": -1,
+      "id": 57,
+      "nextId": -1,
+      "parentId": 49,
+      "prevId": -1,
+      "tabId": 0,
+      "templateId": "cpp.assign",
+      "x": 144.0,
+      "y": 832.0
+    },
+    {
+      "arguments": [
+        "GameState::Gameplay"
+      ],
+      "firstChildId": 61,
+      "id": 58,
+      "nextId": 62,
+      "parentId": 46,
+      "prevId": 47,
+      "tabId": 0,
+      "templateId": "cpp.case",
+      "x": 96.0,
+      "y": 920.0
+    },
+    {
+      "arguments": [
+        "UpdatePlayer",
+        "player, dt"
+      ],
+      "firstChildId": -1,
+      "id": 61,
+      "nextId": 119,
+      "parentId": 58,
+      "prevId": -1,
+      "tabId": 0,
+      "templateId": "cpp.call_func",
+      "x": 120.0,
+      "y": 964.0
+    },
+    {
+      "arguments": [
+        "UpdateBullets",
+        "dt, screenWidth"
+      ],
+      "firstChildId": -1,
+      "id": 119,
+      "nextId": 141,
+      "parentId": 58,
+      "prevId": 61,
+      "tabId": 0,
+      "templateId": "cpp.call_func",
+      "x": 120.0,
+      "y": 1008.0
+    },
+    {
+      "arguments": [
+        "MOUSE_BUTTON_LEFT"
+      ],
+      "firstChildId": 121,
+      "id": 141,
+      "nextId": 59,
+      "parentId": 58,
+      "prevId": 119,
+      "tabId": 0,
+      "templateId": "raylib.if_mouse_pressed",
+      "x": 120.0,
+      "y": 1052.0
+    },
+    {
+      "arguments": [
+        "bullets",
+        "Bullet{player.posX, player.posY, 450.0f, 6.0f}"
+      ],
+      "firstChildId": -1,
+      "id": 121,
+      "nextId": -1,
+      "parentId": 141,
+      "prevId": -1,
+      "tabId": 0,
+      "templateId": "cpp.list_add",
+      "x": 144.0,
+      "y": 1096.0
+    },
+    {
+      "arguments": [
+        "KEY_SPACE"
+      ],
+      "firstChildId": 60,
+      "id": 59,
+      "nextId": -1,
+      "parentId": 58,
+      "prevId": 141,
+      "tabId": 0,
+      "templateId": "raylib.if_key_pressed",
+      "x": 120.0,
+      "y": 1162.0
+    },
+    {
+      "arguments": [
+        "currentState",
+        "GameState::GameOver"
+      ],
+      "firstChildId": -1,
+      "id": 60,
+      "nextId": -1,
+      "parentId": 59,
+      "prevId": -1,
+      "tabId": 0,
+      "templateId": "cpp.assign",
+      "x": 144.0,
+      "y": 1206.0
+    },
+    {
+      "arguments": [
+        "GameState::GameOver"
+      ],
+      "firstChildId": 64,
+      "id": 62,
+      "nextId": -1,
+      "parentId": 46,
+      "prevId": 58,
+      "tabId": 0,
+      "templateId": "cpp.case",
+      "x": 96.0,
+      "y": 1294.0
+    },
+    {
+      "arguments": [
+        "KEY_ENTER"
+      ],
+      "firstChildId": 66,
+      "id": 64,
+      "nextId": -1,
+      "parentId": 62,
+      "prevId": -1,
+      "tabId": 0,
+      "templateId": "raylib.if_key_pressed",
+      "x": 120.0,
+      "y": 1338.0
+    },
+    {
+      "arguments": [
+        "player.posX",
+        "screenWidth / 2.0f"
+      ],
+      "firstChildId": -1,
+      "id": 66,
+      "nextId": 67,
+      "parentId": 64,
+      "prevId": -1,
+      "tabId": 0,
+      "templateId": "cpp.assign",
+      "x": 144.0,
+      "y": 1382.0
+    },
+    {
+      "arguments": [
+        "player.posY",
+        "screenHeight / 2.0f"
+      ],
+      "firstChildId": -1,
+      "id": 67,
+      "nextId": 65,
+      "parentId": 64,
+      "prevId": 66,
+      "tabId": 0,
+      "templateId": "cpp.assign",
+      "x": 144.0,
+      "y": 1426.0
+    },
+    {
+      "arguments": [
+        "currentState",
+        "GameState::Gameplay"
+      ],
+      "firstChildId": -1,
+      "id": 65,
+      "nextId": 140,
+      "parentId": 64,
+      "prevId": 67,
+      "tabId": 0,
+      "templateId": "cpp.assign",
+      "x": 144.0,
+      "y": 1470.0
+    },
+    {
+      "arguments": [
+        "bullets"
+      ],
+      "firstChildId": -1,
+      "id": 140,
+      "nextId": -1,
+      "parentId": 64,
+      "prevId": 65,
+      "tabId": 0,
+      "templateId": "cpp.list_clear",
+      "x": 144.0,
+      "y": 1514.0
+    },
+    {
+      "arguments": [],
+      "firstChildId": -1,
+      "id": 69,
+      "nextId": 70,
+      "parentId": 43,
+      "prevId": 46,
+      "tabId": 0,
+      "templateId": "raylib.begin_drawing",
+      "x": 72.0,
+      "y": 1624.0
+    },
+    {
+      "arguments": [
+        "RAYWHITE"
+      ],
+      "firstChildId": -1,
+      "id": 70,
+      "nextId": 71,
+      "parentId": 43,
+      "prevId": 69,
+      "tabId": 0,
+      "templateId": "raylib.clear_background",
+      "x": 72.0,
+      "y": 1668.0
+    },
+    {
+      "arguments": [
+        "currentState"
+      ],
+      "firstChildId": 72,
+      "id": 71,
+      "nextId": 93,
+      "parentId": 43,
+      "prevId": 70,
+      "tabId": 0,
+      "templateId": "cpp.switch",
+      "x": 72.0,
+      "y": 1712.0
+    },
+    {
+      "arguments": [
+        "GameState::Title"
+      ],
+      "firstChildId": 86,
+      "id": 72,
+      "nextId": 75,
+      "parentId": 71,
+      "prevId": -1,
+      "tabId": 0,
+      "templateId": "cpp.case",
+      "x": 96.0,
+      "y": 1756.0
+    },
+    {
+      "arguments": [
+        "Title Screen :3",
+        "280",
+        "180",
+        "30",
+        "DARKGRAY"
+      ],
+      "firstChildId": -1,
+      "id": 86,
+      "nextId": 87,
+      "parentId": 72,
+      "prevId": -1,
+      "tabId": 0,
+      "templateId": "raylib.draw_text",
+      "x": 120.0,
+      "y": 1800.0
+    },
+    {
+      "arguments": [
+        "Press ENTER to Start",
+        "285",
+        "230",
+        "20",
+        "DARKGRAY"
+      ],
+      "firstChildId": -1,
+      "id": 87,
+      "nextId": 149,
+      "parentId": 72,
+      "prevId": 86,
+      "tabId": 0,
+      "templateId": "raylib.draw_text",
+      "x": 120.0,
+      "y": 1844.0
+    },
+    {
+      "arguments": [
+        "It must show 40 :D -> ",
+        "firstScore",
+        "210",
+        "280",
+        "30",
+        "BLUE"
+      ],
+      "firstChildId": -1,
+      "id": 149,
+      "nextId": -1,
+      "parentId": 72,
+      "prevId": 87,
+      "tabId": 0,
+      "templateId": "raylib.draw_text_number",
+      "x": 120.0,
+      "y": 1888.0
+    },
+    {
+      "arguments": [
+        "GameState::Gameplay"
+      ],
+      "firstChildId": 88,
+      "id": 75,
+      "nextId": 79,
+      "parentId": 71,
+      "prevId": 72,
+      "tabId": 0,
+      "templateId": "cpp.case",
+      "x": 96.0,
+      "y": 1954.0
+    },
+    {
+      "arguments": [
+        "player.posX",
+        "player.posY",
+        "player.radius",
+        "player.color"
+      ],
+      "firstChildId": -1,
+      "id": 88,
+      "nextId": 122,
+      "parentId": 75,
+      "prevId": -1,
+      "tabId": 0,
+      "templateId": "raylib.draw_circle",
+      "x": 120.0,
+      "y": 1998.0
+    },
+    {
+      "arguments": [
+        "b",
+        "bullets"
+      ],
+      "firstChildId": 150,
+      "id": 122,
+      "nextId": 134,
+      "parentId": 75,
+      "prevId": 88,
+      "tabId": 0,
+      "templateId": "cpp.list_foreach",
+      "x": 120.0,
+      "y": 2042.0
+    },
+    {
+      "arguments": [
+        "b.radius",
+        "0.2f"
+      ],
+      "firstChildId": -1,
+      "id": 150,
+      "nextId": 123,
+      "parentId": 122,
+      "prevId": -1,
+      "tabId": 0,
+      "templateId": "cpp.add_assign",
+      "x": 144.0,
+      "y": 2086.0
+    },
+    {
+      "arguments": [
+        "b.x",
+        "b.y",
+        "b.radius",
+        "RED"
+      ],
+      "firstChildId": -1,
+      "id": 123,
+      "nextId": -1,
+      "parentId": 122,
+      "prevId": 150,
+      "tabId": 0,
+      "templateId": "raylib.draw_circle",
+      "x": 144.0,
+      "y": 2130.0
+    },
+    {
+      "arguments": [
+        "bulletCount",
+        "bullets"
+      ],
+      "firstChildId": -1,
+      "id": 134,
+      "nextId": 135,
+      "parentId": 75,
+      "prevId": 122,
+      "tabId": 0,
+      "templateId": "cpp.list_size",
+      "x": 120.0,
+      "y": 2196.0
+    },
+    {
+      "arguments": [
+        "760",
+        "410",
+        "bulletCount * 4.0f",
+        "ORANGE"
+      ],
+      "firstChildId": -1,
+      "id": 135,
+      "nextId": 151,
+      "parentId": 75,
+      "prevId": 134,
+      "tabId": 0,
+      "templateId": "raylib.draw_circle",
+      "x": 120.0,
+      "y": 2240.0
+    },
+    {
+      "arguments": [
+        "10",
+        "screenHeight - 25"
+      ],
+      "firstChildId": -1,
+      "id": 151,
+      "nextId": 89,
+      "parentId": 75,
+      "prevId": 135,
+      "tabId": 0,
+      "templateId": "raylib.draw_fps",
+      "x": 120.0,
+      "y": 2284.0
+    },
+    {
+      "arguments": [
+        "Use WASD to move",
+        "10",
+        "10",
+        "20",
+        "DARKGRAY"
+      ],
+      "firstChildId": -1,
+      "id": 89,
+      "nextId": 90,
+      "parentId": 75,
+      "prevId": 151,
+      "tabId": 0,
+      "templateId": "raylib.draw_text",
+      "x": 120.0,
+      "y": 2328.0
+    },
+    {
+      "arguments": [
+        "Press SPACE to trigger Game Over",
+        "10",
+        "35",
+        "20",
+        "GRAY"
+      ],
+      "firstChildId": -1,
+      "id": 90,
+      "nextId": 138,
+      "parentId": 75,
+      "prevId": 89,
+      "tabId": 0,
+      "templateId": "raylib.draw_text",
+      "x": 120.0,
+      "y": 2372.0
+    },
+    {
+      "arguments": [
+        "Bullet Count: ",
+        "bulletCount",
+        "10",
+        "60",
+        "20",
+        "BROWN"
+      ],
+      "firstChildId": -1,
+      "id": 138,
+      "nextId": -1,
+      "parentId": 75,
+      "prevId": 90,
+      "tabId": 0,
+      "templateId": "raylib.draw_text_number",
+      "x": 120.0,
+      "y": 2416.0
+    },
+    {
+      "arguments": [
+        "GameState::GameOver"
+      ],
+      "firstChildId": 91,
+      "id": 79,
+      "nextId": -1,
+      "parentId": 71,
+      "prevId": 75,
+      "tabId": 0,
+      "templateId": "cpp.case",
+      "x": 96.0,
+      "y": 2482.0
+    },
+    {
+      "arguments": [
+        "GAME OVER :o",
+        "300",
+        "180",
+        "30",
+        "RED"
+      ],
+      "firstChildId": -1,
+      "id": 91,
+      "nextId": 92,
+      "parentId": 79,
+      "prevId": -1,
+      "tabId": 0,
+      "templateId": "raylib.draw_text",
+      "x": 120.0,
+      "y": 2526.0
+    },
+    {
+      "arguments": [
+        "Press ENTER to Restart",
+        "275",
+        "230",
+        "20",
+        "GRAY"
+      ],
+      "firstChildId": -1,
+      "id": 92,
+      "nextId": -1,
+      "parentId": 79,
+      "prevId": 91,
+      "tabId": 0,
+      "templateId": "raylib.draw_text",
+      "x": 120.0,
+      "y": 2570.0
+    },
+    {
+      "arguments": [],
+      "firstChildId": -1,
+      "id": 93,
+      "nextId": -1,
+      "parentId": 43,
+      "prevId": 71,
+      "tabId": 0,
+      "templateId": "raylib.end_drawing",
+      "x": 72.0,
+      "y": 2658.0
+    },
+    {
+      "arguments": [],
+      "firstChildId": -1,
+      "id": 94,
+      "nextId": -1,
+      "parentId": -1,
+      "prevId": 43,
+      "tabId": 0,
+      "templateId": "raylib.close_window",
+      "x": 48.0,
+      "y": 2724.0
+    }
+  ],
+  "camera": {
+    "x": 0.0,
+    "y": 0.0,
+    "zoom": 1.0
+  },
+  "cuteeProjectVersion": 1,
+  "tabs": [
+    {
+      "camX": 0.0,
+      "camY": 0.0,
+      "id": 0,
+      "name": "Main",
+      "zoom": 1.0
+    },
+    {
+      "camX": -25.569862365722656,
+      "camY": 540.6055908203125,
+      "id": 1,
+      "name": "Script 2",
+      "zoom": 0.8999998569488525
+    }
+  ]
+}

@@ -32,7 +32,12 @@ struct Block
     int tabId = 0;          // Which script tab this block belongs to
     bool selected = false;
     bool isEntry = false;
+    bool isTopLevel = false;
+    bool isFunction = false;
+    int topLevelPriority = 20;
     bool emitsCode = true;
+    std::string blockOpen  = " {";
+    std::string blockClose = "}";
 
     // --- Editable arguments & cached text layout ---
     std::string codeFormat;                    // Format string with "{}" slots, e.g. "DrawCircle({}, {}, {}, {});"

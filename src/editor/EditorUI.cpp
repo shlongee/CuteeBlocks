@@ -50,7 +50,6 @@ static float getToolbarHeight()
     return ImGui::GetFrameHeight() + 14.0f;
 }
 
-// Draws a tooltip with proper padding even when called inside a zero-padding dock host
 static void showCuteTooltip(const char* text)
 {
     float s = ImGui::GetStyle().FontScaleDpi;
@@ -112,7 +111,6 @@ static void drawTopToolbar(EditorState& state)
 
         if (ImGui::MenuItem("Load Starter Mini-Game"))
             requestProjectAction(state, PendingUnsavedAction::LoadStarter);
-
         if (ImGui::MenuItem("Open Game Folder"))
             openGameOutputFolder();
 
@@ -156,7 +154,6 @@ static void drawTopToolbar(EditorState& state)
     else
         ImGui::SameLine(0.0f, groupGap);
 
-    // Fixed-width centered zoom label so "99%" -> "100%" never shifts neighboring buttons
     ImVec2 zoomPos = ImGui::GetCursorScreenPos();
     ImGui::Dummy(ImVec2(zoomW, btnH));
     char zoomBuf[16];
@@ -236,7 +233,7 @@ static void drawBottomStatusBar(EditorState& state, float statusH)
     if (!descBlock)
         descBlock = findBlock(state, state.hoveredId);
 
-    // Errors always take priority over selected/hovered block descriptions so you never miss why a build failed
+    // Errors always take priority over selected/hovered block descriptions
     if (state.buildStatusError && !state.buildStatusText.empty())
     {
         ImGui::TextColored(tc.statusError, "%s", state.buildStatusText.c_str());
@@ -1110,18 +1107,23 @@ void renderEditorUI(EditorState& state)
         if (state.editingArgumentIndex >= 0 && state.editingArgumentIndex < int(editBlock->arguments.size()))
         {
             const FieldSpec* fieldSpec = getBlockFieldSpec(state, *editBlock, state.editingArgumentIndex);
-            FieldSpec fallbackField{ FieldKind::Text, "Value", "", false,{} };
+            FieldSpec fallbackField{ FieldKind::Text, "Value" };
             const FieldSpec& activeField = fieldSpec ? *fieldSpec : fallbackField;
 
-            static std::vector<std::string> emptyVars;
-            std::vector<std::string> declaredVars = (activeField.kind != FieldKind::Text) ? collectDeclaredVariables(state) : emptyVars;
+            std::vector<std::string> quickChips;
+            if (activeField.suggest == "funcs")
+                quickChips = collectDeclaredFunctions(state);
+            else if (activeField.suggest == "types")
+                quickChips = collectDeclaredTypes(state);
+            else if (activeField.suggest != "none")
+                quickChips = collectDeclaredVariables(state);
 
             bool virtualEdited = false;
             bool keepOpen = drawFloatingFieldPopup(
                 state.fieldPopup, activeField,
                 editBlock->arguments[state.editingArgumentIndex],
                 state.theme.colors,
-                state.mouseInputsEnabled, state.maxTextUndoSteps, declaredVars, virtualEdited
+                state.mouseInputsEnabled, state.maxTextUndoSteps, quickChips, virtualEdited
             );
 
             if (virtualEdited)

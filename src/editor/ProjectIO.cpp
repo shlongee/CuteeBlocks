@@ -307,15 +307,20 @@ bool loadProjectFromFile(EditorState& state, const std::string& filePath)
             b.id = savedId;
             int savedTabId = item.value("tabId", state.tabs[0].id);
             b.tabId = findTabById(state, savedTabId) ? savedTabId : state.tabs[0].id;
-            b.templateId = tmplt->id;
-            b.packId = tmplt->packId;
-            b.color = tmplt->color;
-            b.codeFormat = tmplt->codeFormat;
-            b.info = tmplt->info;
-            b.docUrl = tmplt->docUrl;
-            b.kind = tmplt->kind;
-            b.isEntry = tmplt->isEntry;
-            b.emitsCode = tmplt->emitsCode;
+            b.templateId 	   = tmplt->id;
+            b.packId 		   = tmplt->packId;
+            b.color 		   = tmplt->color;
+            b.codeFormat 	   = tmplt->codeFormat;
+            b.info 			   = tmplt->info;
+            b.docUrl 		   = tmplt->docUrl;
+            b.kind 			   = tmplt->kind;
+            b.isEntry          = tmplt->isEntry;
+            b.isTopLevel       = tmplt->isTopLevel;
+            b.isFunction       = tmplt->isFunction;
+            b.topLevelPriority = tmplt->topLevelPriority;
+            b.emitsCode        = tmplt->emitsCode;
+            b.blockOpen        = tmplt->blockOpen;
+            b.blockClose       = tmplt->blockClose;
 
             b.arguments = tmplt->defaultArguments;
             if (item.contains("arguments") && item["arguments"].is_array())

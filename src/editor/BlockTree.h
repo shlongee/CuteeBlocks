@@ -1,4 +1,4 @@
-// BlockTree.h : Block dimensions, tree traversal, snapping, spawning, deleting, copy/paste, and Undo/Redo
+// BlockTree.h : Block dimensions, tree traversal, snapping, spawning, deleting, tabs, copy/paste, and Undo/Redo
 // link:HOW_IT_WORKS.md:How%20Blocks%20Form%20a%20Tree
 #pragma once
 
@@ -72,6 +72,8 @@ int countSelectedBlocks(const EditorState& state);
 
 void measureBlockParts(const EditorState& state, Block& b, ImFont* blockFont);
 std::vector<std::string> collectDeclaredVariables(const EditorState& state);
+std::vector<std::string> collectDeclaredFunctions(const EditorState& state);
+std::vector<std::string> collectDeclaredTypes(const EditorState& state);
 
 #pragma endregion
 
@@ -103,7 +105,7 @@ void spawnTemplateInCenter(EditorState& state, const BlockTemplate& tmplt, ImVec
 void bringStackToFront(EditorState& state, int rootId);
 void layoutAllBlocks(EditorState& state);
 
-void deleteSelectedBlocks(EditorState& state, bool deleteContainedChildren);
+void deleteSelectedBlocks(EditorState& state, bool deleteFollowingStack);
 void deleteStackById(EditorState& state, int rootId, bool recordUndo = true);
 
 void pullOutSingleBlock(EditorState& state, int blockId);

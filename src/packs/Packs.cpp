@@ -370,10 +370,13 @@ static bool parsePackFromJsonText(const std::string& jsonText, const std::string
 							continue;
 
 						FieldSpec spec;
-						spec.kind = parseFieldKind(f.value("kind", "text"));
-						spec.label = f.value("label", "Value");
-						spec.preset = f.value("preset", "");
-						spec.declaresVar = f.value("declaresVar", false);
+						spec.kind         = parseFieldKind(f.value("kind", "text"));
+						spec.label        = f.value("label", "Value");
+						spec.preset       = f.value("preset", "");
+						spec.suggest      = f.value("suggest", (spec.kind == FieldKind::Number || spec.kind == FieldKind::Variable || spec.kind == FieldKind::Code) ? "vars" : "none");
+						spec.declaresVar  = f.value("declaresVar", false);
+						spec.declaresFunc = f.value("declaresFunc", false);
+						spec.declaresType = f.value("declaresType", false);
 
 						if (f.contains("options"))
 							spec.options = parseOptionsArray(f["options"]);
@@ -387,10 +390,15 @@ static bool parsePackFromJsonText(const std::string& jsonText, const std::string
 					}
 				}
 				while (tmplt.fields.size() < tmplt.defaultArguments.size())
-					tmplt.fields.push_back({ FieldKind::Text, "Value", "", false,{} });
+					tmplt.fields.push_back({ FieldKind::Text, "Value", "", "none", false, false, false,{} });
 
-				tmplt.isEntry = item.value("isEntry", false);
-				tmplt.emitsCode = item.value("emitsCode", true);
+				tmplt.isEntry		   = item.value("isEntry", false);
+				tmplt.isTopLevel       = item.value("isTopLevel", false);
+				tmplt.isFunction       = item.value("isFunction", false);
+				tmplt.topLevelPriority = item.value("topLevelPriority", 20);
+				tmplt.emitsCode        = item.value("emitsCode", true);
+				tmplt.blockOpen        = item.value("blockOpen",  std::string(" {"));
+				tmplt.blockClose       = item.value("blockClose", std::string("}"));
 
 				std::string kindStr = item.value("kind", "statement");
 				if (kindStr == "hat")            tmplt.kind = BlockKind::Hat;

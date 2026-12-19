@@ -1,4 +1,4 @@
-// CodeGenerator.cpp : Walks entry Hat blocks, builds indented C++ source, and launches builds.
+// CodeGenerator.cpp : Walks top-level declarations & entry Hat blocks across tabs, builds C++ source, and launches builds
 // link:HOW_IT_WORKS.md:Generating%20Code%20and%20Compiling
 
 #include "CodeGenerator.h"
@@ -9,6 +9,14 @@
 #include <vector>
 
 #pragma region Tree Walking Helpers
+
+struct TopLevelNodeRef
+{
+    int blockId  = -1;
+    int priority = 20;
+    int tabOrder = 0;
+    float posY   = 0.0f;
+};
 
 // Returns IDs of all root "On launch" Hat blocks in one tab sorted top-to-bottom
 static std::vector<int> getSortedEntryIdsInTab(const EditorState& state, int tabId)
@@ -25,11 +33,54 @@ static std::vector<int> getSortedEntryIdsInTab(const EditorState& state, int tab
         const Block* a = findBlock(state, idA);
         const Block* b = findBlock(state, idB);
         return (a ? a->rect.y : 0.0f) < (b ? b->rect.y : 0.0f);
-        });
+    });
     return entryIds;
 }
 
-static void collectCodeLinesDepth(const EditorState& state, int startId, int indent,
+// Collects all root-level top-level declaration nodes across all tabs, sorted by:
+// 1. priority (10 = struct/enum types, 20 = globals, 30 = functions)
+// 2. tab order, 3. vertical Y position, 4. block ID
+static std::vector<TopLevelNodeRef> getSortedTopLevelNodes(const EditorState& state)
+{
+    std::vector<TopLevelNodeRef> nodes;
+    int maxSteps = int(state.blocks.size()) + 1;
+
+    for (int tabOrder = 0; tabOrder < int(state.tabs.size()); tabOrder++)
+    {
+        int tabId = state.tabs[tabOrder].id;
+        for (int id : state.zOrder)
+        {
+            const Block* root = findBlock(state, id);
+            if (!root || root->tabId != tabId || !root->isTopLevel || root->prevId != -1 || root->parentId != -1)
+                continue;
+
+            int curId = id;
+            for (int step = 0; curId != -1 && step < maxSteps; step++)
+            {
+                const Block* b = findBlock(state, curId);
+                if (!b)
+                    break;
+
+                if (b->isTopLevel && b->emitsCode)
+                    nodes.push_back({ b->id, b->topLevelPriority, tabOrder, b->rect.y });
+
+                curId = b->nextId;
+            }
+        }
+    }
+
+    std::sort(nodes.begin(), nodes.end(), [](const TopLevelNodeRef& a, const TopLevelNodeRef& b) {
+        if (a.priority != b.priority) return a.priority < b.priority;
+        if (a.tabOrder != b.tabOrder) return a.tabOrder < b.tabOrder;
+        if (std::abs(a.posY - b.posY) > 0.01f) return a.posY < b.posY;
+        return a.blockId < b.blockId;
+    });
+
+    return nodes;
+}
+
+// Emits a single top-level declaration (or a full inner chain if followNext == true)
+static void collectCodeLinesDepth(const EditorState& state, int startId, int indent, bool followNext,
     std::vector<std::string>& outLines, std::vector<int>& outIds, int depth, int maxDepth)
 {
     std::string pad(indent * 2, ' ');
@@ -44,19 +95,21 @@ static void collectCodeLinesDepth(const EditorState& state, int startId, int ind
 
         if (!b->emitsCode)
         {
+            if (!followNext)
+                break;
             loopedId = b->nextId;
             continue;
         }
 
         if (b->kind == BlockKind::Container)
         {
-            outLines.push_back(pad + b->label + " {");
+            outLines.push_back(pad + b->label + b->blockOpen);
             outIds.push_back(b->id);
 
             if (b->firstChildId != -1)
-                collectCodeLinesDepth(state, b->firstChildId, indent + 1, outLines, outIds, depth + 1, maxDepth);
+                collectCodeLinesDepth(state, b->firstChildId, indent + 1, true, outLines, outIds, depth + 1, maxDepth);
 
-            outLines.push_back(pad + "}");
+            outLines.push_back(pad + b->blockClose);
             outIds.push_back(b->id);
         }
         else
@@ -64,6 +117,9 @@ static void collectCodeLinesDepth(const EditorState& state, int startId, int ind
             outLines.push_back(pad + b->label);
             outIds.push_back(b->id);
         }
+
+        if (!followNext)
+            break;
 
         loopedId = b->nextId;
     }
@@ -100,8 +156,15 @@ static std::vector<std::string> collectUsedPackIds(const EditorState& state)
 
     for (const ScriptTab& tab : state.tabs)
     {
-        for (int entryId : getSortedEntryIdsInTab(state, tab.id))
-            collectPacksInSubtreeDepth(state, entryId, used, 0, maxDepth);
+        for (int id : state.zOrder)
+        {
+            const Block* b = findBlock(state, id);
+            if (!b || b->tabId != tab.id || b->prevId != -1 || b->parentId != -1)
+                continue;
+
+            if (b->isTopLevel || b->isEntry)
+                collectPacksInSubtreeDepth(state, id, used, 0, maxDepth);
+        }
     }
     return used;
 }
@@ -121,9 +184,9 @@ void rebuildCodeCacheIfNeeded(EditorState& state)
     auto pushBoilerplate = [&](const std::string& line) {
         state.codeCache.displayLines.push_back(line);
         state.codeCache.lineBlockIds.push_back(-1);
-        };
+    };
 
-    // Gather #includes dynamically from whichever library packs are used on canvas
+    // 1. Gather #includes dynamically from whichever library packs are used on canvas
     std::vector<std::string> usedPackIds = collectUsedPackIds(state);
     PackBuildRequirements requirements = gatherPackBuildRequirements(state.packs, usedPackIds);
 
@@ -132,9 +195,49 @@ void rebuildCodeCacheIfNeeded(EditorState& state)
     if (!requirements.includes.empty())
         pushBoilerplate("");
 
+    // 2. Emit top-level Types (struct/enum), Globals, Function prototypes, and Function bodies above main()
+    int maxDepth = int(state.blocks.size()) + 1;
+    std::vector<TopLevelNodeRef> topNodes = getSortedTopLevelNodes(state);
+
+    std::vector<int> typeAndGlobalIds;
+    std::vector<int> functionIds;
+    for (const TopLevelNodeRef& ref : topNodes)
+    {
+        const Block* b = findBlock(state, ref.blockId);
+        if (!b)
+            continue;
+        if (b->isFunction)
+            functionIds.push_back(ref.blockId);
+        else
+            typeAndGlobalIds.push_back(ref.blockId);
+    }
+
+    for (int id : typeAndGlobalIds)
+        collectCodeLinesDepth(state, id, 0, false, state.codeCache.displayLines, state.codeCache.lineBlockIds, 0, maxDepth);
+
+    if (!typeAndGlobalIds.empty() && !functionIds.empty())
+        pushBoilerplate("");
+
+    // Emit forward declarations so functions can call each other regardless of tab or canvas order
+    if (!functionIds.empty())
+    {
+        for (int funcId : functionIds)
+        {
+            if (const Block* fb = findBlock(state, funcId))
+                pushBoilerplate(fb->label + ";");
+        }
+        pushBoilerplate("");
+
+        for (int funcId : functionIds)
+            collectCodeLinesDepth(state, funcId, 0, false, state.codeCache.displayLines, state.codeCache.lineBlockIds, 0, maxDepth);
+    }
+
+    if (!topNodes.empty())
+        pushBoilerplate("");
+
+    // 3. Emit int main() from "On launch" Hat stacks across tabs
     pushBoilerplate("int main() {");
 
-    int maxDepth = int(state.blocks.size()) + 1;
     bool showTabComments = (state.tabs.size() > 1);
     for (const ScriptTab& tab : state.tabs)
     {
@@ -146,7 +249,7 @@ void rebuildCodeCacheIfNeeded(EditorState& state)
             pushBoilerplate("  // === Tab: " + tab.name + " ===");
 
         for (int rootId : rootIds)
-            collectCodeLinesDepth(state, rootId, 1, state.codeCache.displayLines, state.codeCache.lineBlockIds, 0, maxDepth);
+            collectCodeLinesDepth(state, rootId, 1, true, state.codeCache.displayLines, state.codeCache.lineBlockIds, 0, maxDepth);
     }
 
     pushBoilerplate("  return 0;");
@@ -196,14 +299,14 @@ void applyCompilerErrorMarkers(EditorState& state, const std::string& fullLog)
             continue;
 
         bool isError = (line.find("error:") != std::string::npos || line.find("fatal error:") != std::string::npos);
-        bool isWarn = (line.find("warning:") != std::string::npos);
+        bool isWarn  = (line.find("warning:") != std::string::npos);
         if (!isError && !isWarn)
             continue;
 
         // TextEditor::AddMarker uses 0-based line indices while GCC outputs 1-based line numbers
         int markerLine = lineNum - 1;
-        ImU32 badgeCol = isError ? vec4ToU32(withAlpha(state.theme.colors.statusError, 0.55f)) : vec4ToU32(withAlpha(state.theme.colors.statusWarning, 0.45f));
-        ImU32 lineBg = isError ? vec4ToU32(withAlpha(state.theme.colors.statusError, 0.35f)) : vec4ToU32(withAlpha(state.theme.colors.statusWarning, 0.20f));
+        ImU32 badgeCol = isError ? vec4ToU32(withAlpha(state.theme.colors.statusError, 0.55f))   : vec4ToU32(withAlpha(state.theme.colors.statusWarning, 0.45f));
+        ImU32 lineBg   = isError ? vec4ToU32(withAlpha(state.theme.colors.statusError, 0.35f))   : vec4ToU32(withAlpha(state.theme.colors.statusWarning, 0.20f));
 
         size_t msgPos = line.find(isError ? "error:" : "warning:");
         std::string msg = (msgPos != std::string::npos) ? line.substr(msgPos) : line;
@@ -218,7 +321,7 @@ void triggerBuildAndRun(EditorState& state)
 
     ToolchainStatus status = checkToolchainStatus(requirements.requiredSdks);
     bool missingCompiler = !status.hasCompiler;
-    bool missingAnySdk = !status.missingSdks.empty();
+    bool missingAnySdk   = !status.missingSdks.empty();
 
     if (missingCompiler || missingAnySdk)
     {
@@ -226,12 +329,12 @@ void triggerBuildAndRun(EditorState& state)
             state.setupDownload.mutex = SDL_CreateMutex();
 
         SDL_LockMutex(state.setupDownload.mutex);
-        state.setupDownload.needCompiler = missingCompiler;
-        state.setupDownload.missingSdks = status.missingSdks;
-        state.setupDownload.folderExists = status.folderExists;
+        state.setupDownload.needCompiler    = missingCompiler;
+        state.setupDownload.missingSdks     = status.missingSdks;
+        state.setupDownload.folderExists    = status.folderExists;
         state.setupDownload.errorMessage.clear();
         state.setupDownload.finishedSuccess = false;
-        state.setupDownload.mode = SetupPlaqueMode::ConfirmDownload;
+        state.setupDownload.mode            = SetupPlaqueMode::ConfirmDownload;
         SDL_UnlockMutex(state.setupDownload.mutex);
         return;
     }
@@ -239,15 +342,15 @@ void triggerBuildAndRun(EditorState& state)
     rebuildCodeCacheIfNeeded(state);
 
     BuildConfig config;
-    config.cppSource = state.codeCache.fullSource;
-    config.linkFlags = requirements.linkFlagsWindows;
+    config.cppSource    = state.codeCache.fullSource;
+    config.linkFlags    = requirements.linkFlagsWindows;
     config.requiredSdks = requirements.requiredSdks;
-    config.helperFiles = requirements.helperFiles;
-    config.windowedApp = requirements.windowedApp;
+    config.helperFiles  = requirements.helperFiles;
+    config.windowedApp  = requirements.windowedApp;
 
     BuildResult result = buildAndRunCpp(config, state.runningGameProcess);
-    state.buildStatusText = result.statusText;
-    state.buildStatusError = !result.success;
+    state.buildStatusText      = result.statusText;
+    state.buildStatusError     = !result.success;
     state.buildStatusTimestamp = SDL_GetTicks();
 
     if (result.success)

@@ -386,11 +386,11 @@ static void drawCanvasContextMenu(EditorState& state)
 
         ImGui::Separator();
 
-        ImGui::PushStyleColor(ImGuiCol_Text, hexVec4(0xFF7080));
-        if (ImGui::MenuItem("Delete Single", "Backspace"))
+        ImGui::PushStyleColor(ImGuiCol_Text, state.theme.colors.statusError);
+        if (ImGui::MenuItem("Delete Single (Keep Stack)", "Backspace"))
             deleteSelectedBlocks(state, false);
-        if (ImGui::MenuItem("Delete Stack", "Delete"))
-            deleteStackById(state, b->id);
+        if (ImGui::MenuItem("Delete Stack(s)", "Delete"))
+            deleteSelectedBlocks(state, true);
         ImGui::PopStyleColor();
     }
     // Case 2: Right-clicked inside a multi-block selection
@@ -1257,7 +1257,7 @@ void drawBlockCanvasWindow(EditorState& state)
         if (Block* editBlock = findBlock(state, state.editingBlockId))
         {
             const FieldSpec* fieldSpec = getBlockFieldSpec(state, *editBlock, state.editingArgumentIndex);
-            FieldSpec fallbackField{ FieldKind::Text, "Value", "", false,{} };
+            FieldSpec fallbackField{ FieldKind::Text, "Value" };
             const FieldSpec& activeField = fieldSpec ? *fieldSpec : fallbackField;
 
             bool isUnifiedTextPill = (activeField.kind != FieldKind::Dropdown || state.fieldPopup.forceKeyboard);

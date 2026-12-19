@@ -1,30 +1,37 @@
 {
   "packId": "cpp",
   "name": "C++ Core",
-  "version": "1.0",
-  "description": "Core C++ variables, math, comparisons, loops & custom code blocks :3",
+  "version": "1.1",
+  "description": "Core C++ variables, structs, enums, functions, math, comparisons, loops & custom code blocks :3",
   "order": 1,
   "windowedApp": false,
-  "includes": [],
+  "includes": [
+    "<string>",
+    "<vector>"
+  ],
   "linkFlagsWindows": [],
   "linkFlagsWeb": [],
   "presets": {
     "cpp.types": [
       {
-        "label": "int    (whole number)",
+        "label": "int         (whole number)",
         "value": "int"
       },
       {
-        "label": "float  (decimal number)",
+        "label": "float       (decimal number)",
         "value": "float"
       },
       {
-        "label": "double (precise decimal)",
+        "label": "double      (precise decimal)",
         "value": "double"
       },
       {
-        "label": "bool   (true / false)",
+        "label": "bool        (true / false)",
         "value": "bool"
+      },
+      {
+        "label": "std::string (text)",
+        "value": "std::string"
       }
     ],
     "cpp.assign_ops": [
@@ -123,9 +130,67 @@
       "color": "#00DD80",
       "codeFormat": "On launch",
       "defaultArguments": [],
-      "info": "Main entry point (int main)! Only blocks connected below this stack will be compiled & run :3",
+      "info": "Main entry point (int main)! Blocks connected below run when the program launches :3",
       "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/main-function-and-command-line-args"
     },
+
+    {
+      "id": "cpp.global_var",
+      "category": "Globals",
+      "kind": "statement",
+      "isTopLevel": true,
+      "topLevelPriority": 20,
+      "order": 5,
+      "color": "#9A30B8",
+      "codeFormat": "{} {} = {};",
+      "defaultArguments": [ "int", "score", "0" ],
+      "fields": [
+        {
+          "kind": "dropdown",
+          "label": "Type",
+          "preset": "cpp.types"
+        },
+        {
+          "kind": "variable",
+          "label": "Global Variable Name",
+          "declaresVar": true
+        },
+        {
+          "kind": "number",
+          "label": "Start Value"
+        }
+      ],
+      "info": "Global variable shared across all Functions and Script Tabs (emitted above main)"
+    },
+    {
+      "id": "cpp.global_struct_var",
+      "category": "Globals",
+      "kind": "statement",
+      "isTopLevel": true,
+      "topLevelPriority": 20,
+      "order": 8,
+      "color": "#9A30B8",
+      "codeFormat": "{} {} = {};",
+      "defaultArguments": [ "Player", "player", "{}" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Struct / Type Name",
+          "suggest": "types"
+        },
+        {
+          "kind": "variable",
+          "label": "Global Object Name",
+          "declaresVar": true
+        },
+        {
+          "kind": "code",
+          "label": "Initial Values"
+        }
+      ],
+      "info": "Global Struct/Enum variable shared across all Functions and Tabs!"
+    },
+
     {
       "id": "cpp.var_float",
       "category": "Variables",
@@ -194,8 +259,34 @@
           "label": "Start Value"
         }
       ],
-      "info": "Creates any typed variable (int, float, double, bool) with a dropdown!",
+      "info": "Creates any typed local variable (int, float, double, bool, std::string)!",
       "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/fundamental-types-cpp"
+    },
+    {
+      "id": "cpp.var_of_type",
+      "category": "Variables",
+      "kind": "statement",
+      "order": 27,
+      "color": "#BF3F90",
+      "codeFormat": "{} {} = {};",
+      "defaultArguments": [ "Player", "player", "{}" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Struct / Type Name",
+          "suggest": "types"
+        },
+        {
+          "kind": "variable",
+          "label": "Variable Name",
+          "declaresVar": true
+        },
+        {
+          "kind": "code",
+          "label": "Initial Values"
+        }
+      ],
+      "info": "Creates a variable from one of your Struct or Enum types!"
     },
     {
       "id": "cpp.assign",
@@ -266,6 +357,36 @@
       "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/assignment-operators"
     },
     {
+      "id": "cpp.field_assign",
+      "category": "Variables",
+      "kind": "statement",
+      "order": 44,
+      "color": "#BF3F90",
+      "codeFormat": "{}.{} {} {};",
+      "defaultArguments": [ "player", "x", "+=", "5" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Struct Object"
+        },
+        {
+          "kind": "text",
+          "label": "Field Name"
+        },
+        {
+          "kind": "dropdown",
+          "label": "Operator",
+          "preset": "cpp.assign_ops"
+        },
+        {
+          "kind": "number",
+          "label": "Value"
+        }
+      ],
+      "info": "Reads or updates a field inside a struct object (e.g. player.x += 5; or enemy.hp = 10;)"
+    },
+
+    {
       "id": "cpp.math_op",
       "category": "Math",
       "kind": "statement",
@@ -295,6 +416,7 @@
       "info": "Calculates arithmetic (+, -, *, /, %) and stores the answer in a variable!",
       "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/multiplicative-operators-and-the-modulus-operator"
     },
+
     {
       "id": "cpp.if",
       "category": "Control",
@@ -342,7 +464,7 @@
       "id": "cpp.if_logic",
       "category": "Control",
       "kind": "container",
-      "order": 55,
+      "order": 54,
       "color": "#CF8429",
       "codeFormat": "if (({}) {} ({}))",
       "defaultArguments": [ "x > 0", "&&", "x < 800" ],
@@ -363,6 +485,104 @@
       ],
       "info": "Combines two conditions using AND (&&) or OR (||)!",
       "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/logical-and-operator-and"
+    },
+    {
+      "id": "cpp.else_if",
+      "category": "Control",
+      "kind": "container",
+      "order": 56,
+      "color": "#CF8429",
+      "codeFormat": "else if ({})",
+      "defaultArguments": [ "score >= 10" ],
+      "fields": [
+        {
+          "kind": "code",
+          "label": "Condition"
+        }
+      ],
+      "info": "Snap directly below an 'if' block to check another condition if the first was false!"
+    },
+    {
+      "id": "cpp.else_if_compare",
+      "category": "Control",
+      "kind": "container",
+      "order": 57,
+      "color": "#CF8429",
+      "codeFormat": "else if ({} {} {})",
+      "defaultArguments": [ "state", "==", "1" ],
+      "fields": [
+        {
+          "kind": "number",
+          "label": "Left Value"
+        },
+        {
+          "kind": "dropdown",
+          "label": "Comparison",
+          "preset": "cpp.compare_ops"
+        },
+        {
+          "kind": "number",
+          "label": "Right Value"
+        }
+      ],
+      "info": "Snap directly below an 'if' block to compare another condition with a mouse!"
+    },
+    {
+      "id": "cpp.else",
+      "category": "Control",
+      "kind": "container",
+      "order": 58,
+      "color": "#CF8429",
+      "codeFormat": "else",
+      "defaultArguments": [],
+      "info": "Snap directly below an 'if' or 'else if' block to run when previous conditions were false!"
+    },
+    {
+      "id": "cpp.switch",
+      "category": "Control",
+      "kind": "container",
+      "order": 59,
+      "color": "#CF8429",
+      "codeFormat": "switch ({})",
+      "defaultArguments": [ "state" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Switch Variable"
+        }
+      ],
+      "info": "State machine switcher! Snap 'case' and 'default' blocks inside this switch",
+      "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/switch-statement-cpp"
+    },
+    {
+      "id": "cpp.case",
+      "category": "Control",
+      "kind": "container",
+      "blockOpen": ": {",
+      "blockClose": "} break;",
+      "order": 59,
+      "color": "#CF8429",
+      "codeFormat": "case {}",
+      "defaultArguments": [ "0" ],
+      "fields": [
+        {
+          "kind": "number",
+          "label": "Case Number / Enum"
+        }
+      ],
+      "info": "Runs inside a 'switch' when the value matches (automatically adds break; at the end!)"
+    },
+    {
+      "id": "cpp.default_case",
+      "category": "Control",
+      "kind": "container",
+      "blockOpen": ": {",
+      "blockClose": "} break;",
+      "order": 59,
+      "color": "#CF8429",
+      "codeFormat": "default",
+      "defaultArguments": [],
+      "info": "Fallback branch inside a 'switch' when no 'case' matched"
     },
     {
       "id": "cpp.while_compare",
@@ -424,6 +644,494 @@
       "info": "Repeats inner blocks a fixed number of times (classic C++ for-loop!)",
       "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/for-statement-cpp"
     },
+
+    {
+      "id": "cpp.func_void",
+      "category": "Functions",
+      "kind": "container",
+      "isTopLevel": true,
+      "isFunction": true,
+      "topLevelPriority": 30,
+      "order": 70,
+      "color": "#7B4AE2",
+      "codeFormat": "void {}({})",
+      "defaultArguments": [ "UpdatePlayer", "" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Function Name",
+          "declaresFunc": true
+        },
+        {
+          "kind": "code",
+          "label": "Parameters (optional)"
+        }
+      ],
+      "info": "Defines a reusable function (emitted above main, callable from any Tab!)",
+      "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/functions-cpp"
+    },
+    {
+      "id": "cpp.func_typed",
+      "category": "Functions",
+      "kind": "container",
+      "isTopLevel": true,
+      "isFunction": true,
+      "topLevelPriority": 30,
+      "order": 72,
+      "color": "#7B4AE2",
+      "codeFormat": "{} {}({})",
+      "defaultArguments": [ "int", "Add", "int a, int b" ],
+      "fields": [
+        {
+          "kind": "dropdown",
+          "label": "Return Type",
+          "preset": "cpp.types"
+        },
+        {
+          "kind": "variable",
+          "label": "Function Name",
+          "declaresFunc": true
+        },
+        {
+          "kind": "code",
+          "label": "Parameters (optional)"
+        }
+      ],
+      "info": "Defines a function that returns a value (use 'return value;' inside it)"
+    },
+    {
+      "id": "cpp.call_func",
+      "category": "Functions",
+      "kind": "statement",
+      "order": 74,
+      "color": "#7B4AE2",
+      "codeFormat": "{}({});",
+      "defaultArguments": [ "UpdatePlayer", "" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Function Name",
+          "suggest": "funcs"
+        },
+        {
+          "kind": "code",
+          "label": "Arguments (optional)"
+        }
+      ],
+      "info": "Calls one of your functions!"
+    },
+    {
+      "id": "cpp.call_assign",
+      "category": "Functions",
+      "kind": "statement",
+      "order": 76,
+      "color": "#7B4AE2",
+      "codeFormat": "{} = {}({});",
+      "defaultArguments": [ "result", "Add", "2, 3" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Store Answer In"
+        },
+        {
+          "kind": "variable",
+          "label": "Function Name",
+          "suggest": "funcs"
+        },
+        {
+          "kind": "code",
+          "label": "Arguments (optional)"
+        }
+      ],
+      "info": "Calls a typed function and saves its return value into a variable!"
+    },
+    {
+      "id": "cpp.return_void",
+      "category": "Functions",
+      "kind": "statement",
+      "order": 78,
+      "color": "#7B4AE2",
+      "codeFormat": "return;",
+      "defaultArguments": [],
+      "info": "Exits a void function early!"
+    },
+    {
+      "id": "cpp.return_val",
+      "category": "Functions",
+      "kind": "statement",
+      "order": 79,
+      "color": "#7B4AE2",
+      "codeFormat": "return {};",
+      "defaultArguments": [ "0" ],
+      "fields": [
+        {
+          "kind": "code",
+          "label": "Value to Return"
+        }
+      ],
+      "info": "Returns a value from a typed function!"
+    },
+
+    {
+      "id": "cpp.struct",
+      "category": "Structs & Enums",
+      "kind": "container",
+      "isTopLevel": true,
+      "topLevelPriority": 10,
+      "blockOpen": " {",
+      "blockClose": "};",
+      "order": 80,
+      "color": "#2C8AA6",
+      "codeFormat": "struct {}",
+      "defaultArguments": [ "Player" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Struct Name",
+          "declaresType": true
+        }
+      ],
+      "info": "Defines a custom object blueprint! Snap 'Struct Field' blocks inside it",
+      "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/struct-cpp"
+    },
+    {
+      "id": "cpp.struct_field",
+      "category": "Structs & Enums",
+      "kind": "statement",
+      "order": 82,
+      "color": "#2C8AA6",
+      "codeFormat": "{} {} = {};",
+      "defaultArguments": [ "float", "x", "0" ],
+      "fields": [
+        {
+          "kind": "dropdown",
+          "label": "Field Type",
+          "preset": "cpp.types"
+        },
+        {
+          "kind": "variable",
+          "label": "Field Name",
+          "suggest": "none"
+        },
+        {
+          "kind": "number",
+          "label": "Default Value"
+        }
+      ],
+      "info": "Adds a member variable inside a Struct (e.g. float x = 0; or int hp = 20;)"
+    },
+    {
+      "id": "cpp.struct_field_custom",
+      "category": "Structs & Enums",
+      "kind": "statement",
+      "order": 84,
+      "color": "#2C8AA6",
+      "codeFormat": "{} {} = {};",
+      "defaultArguments": [ "Texture2D", "sprite", "{}" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Field Type",
+          "suggest": "types"
+        },
+        {
+          "kind": "variable",
+          "label": "Field Name",
+          "suggest": "none"
+        },
+        {
+          "kind": "code",
+          "label": "Default Value"
+        }
+      ],
+      "info": "Adds a custom type field inside a Struct (e.g. Texture2D, Vector2, another Struct)"
+    },
+    {
+      "id": "cpp.enum",
+      "category": "Structs & Enums",
+      "kind": "container",
+      "isTopLevel": true,
+      "topLevelPriority": 10,
+      "blockOpen": " {",
+      "blockClose": "};",
+      "order": 86,
+      "color": "#2C8AA6",
+      "codeFormat": "enum {}",
+      "defaultArguments": [ "GameState" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Enum Name",
+          "declaresType": true
+        }
+      ],
+      "info": "Defines named state constants (great with 'switch'! Snap Enum Values inside)"
+    },
+    {
+      "id": "cpp.enum_value",
+      "category": "Structs & Enums",
+      "kind": "statement",
+      "order": 88,
+      "color": "#2C8AA6",
+      "codeFormat": "{},",
+      "defaultArguments": [ "STATE_MENU" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Constant Name",
+          "declaresVar": true
+        }
+      ],
+      "info": "One named option inside an Enum (shows up as a quick-pick chip for switch/if!)"
+    },
+
+    {
+      "id": "cpp.global_list",
+      "category": "Lists",
+      "kind": "statement",
+      "isTopLevel": true,
+      "topLevelPriority": 20,
+      "order": 90,
+      "color": "#D95F28",
+      "codeFormat": "std::vector<{}> {};",
+      "defaultArguments": [ "Bullet", "bullets" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Element Type",
+          "suggest": "types"
+        },
+        {
+          "kind": "variable",
+          "label": "Global List Name",
+          "declaresVar": true
+        }
+      ],
+      "info": "Global dynamic list (std::vector) shared across all Functions and Tabs (great for bullets, enemies, coins!)",
+      "docUrl": "https://en.cppreference.com/w/cpp/container/vector"
+    },
+    {
+      "id": "cpp.list_create",
+      "category": "Lists",
+      "kind": "statement",
+      "order": 91,
+      "color": "#D95F28",
+      "codeFormat": "std::vector<{}> {};",
+      "defaultArguments": [ "int", "items" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Element Type",
+          "suggest": "types"
+        },
+        {
+          "kind": "variable",
+          "label": "List Name",
+          "declaresVar": true
+        }
+      ],
+      "info": "Creates a local dynamic list (std::vector) that can grow and shrink at runtime!"
+    },
+    {
+      "id": "cpp.list_add",
+      "category": "Lists",
+      "kind": "statement",
+      "order": 92,
+      "color": "#D95F28",
+      "codeFormat": "{}.push_back({});",
+      "defaultArguments": [ "items", "0" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Target List"
+        },
+        {
+          "kind": "code",
+          "label": "Item Value (e.g. 5 or Bullet{x, y})"
+        }
+      ],
+      "info": "Appends a new item to the end of a list (push_back)"
+    },
+    {
+      "id": "cpp.list_remove_at",
+      "category": "Lists",
+      "kind": "statement",
+      "order": 93,
+      "color": "#D95F28",
+      "codeFormat": "{}.erase({}.begin() + ({}));",
+      "defaultArguments": [ "items", "items", "i" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Target List"
+        },
+        {
+          "kind": "variable",
+          "label": "Same List"
+        },
+        {
+          "kind": "number",
+          "label": "Index to Remove"
+        }
+      ],
+      "info": "Removes the item at index from a list (use inside Reverse Loop when deleting items mid-loop!)"
+    },
+    {
+      "id": "cpp.list_clear",
+      "category": "Lists",
+      "kind": "statement",
+      "order": 94,
+      "color": "#D95F28",
+      "codeFormat": "{}.clear();",
+      "defaultArguments": [ "items" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Target List"
+        }
+      ],
+      "info": "Removes all items from a list!"
+    },
+    {
+      "id": "cpp.list_size",
+      "category": "Lists",
+      "kind": "statement",
+      "order": 95,
+      "color": "#D95F28",
+      "codeFormat": "int {} = int({}.size());",
+      "defaultArguments": [ "count", "items" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Count Variable",
+          "declaresVar": true
+        },
+        {
+          "kind": "variable",
+          "label": "Target List"
+        }
+      ],
+      "info": "Stores how many items are currently in the list"
+    },
+    {
+      "id": "cpp.list_get",
+      "category": "Lists",
+      "kind": "statement",
+      "order": 96,
+      "color": "#D95F28",
+      "codeFormat": "{} = {}[{}];",
+      "defaultArguments": [ "val", "items", "0" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Destination Variable"
+        },
+        {
+          "kind": "variable",
+          "label": "Target List"
+        },
+        {
+          "kind": "number",
+          "label": "Index"
+        }
+      ],
+      "info": "Reads an item at index from a list into a variable"
+    },
+    {
+      "id": "cpp.list_set",
+      "category": "Lists",
+      "kind": "statement",
+      "order": 97,
+      "color": "#D95F28",
+      "codeFormat": "{}[{}] = {};",
+      "defaultArguments": [ "items", "0", "42" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Target List"
+        },
+        {
+          "kind": "number",
+          "label": "Index"
+        },
+        {
+          "kind": "number",
+          "label": "New Value"
+        }
+      ],
+      "info": "Replaces the item at index in a list"
+    },
+    {
+      "id": "cpp.list_item_field",
+      "category": "Lists",
+      "kind": "statement",
+      "order": 97,
+      "color": "#D95F28",
+      "codeFormat": "{}[{}].{} {} {};",
+      "defaultArguments": [ "bullets", "i", "x", "+=", "5" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Target List"
+        },
+        {
+          "kind": "number",
+          "label": "Index (e.g. i)"
+        },
+        {
+          "kind": "text",
+          "label": "Field Name"
+        },
+        {
+          "kind": "dropdown",
+          "label": "Operator",
+          "preset": "cpp.assign_ops"
+        },
+        {
+          "kind": "number",
+          "label": "Value"
+        }
+      ],
+      "info": "Updates a struct field on list[index] (e.g. bullets[i].x += 5;)"
+    },
+    {
+      "id": "cpp.list_foreach",
+      "category": "Lists",
+      "kind": "container",
+      "order": 98,
+      "color": "#CF8429",
+      "codeFormat": "for (auto& {} : {})",
+      "defaultArguments": [ "item", "items" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Item Variable",
+          "declaresVar": true
+        },
+        {
+          "kind": "variable",
+          "label": "List Name"
+        }
+      ],
+      "info": "Loops through every item in a list (auto& lets you modify each item directly!)"
+    },
+    {
+      "id": "cpp.list_reverse_for",
+      "category": "Lists",
+      "kind": "container",
+      "order": 98,
+      "color": "#CF8429",
+      "codeFormat": "for (int i = int({}.size()) - 1; i >= 0; i--)",
+      "defaultArguments": [ "bullets" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "List Name"
+        }
+      ],
+      "info": "Safe backward index loop (i from size-1 down to 0) so removing items never skips or crashes!"
+    },
+
     {
       "id": "cpp.custom",
       "category": "Advanced",

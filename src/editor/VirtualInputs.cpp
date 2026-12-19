@@ -555,26 +555,121 @@ void handleActivePillKeyboardInput(FieldPopupState& popup, std::string& value, i
 
 #pragma region Dropdown Picker
 
+static bool parseColorLiteralRgba(const std::string& val, float outRgba[4])
+{
+    outRgba[0] = 1.0f; outRgba[1] = 0.0f; outRgba[2] = 1.0f; outRgba[3] = 1.0f;
+
+    size_t open = val.find('{');
+    size_t close = val.rfind('}');
+    if (open == std::string::npos || close == std::string::npos || close <= open)
+        return false;
+
+    std::string inner = val.substr(open + 1, close - open - 1);
+    int vals[4] = { 255, 0, 255, 255 };
+    int count = 0;
+    size_t pos = 0;
+    while (pos < inner.size() && count < 4)
+    {
+        size_t comma = inner.find(',', pos);
+        std::string part = (comma == std::string::npos) ? inner.substr(pos) : inner.substr(pos, comma - pos);
+        try { vals[count++] = std::clamp(std::stoi(part), 0, 255); }
+        catch (...) { return false; }
+        if (comma == std::string::npos) break;
+        pos = comma + 1;
+    }
+
+    if (count < 3) return false;
+    outRgba[0] = vals[0] / 255.0f;
+    outRgba[1] = vals[1] / 255.0f;
+    outRgba[2] = vals[2] / 255.0f;
+    outRgba[3] = vals[3] / 255.0f;
+    return true;
+}
+
+static std::string formatRaylibColorLiteral(const float rgba[4])
+{
+    int r = std::clamp(int(rgba[0] * 255.0f + 0.5f), 0, 255);
+    int g = std::clamp(int(rgba[1] * 255.0f + 0.5f), 0, 255);
+    int b = std::clamp(int(rgba[2] * 255.0f + 0.5f), 0, 255);
+    int a = std::clamp(int(rgba[3] * 255.0f + 0.5f), 0, 255);
+    return "Color{ " + std::to_string(r) + ", " + std::to_string(g) + ", " +
+        std::to_string(b) + ", " + std::to_string(a) + " }";
+}
+
 static bool drawDropdownContent(FieldPopupState& popup, const FieldSpec& field, std::string& value,
     const CuteeColors& colors, int maxUndoSteps, bool& outValueEdited)
 {
     bool keepOpen = true;
     float s = ImGui::GetStyle().FontScaleDpi;
 
+    static bool colorPickerMode = false;
+    static float pickedRgba[4] = { 1.0f, 0.3f, 0.8f, 1.0f };
+    if (popup.justOpened)
+        colorPickerMode = false;
+
+    bool hasSwatches = std::any_of(field.options.begin(), field.options.end(),
+        [](const DropdownOption& o) { return o.hasSwatch; });
+
     ImGui::TextColored(colors.accent, "%s", field.label.empty() ? "Choose Option" : field.label.c_str());
     float switchW = ImGui::CalcTextSize("Custom").x + 16.0f * s;
-    ImGui::SameLine(std::max(140.0f * s, 240.0f * s - switchW));
+    ImGui::SameLine(std::max(140.0f * s, 250.0f * s - switchW));
     if (ImGui::SmallButton("Custom"))
     {
+        colorPickerMode = false;
         popup.forceKeyboard = true;
         popup.justOpened = true;
     }
 
-    ImGui::SetNextItemWidth(230.0f * s);
+    if (colorPickerMode && hasSwatches)
+    {
+        ImGui::SetNextItemWidth(250.0f * s);
+        ImGui::ColorPicker4("##CustomRaylibColor", pickedRgba,
+            ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_DisplayRGB | ImGuiColorEditFlags_DisplayHex);
+
+        ImGui::PushStyleColor(ImGuiCol_Button, colors.okButton);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, colors.okButtonHovered);
+        if (ImGui::Button("Apply Color", ImVec2(140.0f * s, 28.0f * s)))
+        {
+            replaceAllText(popup, value, formatRaylibColorLiteral(pickedRgba), maxUndoSteps, outValueEdited);
+            colorPickerMode = false;
+            keepOpen = false;
+        }
+        ImGui::PopStyleColor(2);
+
+        ImGui::SameLine();
+        if (ImGui::Button("Back", ImVec2(102.0f * s, 28.0f * s)))
+            colorPickerMode = false;
+
+        return keepOpen;
+    }
+
+    if (hasSwatches)
+    {
+        if (ImGui::Button("Custom Color Picker...", ImVec2(250.0f * s, 0.0f)))
+        {
+            if (!parseColorLiteralRgba(value, pickedRgba))
+            {
+                for (const DropdownOption& opt : field.options)
+                {
+                    if (opt.value == value && opt.hasSwatch)
+                    {
+                        pickedRgba[0] = opt.swatch.r / 255.0f;
+                        pickedRgba[1] = opt.swatch.g / 255.0f;
+                        pickedRgba[2] = opt.swatch.b / 255.0f;
+                        pickedRgba[3] = opt.swatch.a / 255.0f;
+                        break;
+                    }
+                }
+            }
+            colorPickerMode = true;
+        }
+    }
+
+    ImGui::SetNextItemWidth(250.0f * s);
     ImGui::InputTextWithHint("##DropdownSearch", "Filter...", &popup.searchFilter);
 
     float scrollH = std::min(240.0f * s, std::max(72.0f * s, float(field.options.size()) * 32.0f * s + 8.0f * s));
-    ImGui::BeginChild("##DropdownScroll", ImVec2(230.0f * s, scrollH), false);
+    ImGui::BeginChild("##DropdownScroll", ImVec2(250.0f * s, scrollH), false);
     ImDrawList* dl = ImGui::GetWindowDrawList();
 
     for (int optIdx = 0; optIdx < int(field.options.size()); optIdx++)
@@ -645,7 +740,17 @@ static bool drawCalculatorKeypad(FieldPopupState& popup, const FieldSpec& field,
         popup.justOpened = true;
     }
 
-    float readoutW = (declaredVars.empty() ? 196.0f : 292.0f) * s;
+    float varsPaneW = 0.0f;
+    if (!declaredVars.empty())
+    {
+        float maxChipTextW = ImGui::CalcTextSize("Vars:").x;
+        for (const std::string& v : declaredVars)
+            maxChipTextW = std::max(maxChipTextW, ImGui::CalcTextSize(v.c_str()).x);
+        varsPaneW = std::clamp(maxChipTextW + 26.0f * s, 96.0f * s, 210.0f * s);
+    }
+
+    float readoutW = declaredVars.empty() ? (196.0f * s) : (196.0f * s + ImGui::GetStyle().ItemSpacing.x + varsPaneW);
+
     ReadoutStyle readoutStyle;
     readoutStyle.padX = 8.0f * s;
     readoutStyle.bgColor = vec4ToU32(colors.readoutBg);
@@ -754,12 +859,13 @@ static bool drawCalculatorKeypad(FieldPopupState& popup, const FieldSpec& field,
     }
     ImGui::EndGroup();
 
-    // Quick variable chips next to keypad
+    // Quick variable chips next to keypad (inserts at cursor and keeps keypad open for building expressions)
     if (!declaredVars.empty())
     {
         ImGui::SameLine();
-        ImGui::BeginChild("##CalcVarsList", ImVec2(92.0f * s, keyH * 4.0f + ImGui::GetStyle().ItemSpacing.y * 3.0f), false);
-        ImGui::TextColored(colors.varChipText, "Vars:");
+        ImGui::BeginChild("##CalcVarsList", ImVec2(varsPaneW, keyH * 4.0f + ImGui::GetStyle().ItemSpacing.y * 3.0f), false);
+        const char* chipsTitle = (field.suggest == "funcs") ? "Funcs:" : ((field.suggest == "types") ? "Types:" : "Vars:");
+        ImGui::TextColored(colors.varChipText, "%s", chipsTitle);
 
         ImGui::PushID("CalcVars");
         for (int vi = 0; vi < int(declaredVars.size()); vi++)
@@ -767,12 +873,9 @@ static bool drawCalculatorKeypad(FieldPopupState& popup, const FieldSpec& field,
             const std::string& varName = declaredVars[vi];
             ImGui::PushID(vi);
             ImGui::PushStyleColor(ImGuiCol_Button, colors.varChipBg);
-            ImGui::PushStyleColor(ImGuiCol_Text, colors.varChipText);
+            ImGui::PushStyleColor(ImGuiCol_Text,   colors.varChipText);
             if (ImGui::Button(varName.c_str(), ImVec2(-1.0f, 26.0f * s)))
-            {
-                replaceAllText(popup, value, varName, maxUndoSteps, outValueEdited);
-                keepOpen = false;
-            }
+                insertOrReplaceSelection(popup, value, varName, maxUndoSteps, outValueEdited);
             ImGui::PopStyleColor(2);
             ImGui::PopID();
         }
@@ -818,8 +921,11 @@ static bool drawCuteKeyboard(FieldPopupState& popup, const FieldSpec& field, std
         popup.readoutScrollX, kbReadoutStyle, roHovered, roActive);
     popup.draggingSelection = roActive;
 
-    // Quick Variable Chips row
-    if (!declaredVars.empty() && (field.kind == FieldKind::Variable || field.kind == FieldKind::Code))
+    // Quick Variable / Function / Type Chips row
+    if (!declaredVars.empty() && field.suggest != "none" &&
+        (field.kind == FieldKind::Variable || field.kind == FieldKind::Code ||
+         field.kind == FieldKind::Number   || field.kind == FieldKind::Dropdown ||
+         field.suggest == "funcs" || field.suggest == "types"))
     {
         float xCursor = 0.0f;
         ImGui::PushID("KbVars");
@@ -834,13 +940,14 @@ static bool drawCuteKeyboard(FieldPopupState& popup, const FieldSpec& field, std
                 xCursor = 0.0f;
 
             ImGui::PushStyleColor(ImGuiCol_Button, colors.varChipBg);
-            ImGui::PushStyleColor(ImGuiCol_Text, colors.varChipText);
+            ImGui::PushStyleColor(ImGuiCol_Text,   colors.varChipText);
             if (ImGui::Button(v.c_str(), ImVec2(chipW, 25.0f * s)))
             {
                 if (field.kind == FieldKind::Variable)
                 {
                     replaceAllText(popup, value, v, maxUndoSteps, outValueEdited);
-                    keepOpen = false;
+                    if (!field.declaresVar && !field.declaresFunc && !field.declaresType)
+                        keepOpen = false;
                 }
                 else
                 {

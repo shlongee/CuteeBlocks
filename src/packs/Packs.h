@@ -37,7 +37,10 @@ struct FieldSpec
 	FieldKind kind = FieldKind::Text;
 	std::string label;                   // Friendly title in popup, e.g. "Radius", "Operator", "Color"
 	std::string preset;                  // Optional shared preset name, e.g. "raylib.colors"
-	bool declaresVar = false;            // True if this slot declares a new variable name (for quick-pick chips)
+	std::string suggest;                 // Quick-pick chip source: "vars" (default), "funcs", "types", or "none"
+	bool declaresVar = false;            // True if this slot declares a new variable name
+	bool declaresFunc = false;           // True if this slot declares a custom function name
+	bool declaresType = false;           // True if this slot declares a struct/enum type name
 	std::vector<DropdownOption> options; // Direct or resolved dropdown options
 };
 
@@ -93,7 +96,12 @@ struct BlockTemplate
 	SDL_Color color{};
 	BlockKind kind = BlockKind::Statement;
 	bool isEntry = false;
+	bool isTopLevel = false;    // True for declarations emitted above int main() (globals, structs, enums, functions)
+	bool isFunction = false;    // True for function definitions (auto-emits forward prototype above bodies)
+	int topLevelPriority = 20;  // Emit order above main(): 10 = types (struct/enum), 20 = globals, 30 = functions
 	bool emitsCode = true;
+	std::string blockOpen = " {";  // Container opening brace/text
+	std::string blockClose = "}";  // Container closing brace/text (e.g. "};" for structs, "} break;" for switch cases)
 	int order = 100;
 
 	std::string previewLabel;
