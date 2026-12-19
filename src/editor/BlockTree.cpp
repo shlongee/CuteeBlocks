@@ -125,14 +125,16 @@ static void clearActivePillEdit(EditorState& state)
     if (state.editingBlockId != -1)
     {
         ImGui::ClearActiveID();
-        state.editingBlockId = -1;
-        state.editingArgumentIndex = -1;
-        state.editingJustStarted = false;
-        state.fieldPopup.windowHovered = false;
-        state.fieldPopup.pillHovered = false;
+        state.editingBlockId               = -1;
+        state.editingArgumentIndex         = -1;
+        state.editingJustStarted           = false;
+        if (state.activeTextTarget == ActiveTextTarget::BlockPill)
+            state.activeTextTarget = ActiveTextTarget::None;
+        state.fieldPopup.windowHovered     = false;
+        state.fieldPopup.pillHovered       = false;
         state.fieldPopup.draggingSelection = false;
-        state.fieldPopup.popupMin = {};
-        state.fieldPopup.popupMax = {};
+        state.fieldPopup.popupMin          = {};
+        state.fieldPopup.popupMax          = {};
         stopPillTextInputIfIdle();
     }
 }
@@ -1330,6 +1332,79 @@ void deleteScriptTab(EditorState& state, int tabId)
     markCodeNeedToUpdate(state);
 }
 
+// Positions moved stacks cleanly in the center of `targetTab`'s current camera view
+static void centerMovedRootsInTabView(EditorState& state, const std::vector<int>& rootIds, int targetTabId)
+{
+    const ScriptTab* targetTab = findTabById(state, targetTabId);
+    if (!targetTab || rootIds.empty())
+        return;
+
+    layoutAllBlocks(state);
+
+    bool first = true;
+    float minX = 0.0f, minY = 0.0f, maxX = 0.0f, maxY = 0.0f;
+    for (int rootId : rootIds)
+    {
+        std::vector<int> ids;
+        collectStackIds(state, rootId, ids);
+        for (int id : ids)
+        {
+            const Block* b = findBlock(state, id);
+            if (!b)
+                continue;
+            if (first)
+            {
+                minX = b->rect.x;
+                minY = b->rect.y;
+                maxX = b->rect.x + b->rect.w;
+                maxY = b->rect.y + b->rect.h;
+                first = false;
+            }
+            else
+            {
+                minX = std::min(minX, b->rect.x);
+                minY = std::min(minY, b->rect.y);
+                maxX = std::max(maxX, b->rect.x + b->rect.w);
+                maxY = std::max(maxY, b->rect.y + b->rect.h);
+            }
+        }
+    }
+    if (first)
+        return;
+
+    float deltaX = 48.0f - minX;
+    float deltaY = 36.0f - minY;
+    if (state.canvasSize.x > 20.0f && state.canvasSize.y > 20.0f)
+    {
+        float dpi = std::max(0.1f, ImGui::GetStyle().FontScaleDpi);
+        float targetEz = targetTab->zoom * dpi;
+        float visibleW = state.canvasSize.x / targetEz;
+        float visibleH = state.canvasSize.y / targetEz;
+
+        float boxW = maxX - minX;
+        float boxH = maxY - minY;
+        float centerX = targetTab->camX + visibleW * 0.5f;
+        float centerY = targetTab->camY + visibleH * 0.5f;
+
+        deltaX = (centerX - boxW * 0.5f) - minX;
+        deltaY = (centerY - boxH * 0.5f) - minY;
+
+        // If a tall stack exceeds most of the screen height, keep its top header visible instead of scrolling above view
+        if (boxH > visibleH * 0.85f)
+            deltaY = (targetTab->camY + 28.0f / targetEz) - minY;
+    }
+
+    for (int rootId : rootIds)
+    {
+        if (Block* root = findBlock(state, rootId))
+        {
+            root->rect.x += deltaX;
+            root->rect.y += deltaY;
+        }
+    }
+    layoutAllBlocks(state);
+}
+
 void moveStackToTab(EditorState& state, int blockId, int targetTabId)
 {
     if (!findTabById(state, targetTabId) || !findBlock(state, blockId))
@@ -1355,6 +1430,9 @@ void moveStackToTab(EditorState& state, int blockId, int targetTabId)
             sb->selected = false;
         }
     }
+
+    centerMovedRootsInTabView(state, { rootId }, targetTabId);
+    bringStackToFront(state, rootId);
 
     state.selectedIdLast = -1;
     state.hoveredId = -1;
@@ -1386,12 +1464,53 @@ void moveSelectedToTab(EditorState& state, int targetTabId)
         }
     }
 
-    layoutAllBlocks(state);
+    centerMovedRootsInTabView(state, rootIds, targetTabId);
     for (int rootId : rootIds)
         bringStackToFront(state, rootId);
 
     state.selectedIdLast = -1;
     state.hoveredId = -1;
+    markCodeNeedToUpdate(state);
+}
+
+void transferDraggedStacksToTab(EditorState& state, int targetTabId, ImVec2 mouseWorldInNewTab)
+{
+    if (state.draggedId == -1 || targetTabId == state.activeTabId || !findTabById(state, targetTabId))
+        return;
+
+    for (const DraggedStackRoot& dr : state.draggedRoots)
+    {
+        std::vector<int> stackIds;
+        collectStackIds(state, dr.rootId, stackIds);
+        for (int id : stackIds)
+        {
+            if (Block* b = findBlock(state, id))
+                b->tabId = targetTabId;
+        }
+    }
+
+    syncActiveTabCamera(state);
+    state.activeTabId = targetTabId;
+    if (const ScriptTab* nextTab = findTabById(state, targetTabId))
+    {
+        state.camX = nextTab->camX;
+        state.camY = nextTab->camY;
+        state.zoom = nextTab->zoom;
+    }
+
+    // Reposition dragged roots under the cursor using the new tab's world coordinates
+    for (const DraggedStackRoot& dr : state.draggedRoots)
+    {
+        if (Block* root = findBlock(state, dr.rootId))
+        {
+            root->rect.x = mouseWorldInNewTab.x - dr.grabOffset.x;
+            root->rect.y = mouseWorldInNewTab.y - dr.grabOffset.y;
+        }
+    }
+
+    layoutAllBlocks(state);
+    for (const DraggedStackRoot& dr : state.draggedRoots)
+        bringStackToFront(state, dr.rootId);
     markCodeNeedToUpdate(state);
 }
 
@@ -1901,6 +2020,52 @@ static std::vector<CopiedBlock> buildSelectedSnapshot(const EditorState& state, 
     return snapshotBlocksToClipboardItems(state, selectedIds, outAnchor);
 }
 
+static std::vector<CopiedBlock> buildSelectedStacksSnapshot(const EditorState& state, ImVec2& outAnchor)
+{
+    std::vector<int> allIds;
+    std::unordered_set<int> seen;
+
+    for (int id : state.zOrder)
+    {
+        const Block* b = findBlock(state, id);
+        if (!b || !b->selected)
+            continue;
+
+        std::vector<int> stackIds;
+        collectStackIds(state, id, stackIds);
+        for (int sid : stackIds)
+        {
+            if (!seen.contains(sid))
+            {
+                seen.insert(sid);
+                allIds.push_back(sid);
+            }
+        }
+    }
+
+    float minX = 0.0f, minY = 0.0f;
+    bool first = true;
+    for (int id : allIds)
+    {
+        const Block* b = findBlock(state, id);
+        if (!b) continue;
+        if (first)
+        {
+            minX = b->rect.x;
+            minY = b->rect.y;
+            first = false;
+        }
+        else
+        {
+            minX = std::min(minX, b->rect.x);
+            minY = std::min(minY, b->rect.y);
+        }
+    }
+
+    outAnchor = { minX, minY };
+    return snapshotBlocksToClipboardItems(state, allIds, outAnchor);
+}
+
 void copySingleBlock(EditorState& state, int blockId)
 {
     const Block* b = findBlock(state, blockId);
@@ -1925,6 +2090,14 @@ void copySelectedBlocks(EditorState& state)
 {
     ImVec2 anchor{};
     std::vector<CopiedBlock> snapshot = buildSelectedSnapshot(state, anchor);
+    if (!snapshot.empty())
+        state.clipboard.items = std::move(snapshot);
+}
+
+void copySelectedStacks(EditorState& state)
+{
+    ImVec2 anchor{};
+    std::vector<CopiedBlock> snapshot = buildSelectedStacksSnapshot(state, anchor);
     if (!snapshot.empty())
         state.clipboard.items = std::move(snapshot);
 }
@@ -1968,6 +2141,17 @@ void duplicateSelectedBlocks(EditorState& state)
 {
     ImVec2 anchor{};
     std::vector<CopiedBlock> temp = buildSelectedSnapshot(state, anchor);
+    if (temp.empty())
+        return;
+
+    pushCurrentUndoSnapshot(state);
+    spawnClipboardItems(state, temp, { anchor.x + 36.0f, anchor.y + 36.0f });
+}
+
+void duplicateSelectedStacks(EditorState& state)
+{
+    ImVec2 anchor{};
+    std::vector<CopiedBlock> temp = buildSelectedStacksSnapshot(state, anchor);
     if (temp.empty())
         return;
 

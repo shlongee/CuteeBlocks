@@ -17,34 +17,6 @@
 
 #pragma region Shared Panel & Tooltip Helpers
 
-static void drawPaneHeader(const EditorState& state, const char* title, bool focused)
-{
-    const CuteeColors& tc = state.theme.colors;
-    ImDrawList* drawList = ImGui::GetWindowDrawList();
-    float w = ImGui::GetWindowWidth();
-    float h = ImGui::GetFrameHeight() + 6.0f;
-
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
-    ImGui::InvisibleButton("##PaneHeader", ImVec2(w, h));
-    ImGui::PopStyleVar();
-
-    if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
-        ImGui::SetWindowFocus();
-
-    ImVec2 pMin = ImGui::GetItemRectMin();
-    ImVec2 pMax = ImGui::GetItemRectMax();
-    ImU32 bgCol = vec4ToU32(focused ? tc.panelHeaderFocusedBg : tc.panelHeaderBg);
-    ImU32 sepCol = vec4ToU32(tc.border);
-
-    drawList->AddRectFilled(pMin, pMax, bgCol);
-    drawList->AddLine(ImVec2(pMin.x, pMin.y + 0.5f), ImVec2(pMax.x, pMin.y + 0.5f), sepCol, 1.0f);
-    drawList->AddLine(ImVec2(pMin.x, pMax.y - 0.5f), ImVec2(pMax.x, pMax.y - 0.5f), sepCol, 1.0f);
-
-    ImVec2 textSz = ImGui::CalcTextSize(title);
-    ImVec2 textPos(pMin.x + (w - textSz.x) * 0.5f, pMin.y + (h - textSz.y) * 0.5f);
-    drawList->AddText(textPos, vec4ToU32(tc.panelHeaderText), title);
-}
-
 static float getToolbarHeight()
 {
     return ImGui::GetFrameHeight() + 14.0f;
@@ -293,16 +265,13 @@ static void drawTemplateSidebar(EditorState& state)
     const CuteeColors& tc = state.theme.colors;
     float s = ImGui::GetStyle().FontScaleDpi;
 
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f * s, 8.0f * s));
     ImGui::Begin("Block Templates", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar);
     ImGui::PopStyleVar();
 
     ImVec2 winPos = ImGui::GetWindowPos();
     ImVec2 winSize = ImGui::GetWindowSize();
     state.templatePaneRect = ImVec4(winPos.x, winPos.y, winPos.x + winSize.x, winPos.y + winSize.y);
-
-    bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
-    drawPaneHeader(state, "Block Templates", focused);
 
     ImGuiIO& io = ImGui::GetIO();
     if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) && io.KeyCtrl && std::abs(io.MouseWheel) > 0.001f)
@@ -313,12 +282,99 @@ static void drawTemplateSidebar(EditorState& state)
     if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
         ImGui::SetWindowFocus();
 
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f * s, 8.0f * s));
-    ImGui::BeginChild("##TemplateBody", ImVec2(-1.0f, -1.0f), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
-    ImGui::PopStyleVar();
+    // Search box + fixed-width Clear ("X") button (click opens floating keyboard in Mouse Keys mode)
+    float clearBtnW = ImGui::GetFrameHeight();
+    float searchW = std::max(60.0f * s, ImGui::GetContentRegionAvail().x - clearBtnW - 6.0f * s);
+    float searchH = ImGui::GetFrameHeight();
 
-    ImGui::SetNextItemWidth(-1.0f);
-    ImGui::InputTextWithHint("##TemplateSearch", "Search blocks...", &state.templateSearch);
+    bool editingSearch = (state.activeTextTarget == ActiveTextTarget::TemplateSearch);
+    if (editingSearch)
+    {
+        if (state.editingJustStarted)
+        {
+            state.editingJustStarted = false;
+            ensurePillTextInputActive();
+        }
+        else
+        {
+            bool kbEdited = false, closeRequested = false;
+            int tabDir = 0;
+            handleActivePillKeyboardInput(
+                state.fieldPopup, state.templateSearch, state.maxTextUndoSteps,
+                kbEdited, closeRequested, tabDir
+            );
+            if (closeRequested)
+                stopEditingArgument(state);
+        }
+    }
+
+    ReadoutStyle searchStyle;
+    searchStyle.font = state.uiFont;
+    searchStyle.fontSize = ImGui::GetFontSize();
+    searchStyle.padX = 8.0f * s;
+    searchStyle.rounding = 0.0f;
+    searchStyle.bgColor = vec4ToU32(tc.frameBg);
+    searchStyle.borderColor = vec4ToU32(editingSearch ? tc.accent : tc.border);
+    searchStyle.activeBorderColor = vec4ToU32(tc.accent);
+    searchStyle.textColor = vec4ToU32(tc.textPrimary);
+    searchStyle.selectionColor = vec4ToU32(tc.pillSelectionBg);
+    searchStyle.caretColor = vec4ToU32(tc.pillCaret);
+    searchStyle.placeholderColor = vec4ToU32(tc.textDisabled);
+    searchStyle.emptyPlaceholder = "Search blocks...";
+
+    float dummyScroll = 0.0f;
+    static FieldPopupState idleSearchReadout;
+    FieldPopupState& activeReadoutState = editingSearch ? state.fieldPopup : idleSearchReadout;
+    if (!editingSearch)
+    {
+        idleSearchReadout.cursorPos = -1;
+        idleSearchReadout.selAnchor = -1;
+        idleSearchReadout.lastEditTime = ImGui::GetTime() + 1.0; // Hide caret when search isn't focused
+    }
+
+    bool searchHovered = false, searchActive = false;
+    ImVec2 searchMin = ImGui::GetCursorScreenPos();
+    ImVec2 searchMax(searchMin.x + searchW, searchMin.y + searchH);
+
+    drawInteractiveReadout(
+        activeReadoutState, "##TemplateSearchBox", ImVec2(searchW, searchH), state.templateSearch,
+        editingSearch ? state.fieldPopup.readoutScrollX : dummyScroll,
+        searchStyle, searchHovered, searchActive, editingSearch
+    );
+
+    if (!editingSearch && searchHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+    {
+        stopEditingArgument(state);
+        state.activeTextTarget = ActiveTextTarget::TemplateSearch;
+        state.editingJustStarted = true;
+        state.fieldPopup = FieldPopupState{};
+        state.fieldPopup.justOpened = true;
+        state.fieldPopup.anchorMin = searchMin;
+        state.fieldPopup.anchorMax = searchMax;
+        state.fieldPopup.pillClickedThisFrame = true;
+        state.fieldPopup.cursorPos = int(state.templateSearch.size());
+        state.fieldPopup.selAnchor = state.fieldPopup.cursorPos;
+        state.fieldPopup.lastEditTime = ImGui::GetTime();
+        ensurePillTextInputActive();
+    }
+
+    if (editingSearch)
+        state.fieldPopup.pillHovered = searchHovered || searchActive;
+
+    // Clear "X" button
+    ImGui::SameLine(0.0f, 6.0f * s);
+    bool hasSearch = !state.templateSearch.empty();
+    ImGui::BeginDisabled(!hasSearch);
+    if (ImGui::Button("X##ClearTemplateSearch", ImVec2(clearBtnW, searchH)))
+    {
+        state.templateSearch.clear();
+        state.fieldPopup.cursorPos = 0;
+        state.fieldPopup.selAnchor = 0;
+        state.fieldPopup.pillClickedThisFrame = true;
+    }
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        showCuteTooltip("Clear Search");
 
     if (ImGui::BeginTabBar("##PackFilterTabs", ImGuiTabBarFlags_FittingPolicyScroll))
     {
@@ -439,7 +495,6 @@ static void drawTemplateSidebar(EditorState& state)
     }
 
     ImGui::EndChild();
-    ImGui::EndChild();
     ImGui::End();
 }
 
@@ -452,7 +507,6 @@ static void drawCodePaneWindow(EditorState& state)
 
     bool codeFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
     state.codeEditorFocused = codeFocused;
-    drawPaneHeader(state, "Generated C++", codeFocused);
 
     rebuildCodeCacheIfNeeded(state);
 
@@ -494,21 +548,16 @@ static void drawCodePaneWindow(EditorState& state)
     if (codeFocused)
     {
         size_t cursorLine = state.codeEditor.GetMainCursorPosition().line;
-        if (cursorLine != state.lastSyncedCodeLine)
+        bool clickedInCode = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) &&
+                             ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+        if (cursorLine != state.lastSyncedCodeLine || clickedInCode)
         {
             state.lastSyncedCodeLine = cursorLine;
             if (cursorLine < state.codeCache.lineBlockIds.size())
             {
                 int clickedBlockId = state.codeCache.lineBlockIds[cursorLine];
                 if (clickedBlockId != -1)
-                {
-                    if (const Block* clickedBlock = findBlock(state, clickedBlockId))
-                    {
-                        if (clickedBlock->tabId != state.activeTabId)
-                            switchActiveTab(state, clickedBlock->tabId);
-                    }
-                    selectSingleBlock(state, clickedBlockId);
-                }
+                    focusCanvasOnBlock(state, clickedBlockId);
             }
         }
     }
@@ -793,8 +842,15 @@ static void drawSettingsModal(EditorState& state)
             }
 
             ImGui::Spacing();
-            ImGui::SetNextItemWidth(-1.0f);
+
+            float clrW = ImGui::GetFrameHeight();
+            ImGui::SetNextItemWidth(std::max(100.0f * s, ImGui::GetContentRegionAvail().x - clrW - 6.0f * s));
             ImGui::InputTextWithHint("##ThemeColorSearch", "Filter colors...", &state.themeColorSearch);
+            ImGui::SameLine(0.0f, 6.0f * s);
+            ImGui::BeginDisabled(state.themeColorSearch.empty());
+            if (ImGui::Button("X##ClearThemeColorSearch", ImVec2(clrW, clrW)))
+                state.themeColorSearch.clear();
+            ImGui::EndDisabled();
 
             float listH = std::max(140.0f * s, ImGui::GetContentRegionAvail().y - 44.0f * s);
             ImGui::BeginChild("##ThemeColorList", ImVec2(0.0f, listH), true);
@@ -1028,7 +1084,7 @@ void renderEditorUI(EditorState& state)
     }
 
     // Global Block Undo / Redo shortcuts (skipped while typing in search, pill, popup, drag, or C++ editor)
-    if (io.KeyCtrl && !anyModalOpen && !io.WantTextInput && state.editingBlockId == -1 &&
+    if (io.KeyCtrl && !anyModalOpen && !io.WantTextInput && state.activeTextTarget == ActiveTextTarget::None && state.editingBlockId == -1 &&
         state.draggedId == -1 && !state.codeEditorFocused &&
         !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId))
     {
@@ -1102,9 +1158,10 @@ void renderEditorUI(EditorState& state)
     drawBlockCanvasWindow(state);
     drawCodePaneWindow(state);
 
-    if (Block* editBlock = findBlock(state, state.editingBlockId))
+    if (state.activeTextTarget == ActiveTextTarget::BlockPill)
     {
-        if (state.editingArgumentIndex >= 0 && state.editingArgumentIndex < int(editBlock->arguments.size()))
+        if (Block* editBlock = findBlock(state, state.editingBlockId);
+            editBlock && state.editingArgumentIndex >= 0 && state.editingArgumentIndex < int(editBlock->arguments.size()))
         {
             const FieldSpec* fieldSpec = getBlockFieldSpec(state, *editBlock, state.editingArgumentIndex);
             FieldSpec fallbackField{ FieldKind::Text, "Value" };
@@ -1144,6 +1201,25 @@ void renderEditorUI(EditorState& state)
         {
             stopEditingArgument(state);
         }
+    }
+    else if (state.activeTextTarget == ActiveTextTarget::TemplateSearch)
+    {
+        FieldSpec searchField{ FieldKind::Text, "Search Blocks", "", "none" };
+        static const std::vector<std::string> noChips;
+        bool virtualEdited = false;
+        bool keepOpen = drawFloatingFieldPopup(
+            state.fieldPopup, searchField,
+            state.templateSearch,
+            state.theme.colors,
+            state.mouseInputsEnabled, state.maxTextUndoSteps, noChips, virtualEdited
+        );
+
+        bool clickedOutside = (ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right))
+            && !state.fieldPopup.windowHovered
+            && !state.fieldPopup.pillHovered
+            && !state.fieldPopup.pillClickedThisFrame;
+        if (!keepOpen || clickedOutside)
+            stopEditingArgument(state);
     }
 
     drawWelcomeModal(state);

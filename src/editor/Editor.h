@@ -89,6 +89,14 @@ struct ScriptTab
     float zoom = 1.0f;
 };
 
+// Tracks which text target currently owns the unified text caret & floating keyboard
+enum class ActiveTextTarget
+{
+    None,
+    BlockPill,
+    TemplateSearch
+};
+
 // One full-canvas snapshot for Undo / Redo (keeps blocks, draw order, and ID counter 100% in sync)
 struct BlockHistoryEntry
 {
@@ -183,6 +191,7 @@ struct EditorState
     ImVec2 contextWorldPos{};     // World coordinates where user right-clicked (used for Paste Here)
 
     // --- Inline pill editing & floating mouse inputs ---
+    ActiveTextTarget activeTextTarget = ActiveTextTarget::None;
     int editingBlockId = -1;
     int editingArgumentIndex = -1;
     bool editingJustStarted = false;

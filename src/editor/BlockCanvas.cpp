@@ -61,6 +61,7 @@ void startEditingArgument(EditorState& state, int blockId, int argumentIndex, Im
         commitPillUndoTracking(state);
 
     ImGui::ClearActiveID();
+    state.activeTextTarget = ActiveTextTarget::BlockPill;
     state.editingBlockId = blockId;
     state.editingArgumentIndex = argumentIndex;
     state.editingJustStarted = true;
@@ -77,11 +78,12 @@ void startEditingArgument(EditorState& state, int blockId, int argumentIndex, Im
 
 void stopEditingArgument(EditorState& state)
 {
-    if (state.editingBlockId != -1)
+    if (state.editingBlockId != -1 || state.activeTextTarget != ActiveTextTarget::None)
     {
         commitPillUndoTracking(state);
 
         ImGui::ClearActiveID();
+        state.activeTextTarget = ActiveTextTarget::None;
         state.editingBlockId = -1;
         state.editingArgumentIndex = -1;
         state.editingJustStarted = false;
@@ -92,6 +94,45 @@ void stopEditingArgument(EditorState& state)
         state.fieldPopup.popupMax = {};
         stopPillTextInputIfIdle();
     }
+}
+
+void focusCanvasOnBlock(EditorState& state, int blockId)
+{
+    const Block* b = findBlock(state, blockId);
+    if (!b)
+        return;
+
+    if (b->tabId != state.activeTabId)
+        switchActiveTab(state, b->tabId);
+
+    selectSingleBlock(state, blockId);
+
+    if (state.canvasSize.x <= 10.0f || state.canvasSize.y <= 10.0f)
+        return;
+
+    float dpi = std::max(0.1f, ImGui::GetStyle().FontScaleDpi);
+    float padFactor = 0.72f;
+
+    float maxZoomW = (state.canvasSize.x * padFactor) / (std::max(120.0f, b->rect.w) * dpi);
+    float maxZoomH = (state.canvasSize.y * padFactor) / (std::max(44.0f, b->rect.h) * dpi);
+
+    float targetZoom = (b->kind == BlockKind::Container)
+        ? std::clamp(std::min(maxZoomW, maxZoomH), 0.65f, 1.25f)
+        : std::clamp(std::min(1.05f, maxZoomW), 0.55f, 1.15f);
+
+    state.zoom = targetZoom;
+    float ez = effectiveZoom(state);
+
+    float visibleW = state.canvasSize.x / ez;
+    float visibleH = state.canvasSize.y / ez;
+
+    state.camX = (b->rect.x + b->rect.w * 0.5f) - visibleW * 0.5f;
+    if (b->rect.h <= visibleH * 0.85f)
+        state.camY = (b->rect.y + b->rect.h * 0.5f) - visibleH * 0.5f;
+    else
+        state.camY = b->rect.y - 40.0f / ez;
+
+    syncActiveTabCamera(state);
 }
 
 #pragma endregion
@@ -364,14 +405,14 @@ static void drawCanvasContextMenu(EditorState& state)
 
         ImGui::Separator();
 
-        if (ImGui::MenuItem("Duplicate Block"))
+        if (ImGui::MenuItem("Duplicate Block", "Ctrl+D"))
             duplicateSingleBlock(state, b->id);
-        if (ImGui::MenuItem("Duplicate Stack", "Ctrl+D"))
+        if (ImGui::MenuItem("Duplicate Stack", "Ctrl+Shift+D"))
             duplicateBlockStack(state, b->id);
 
-        if (ImGui::MenuItem("Copy Single Block"))
+        if (ImGui::MenuItem("Copy Single Block", "Ctrl+C"))
             copySingleBlock(state, b->id);
-        if (ImGui::MenuItem("Copy Block Stack", "Ctrl+C"))
+        if (ImGui::MenuItem("Copy Block Stack", "Ctrl+Shift+C"))
             copyBlockStack(state, b->id);
 
         if (ImGui::MenuItem("Paste Here", "Ctrl+V", false, !state.clipboard.empty()))
@@ -420,8 +461,12 @@ static void drawCanvasContextMenu(EditorState& state)
 
         if (ImGui::MenuItem("Copy Selected", "Ctrl+C"))
             copySelectedBlocks(state);
+        if (ImGui::MenuItem("Copy Selected Stack(s)", "Ctrl+Shift+C"))
+            copySelectedStacks(state);
         if (ImGui::MenuItem("Duplicate Selected", "Ctrl+D"))
             duplicateSelectedBlocks(state);
+        if (ImGui::MenuItem("Duplicate Selected Stack(s)", "Ctrl+Shift+D"))
+            duplicateSelectedStacks(state);
         if (ImGui::MenuItem("Paste Here", "Ctrl+V", false, !state.clipboard.empty()))
             pasteClipboard(state, state.contextWorldPos);
 
@@ -870,14 +915,22 @@ static void handleCanvasInteractions(EditorState& state)
         if (io.KeyCtrl)
         {
             if (ImGui::IsKeyPressed(ImGuiKey_A, false))
+            {
                 selectAllBlocks(state);
+            }
             else if (ImGui::IsKeyPressed(ImGuiKey_C, false))
             {
                 int selectedCount = countSelectedBlocks(state);
                 if (selectedCount == 1 && state.selectedIdLast != -1)
-                    copyBlockStack(state, state.selectedIdLast);
+                {
+                    if (io.KeyShift) copyBlockStack(state, state.selectedIdLast);
+                    else             copySingleBlock(state, state.selectedIdLast);
+                }
                 else if (selectedCount > 0)
-                    copySelectedBlocks(state);
+                {
+                    if (io.KeyShift) copySelectedStacks(state);
+                    else             copySelectedBlocks(state);
+                }
             }
             else if (ImGui::IsKeyPressed(ImGuiKey_V, false) && !state.clipboard.empty())
             {
@@ -891,9 +944,15 @@ static void handleCanvasInteractions(EditorState& state)
             {
                 int selectedCount = countSelectedBlocks(state);
                 if (selectedCount == 1 && state.selectedIdLast != -1)
-                    duplicateBlockStack(state, state.selectedIdLast);
+                {
+                    if (io.KeyShift) duplicateBlockStack(state, state.selectedIdLast);
+                    else             duplicateSingleBlock(state, state.selectedIdLast);
+                }
                 else if (selectedCount > 0)
-                    duplicateSelectedBlocks(state);
+                {
+                    if (io.KeyShift) duplicateSelectedStacks(state);
+                    else             duplicateSelectedBlocks(state);
+                }
             }
         }
     }
@@ -930,6 +989,10 @@ static void drawScriptTabBar(EditorState& state)
     }
 
     static int  prevActiveTabId = -1;
+    static int    dragHoverTabId     = -1;
+    static double dragHoverStartTime = 0.0;
+    int           hoveredOtherTabId  = -1;
+    int           dragSwitchTabId    = -1;
     static bool tabRenameJustStarted = false;
     static int  contextTabId = -1;
     bool activeTabChangedExternally = (state.activeTabId != prevActiveTabId);
@@ -989,10 +1052,19 @@ static void drawScriptTabBar(EditorState& state)
             ImGui::PushStyleColor(ImGuiCol_Text, isActive ? tc.panelHeaderText : tc.textDisabled);
 
             std::string btnLabel = tab.name + "###TabBtn_" + std::to_string(tab.id);
-            if (ImGui::Button(btnLabel.c_str(), ImVec2(0.0f, btnH)))
+            if (ImGui::Button(btnLabel.c_str(), ImVec2(0.0f, btnH)) && state.draggedId == -1)
                 switchToTabId = tab.id;
 
             ImGui::PopStyleColor(4);
+
+            if (state.draggedId != -1 && !isActive &&
+                ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem))
+            {
+                hoveredOtherTabId = tab.id;
+                ImVec2 bMin = ImGui::GetItemRectMin();
+                ImVec2 bMax = ImGui::GetItemRectMax();
+                dl->AddRect(bMin, bMax, vec4ToU32(tc.accent), 4.0f * s, 0, 1.5f * s);
+            }
 
             if (isActive)
             {
@@ -1031,6 +1103,38 @@ static void drawScriptTabBar(EditorState& state)
     // Open popup outside PushID(tab.id) so it matches BeginPopup("##TabContextMenu") below
     if (openTabContextPopup)
         ImGui::OpenPopup("##TabContextMenu");
+
+    if (state.draggedId != -1 && hoveredOtherTabId != -1)
+    {
+        if (dragHoverTabId != hoveredOtherTabId)
+        {
+            dragHoverTabId = hoveredOtherTabId;
+            dragHoverStartTime = ImGui::GetTime();
+        }
+        else if (ImGui::GetTime() - dragHoverStartTime >= 0.20)
+        {
+            dragSwitchTabId = hoveredOtherTabId;
+            dragHoverTabId = -1;
+        }
+    }
+    else
+    {
+        dragHoverTabId = -1;
+    }
+
+    if (dragSwitchTabId != -1)
+    {
+        if (const ScriptTab* targetTab = findTabById(state, dragSwitchTabId))
+        {
+            float targetEz = targetTab->zoom * s;
+            ImVec2 mousePos = ImGui::GetIO().MousePos;
+            ImVec2 mouseWorldInNewTab(
+                (mousePos.x - state.canvasOrigin.x) / targetEz + targetTab->camX,
+                (mousePos.y - state.canvasOrigin.y) / targetEz + targetTab->camY
+            );
+            transferDraggedStacksToTab(state, dragSwitchTabId, mouseWorldInNewTab);
+        }
+    }
 
     // "+" New Script Tab button
     ImGui::SameLine();
@@ -1176,31 +1280,7 @@ void drawBlockCanvasWindow(EditorState& state)
 {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     ImGui::Begin("Canvas", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    bool canvasFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
 
-    // Draw the "Canvas" header first so canvasOrigin starts directly below it
-    {
-        ImDrawList* headerDl = ImGui::GetWindowDrawList();
-        float w = ImGui::GetWindowWidth();
-        float h = ImGui::GetFrameHeight() + 6.0f;
-
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
-        ImGui::InvisibleButton("##CanvasHeader", ImVec2(w, h));
-        ImGui::PopStyleVar();
-
-        if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
-            ImGui::SetWindowFocus();
-
-        ImVec2 pMin = ImGui::GetItemRectMin();
-        ImVec2 pMax = ImGui::GetItemRectMax();
-        headerDl->AddRectFilled(pMin, pMax, canvasFocused ? vec4ToU32(state.theme.colors.panelHeaderFocusedBg) : vec4ToU32(state.theme.colors.panelHeaderBg));
-        headerDl->AddLine(ImVec2(pMin.x, pMin.y + 0.5f), ImVec2(pMax.x, pMin.y + 0.5f), vec4ToU32(state.theme.colors.border), 1.0f);
-        headerDl->AddLine(ImVec2(pMin.x, pMax.y - 0.5f), ImVec2(pMax.x, pMax.y - 0.5f), vec4ToU32(state.theme.colors.border), 1.0f);
-
-        ImVec2 textSz = ImGui::CalcTextSize("Canvas");
-        ImVec2 textPos(pMin.x + (w - textSz.x) * 0.5f, pMin.y + (h - textSz.y) * 0.5f);
-        headerDl->AddText(textPos, vec4ToU32(state.theme.colors.panelHeaderText), "Canvas");
-    }
     drawScriptTabBar(state);
     ImGui::PopStyleVar();
 

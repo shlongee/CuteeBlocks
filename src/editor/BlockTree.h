@@ -93,6 +93,8 @@ void moveScriptTab(EditorState& state, int tabId, int delta);
 void deleteScriptTab(EditorState& state, int tabId);
 void moveStackToTab(EditorState& state, int blockId, int targetTabId);
 void moveSelectedToTab(EditorState& state, int targetTabId);
+// Transfers all currently dragged root stacks to `targetTabId` and keeps them glued under the cursor
+void transferDraggedStacksToTab(EditorState& state, int targetTabId, ImVec2 mouseWorldInNewTab);
 
 #pragma endregion
 
@@ -124,12 +126,14 @@ void snapDraggedBlock(EditorState& state);
 void copySingleBlock(EditorState& state, int blockId);
 void copyBlockStack(EditorState& state, int rootId);
 void copySelectedBlocks(EditorState& state);
+void copySelectedStacks(EditorState& state);
 
 void pasteClipboard(EditorState& state, ImVec2 worldPos);
 
 void duplicateSingleBlock(EditorState& state, int blockId);
 void duplicateBlockStack(EditorState& state, int rootId);
 void duplicateSelectedBlocks(EditorState& state);
+void duplicateSelectedStacks(EditorState& state);
 
 #pragma endregion
 
