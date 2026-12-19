@@ -505,9 +505,12 @@ static void drawCodePaneWindow(EditorState& state)
                 int clickedBlockId = state.codeCache.lineBlockIds[cursorLine];
                 if (clickedBlockId != -1)
                 {
-                    for (auto& [id, b] : state.blocks)
-                        b.selected = (id == clickedBlockId);
-                    state.selectedIdLast = clickedBlockId;
+                    if (const Block* clickedBlock = findBlock(state, clickedBlockId))
+                    {
+                        if (clickedBlock->tabId != state.activeTabId)
+                            switchActiveTab(state, clickedBlock->tabId);
+                    }
+                    selectSingleBlock(state, clickedBlockId);
                 }
             }
         }

@@ -10,14 +10,14 @@
 
 #pragma region Tree Walking Helpers
 
-// Returns IDs of all root "On launch" Hat blocks sorted top-to-bottom
-static std::vector<int> getSortedEntryIds(const EditorState& state)
+// Returns IDs of all root "On launch" Hat blocks in one tab sorted top-to-bottom
+static std::vector<int> getSortedEntryIdsInTab(const EditorState& state, int tabId)
 {
     std::vector<int> entryIds;
     for (int id : state.zOrder)
     {
         const Block* block = findBlock(state, id);
-        if (block && block->isEntry && block->prevId == -1 && block->parentId == -1)
+        if (block && block->tabId == tabId && block->isEntry && block->prevId == -1 && block->parentId == -1)
             entryIds.push_back(id);
     }
 
@@ -98,8 +98,11 @@ static std::vector<std::string> collectUsedPackIds(const EditorState& state)
     std::vector<std::string> used;
     int maxDepth = int(state.blocks.size()) + 1;
 
-    for (int entryId : getSortedEntryIds(state))
-        collectPacksInSubtreeDepth(state, entryId, used, 0, maxDepth);
+    for (const ScriptTab& tab : state.tabs)
+    {
+        for (int entryId : getSortedEntryIdsInTab(state, tab.id))
+            collectPacksInSubtreeDepth(state, entryId, used, 0, maxDepth);
+    }
     return used;
 }
 
@@ -132,9 +135,19 @@ void rebuildCodeCacheIfNeeded(EditorState& state)
     pushBoilerplate("int main() {");
 
     int maxDepth = int(state.blocks.size()) + 1;
-    std::vector<int> rootIds = getSortedEntryIds(state);
-    for (int rootId : rootIds)
-        collectCodeLinesDepth(state, rootId, 1, state.codeCache.displayLines, state.codeCache.lineBlockIds, 0, maxDepth);
+    bool showTabComments = (state.tabs.size() > 1);
+    for (const ScriptTab& tab : state.tabs)
+    {
+        std::vector<int> rootIds = getSortedEntryIdsInTab(state, tab.id);
+        if (rootIds.empty())
+            continue;
+
+        if (showTabComments)
+            pushBoilerplate("  // === Tab: " + tab.name + " ===");
+
+        for (int rootId : rootIds)
+            collectCodeLinesDepth(state, rootId, 1, state.codeCache.displayLines, state.codeCache.lineBlockIds, 0, maxDepth);
+    }
 
     pushBoilerplate("  return 0;");
     pushBoilerplate("}");

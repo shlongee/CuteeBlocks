@@ -35,6 +35,10 @@ static void resetEditorForProjectSwitch(EditorState& state)
     state.blocks.clear();
     state.zOrder.clear();
     state.nextId = 0;
+    state.tabs = { { 0, "Main", 0.0f, 0.0f, 1.0f } };
+    state.activeTabId = 0;
+    state.nextTabId = 1;
+    state.renamingTabId = -1;
 
     state.blockUndoStack.clear();
     state.blockRedoStack.clear();
@@ -102,6 +106,8 @@ bool saveProjectToFile(EditorState& state, const std::string& filePath)
     if (outPath.extension().empty())
         outPath.replace_extension(".json");
 
+    syncActiveTabCamera(state);
+
     json doc = json::object();
     doc["cuteeProjectVersion"] = 1;
     doc["camera"] = {
@@ -109,6 +115,20 @@ bool saveProjectToFile(EditorState& state, const std::string& filePath)
         { "y",    state.camY },
         { "zoom", state.zoom }
     };
+
+    doc["activeTabId"] = state.activeTabId;
+    json tabsArr = json::array();
+    for (const ScriptTab& tab : state.tabs)
+    {
+        tabsArr.push_back({
+            { "id",   tab.id },
+            { "name", tab.name },
+            { "camX", tab.camX },
+            { "camY", tab.camY },
+            { "zoom", tab.zoom }
+            });
+    }
+    doc["tabs"] = std::move(tabsArr);
 
     // Save blocks in zOrder so draw order is preserved identically on load
     json blocksArr = json::array();
@@ -120,6 +140,7 @@ bool saveProjectToFile(EditorState& state, const std::string& filePath)
 
         blocksArr.push_back({
             { "id",           b->id },
+            { "tabId",        b->tabId },
             { "templateId",   b->templateId },
             { "x",            b->rect.x },
             { "y",            b->rect.y },
@@ -192,6 +213,58 @@ bool loadProjectFromFile(EditorState& state, const std::string& filePath)
         state.suppressDirtyTracking = true;
         resetEditorForProjectSwitch(state);
 
+        if (doc.contains("tabs") && doc["tabs"].is_array() && !doc["tabs"].empty())
+        {
+            state.tabs.clear();
+            int maxTabId = -1;
+            for (const json& tItem : doc["tabs"])
+            {
+                if (!tItem.is_object())
+                    continue;
+                int tId = tItem.value("id", -1);
+                if (tId < 0 || findTabById(state, tId))
+                    continue;
+
+                ScriptTab tab;
+                tab.id = tId;
+                tab.name = tItem.value("name", std::string("Script"));
+                tab.camX = tItem.value("camX", 0.0f);
+                tab.camY = tItem.value("camY", 0.0f);
+                tab.zoom = std::clamp(tItem.value("zoom", 1.0f), 0.35f, 2.5f);
+                state.tabs.push_back(std::move(tab));
+                maxTabId = std::max(maxTabId, tId);
+            }
+            if (state.tabs.empty())
+                state.tabs = { { 0, "Main", 0.0f, 0.0f, 1.0f } };
+
+            state.nextTabId = std::max(1, maxTabId + 1);
+            int savedActiveTab = doc.value("activeTabId", state.tabs[0].id);
+            const ScriptTab* activeTab = findTabById(state, savedActiveTab);
+            if (!activeTab)
+                activeTab = &state.tabs[0];
+
+            state.activeTabId = activeTab->id;
+            state.camX = activeTab->camX;
+            state.camY = activeTab->camY;
+            state.zoom = activeTab->zoom;
+        }
+        else if (doc.contains("camera") && doc["camera"].is_object())
+        {
+            const json& cam = doc["camera"];
+            state.camX = cam.value("x", 0.0f);
+            state.camY = cam.value("y", 0.0f);
+            state.zoom = std::clamp(cam.value("zoom", 1.0f), 0.35f, 2.5f);
+            state.tabs[0].camX = state.camX;
+            state.tabs[0].camY = state.camY;
+            state.tabs[0].zoom = state.zoom;
+        }
+        else
+        {
+            state.camX = 0.0f;
+            state.camY = 0.0f;
+            state.zoom = 1.0f;
+        }
+
         if (doc.contains("camera") && doc["camera"].is_object())
         {
             const json& cam = doc["camera"];
@@ -232,6 +305,8 @@ bool loadProjectFromFile(EditorState& state, const std::string& filePath)
 
             Block& b = state.blocks[savedId];
             b.id = savedId;
+            int savedTabId = item.value("tabId", state.tabs[0].id);
+            b.tabId = findTabById(state, savedTabId) ? savedTabId : state.tabs[0].id;
             b.templateId = tmplt->id;
             b.packId = tmplt->packId;
             b.color = tmplt->color;

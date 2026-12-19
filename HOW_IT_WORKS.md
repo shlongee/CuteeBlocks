@@ -83,6 +83,8 @@ Every `Block` in `state.blocks` stores 4 integer ID links, where `-1` means noth
 
 Draw order is stored separately in `std::vector<int> zOrder` (back-to-front). Whenever a stack changes, `bringStackToFront` moves parent containers before their children so inner blocks always draw in front of their enclosing container. All chain loops in `BlockTree.cpp` enforce a step cap (`blocks.size() + 1`) so broken links cannot cause infinite hangs.
 
+Each `Block` also carries a `tabId` linking it to one `ScriptTab` (`state.tabs`), so `Canvas` only renders/hits/snaps blocks on the active tab while each tab remembers its own camera position and zoom.
+
 ---
 
 ## Dragging and Snapping
@@ -119,7 +121,7 @@ flowchart TD
 
 ## Generating Code and Compiling
 
-1. `rebuildCodeCacheIfNeeded` finds all root `"On launch"` (`isEntry`) Hat blocks sorted top-to-bottom, recursively walks `firstChildId` and `nextId` to emit indented C++ lines + `{` / `}`, collects used pack IDs for `#include` headers and linker flags, and updates `ImGuiColorTextEdit` so line numbers match `Your Project/main.cpp` 1:1.
+1. `rebuildCodeCacheIfNeeded` walks `state.tabs` in order (emitting `// === Tab: Name ===` markers when multiple tabs exist), finds all root `"On launch"` (`isEntry`) Hat blocks sorted top-to-bottom per tab, recursively walks `firstChildId` and `nextId` to emit indented C++ lines + `{` / `}`, collects used pack IDs for `#include` headers and linker flags, and updates `ImGuiColorTextEdit` so line numbers match `Your Project/main.cpp` 1:1.
 2. Clicking Run (`Ctrl+R`) calls `triggerBuildAndRun`, which checks `checkToolchainStatus()`. If `g++.exe` or required libraries are missing, `Compiler_Windows.cpp` downloads and extracts them on a background SDL thread while `drawSetupPlaqueModal` shows progress.
 3. Once compiled, `applyCompilerErrorMarkers` parses `main.cpp:<line>:<col>: error:` lines from GCC output into editor line markers; on success, `Game.exe` launches asynchronously side-by-side.
 

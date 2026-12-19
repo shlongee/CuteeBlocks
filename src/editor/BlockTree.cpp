@@ -62,15 +62,24 @@ static BlockHistoryEntry captureHistorySnapshot(const EditorState& state)
     BlockHistoryEntry entry;
     entry.blocks = state.blocks;
     entry.zOrder = state.zOrder;
+    entry.tabs = state.tabs;
+    entry.activeTabId = state.activeTabId;
     entry.nextId = state.nextId;
+    entry.nextTabId = state.nextTabId;
     entry.selectedIdLast = state.selectedIdLast;
     return entry;
 }
 
 static bool areHistorySnapshotsEqual(const BlockHistoryEntry& a, const BlockHistoryEntry& b)
 {
-    if (a.zOrder != b.zOrder || a.blocks.size() != b.blocks.size())
+    if (a.zOrder != b.zOrder || a.blocks.size() != b.blocks.size() || a.tabs.size() != b.tabs.size())
         return false;
+
+    for (size_t i = 0; i < a.tabs.size(); i++)
+    {
+        if (a.tabs[i].id != b.tabs[i].id || a.tabs[i].name != b.tabs[i].name)
+            return false;
+    }
 
     for (const auto& [id, blockA] : a.blocks)
     {
@@ -79,7 +88,8 @@ static bool areHistorySnapshotsEqual(const BlockHistoryEntry& a, const BlockHist
             return false;
 
         const Block& blockB = it->second;
-        if (std::abs(blockA.rect.x - blockB.rect.x) > 0.01f ||
+        if (blockA.tabId != blockB.tabId ||
+            std::abs(blockA.rect.x - blockB.rect.x) > 0.01f ||
             std::abs(blockA.rect.y - blockB.rect.y) > 0.01f ||
             blockA.nextId != blockB.nextId ||
             blockA.prevId != blockB.prevId ||
@@ -128,10 +138,29 @@ static void clearActivePillEdit(EditorState& state)
 
 static void applyHistorySnapshot(EditorState& state, BlockHistoryEntry entry)
 {
+    syncActiveTabCamera(state);
+
     state.blocks = std::move(entry.blocks);
     state.zOrder = std::move(entry.zOrder);
+    state.tabs = std::move(entry.tabs);
     state.nextId = entry.nextId;
+    state.nextTabId = entry.nextTabId;
     state.selectedIdLast = entry.selectedIdLast;
+
+    if (state.tabs.empty())
+        state.tabs = { { 0, "Main", 0.0f, 0.0f, 1.0f } };
+
+    // Keep current tab active if it still exists; otherwise jump to the tab from the snapshot
+    if (!findTabById(state, state.activeTabId))
+    {
+        state.activeTabId = findTabById(state, entry.activeTabId) ? entry.activeTabId : state.tabs[0].id;
+        if (const ScriptTab* tab = findTabById(state, state.activeTabId))
+        {
+            state.camX = tab->camX;
+            state.camY = tab->camY;
+            state.zoom = tab->zoom;
+        }
+    }
 
     state.hoveredId = -1;
     state.draggedId = -1;
@@ -146,6 +175,7 @@ static void applyHistorySnapshot(EditorState& state, BlockHistoryEntry entry)
     state.boxSelectBaseIds.clear();
     state.draggingOverDeleteZone = false;
     state.contextBlockId = -1;
+    state.renamingTabId = -1;
     state.hasDragUndoSnapshot = false;
 
     for (auto& [id, b] : state.blocks)
@@ -273,7 +303,7 @@ int findTopBlockAt(const EditorState& state, ImVec2 worldPos)
     {
         int id = state.zOrder[i];
         const Block* block = findBlock(state, id);
-        if (block && hitTestBlock(*block, worldPos))
+        if (block && block->tabId == state.activeTabId && hitTestBlock(*block, worldPos))
             return id;
     }
     return -1;
@@ -295,7 +325,7 @@ SnapTarget findSnapTarget(const EditorState& state, int draggedId)
             continue;
 
         const Block* target = findBlock(state, targetId);
-        if (!target)
+        if (!target || target->tabId != dragged->tabId)
             continue;
 
         // 1. Check snapping INSIDE a Container's {...}
@@ -723,7 +753,7 @@ void selectAllBlocks(EditorState& state)
     state.selectedIdLast = -1;
     for (int id : state.zOrder)
     {
-        if (Block* b = findBlock(state, id))
+        if (Block* b = findBlock(state, id); b && b->tabId == state.activeTabId)
         {
             b->selected = true;
             state.selectedIdLast = id;
@@ -745,6 +775,11 @@ void selectBlocksInBox(EditorState& state, const SDL_FRect& worldBox, const std:
     {
         if (Block* b = findBlock(state, id))
         {
+            if (b->tabId != state.activeTabId)
+            {
+                b->selected = false;
+                continue;
+            }
             bool inBase = baseSet.contains(id);
             bool hitBox = hitTestBlockBox(*b, worldBox);
             b->selected = inBase || hitBox;
@@ -876,6 +911,7 @@ int spawnBlock(EditorState& state, const BlockTemplate& tmplt, float x, float y)
     Block& b = state.blocks[id];
 
     b.id = id;
+    b.tabId = state.activeTabId;
     b.templateId = tmplt.id;
     b.packId = tmplt.packId;
     b.color = tmplt.color;
@@ -1526,6 +1562,295 @@ void commitPillUndoTracking(EditorState& state)
     state.hasPillUndoSnapshot = false;
     state.pillUndoSnapshot = {};
     state.pillEditOriginalValue.clear();
+}
+
+#pragma endregion
+
+#pragma region Script Tabs
+
+ScriptTab* findTabById(EditorState& state, int tabId)
+{
+    for (ScriptTab& tab : state.tabs)
+        if (tab.id == tabId)
+            return &tab;
+    return nullptr;
+}
+
+const ScriptTab* findTabById(const EditorState& state, int tabId)
+{
+    for (const ScriptTab& tab : state.tabs)
+        if (tab.id == tabId)
+            return &tab;
+    return nullptr;
+}
+
+void syncActiveTabCamera(EditorState& state)
+{
+    if (ScriptTab* tab = findTabById(state, state.activeTabId))
+    {
+        tab->camX = state.camX;
+        tab->camY = state.camY;
+        tab->zoom = state.zoom;
+    }
+}
+
+void switchActiveTab(EditorState& state, int newTabId)
+{
+    if (newTabId == state.activeTabId)
+        return;
+
+    const ScriptTab* target = findTabById(state, newTabId);
+    if (!target)
+        return;
+
+    clearActivePillEdit(state);
+    clearSelection(state);
+    state.hoveredId = -1;
+    state.pendingDragId = -1;
+    state.pendingDeselectId = -1;
+    state.pendingCollapseSelectId = -1;
+    state.boxSelectActive = false;
+    state.boxSelectBaseIds.clear();
+
+    syncActiveTabCamera(state);
+    state.activeTabId = newTabId;
+
+    // Re-fetch after syncActiveTabCamera (and copy camera into live state)
+    if (const ScriptTab* nextTab = findTabById(state, newTabId))
+    {
+        state.camX = nextTab->camX;
+        state.camY = nextTab->camY;
+        state.zoom = nextTab->zoom;
+    }
+}
+
+int createScriptTab(EditorState& state, const std::string& name)
+{
+    pushCurrentUndoSnapshot(state);
+    syncActiveTabCamera(state);
+
+    int newId = state.nextTabId++;
+    std::string finalName = name;
+    if (finalName.empty())
+        finalName = "Script " + std::to_string(state.tabs.size() + 1);
+
+    state.tabs.push_back({ newId, finalName, 0.0f, 0.0f, 1.0f });
+    switchActiveTab(state, newId);
+    markCodeNeedToUpdate(state);
+    return newId;
+}
+
+void renameScriptTab(EditorState& state, int tabId, const std::string& newName)
+{
+    if (newName.empty())
+        return;
+
+    ScriptTab* tab = findTabById(state, tabId);
+    if (!tab || tab->name == newName)
+        return;
+
+    pushCurrentUndoSnapshot(state);
+    tab->name = newName;
+    markCodeNeedToUpdate(state);
+}
+
+int duplicateScriptTab(EditorState& state, int sourceTabId)
+{
+    const ScriptTab* sourceTab = findTabById(state, sourceTabId);
+    if (!sourceTab)
+        return -1;
+
+    pushCurrentUndoSnapshot(state);
+    syncActiveTabCamera(state);
+
+    // Snapshot source tab properties before pushing into state.tabs (push_back could reallocate vector)
+    std::string newName = sourceTab->name + " Copy";
+    float copyCamX = sourceTab->camX;
+    float copyCamY = sourceTab->camY;
+    float copyZoom = sourceTab->zoom;
+
+    int newTabId = state.nextTabId++;
+    auto insertPos = std::find_if(state.tabs.begin(), state.tabs.end(),
+        [&](const ScriptTab& t) { return t.id == sourceTabId; });
+    if (insertPos != state.tabs.end())
+        ++insertPos;
+    state.tabs.insert(insertPos, { newTabId, newName, copyCamX, copyCamY, copyZoom });
+
+    // Clone all blocks on sourceTabId while mapping old block IDs -> new block IDs
+    std::unordered_map<int, int> oldToNewId;
+    std::vector<int> clonedIds;
+    for (int id : state.zOrder)
+    {
+        const Block* src = findBlock(state, id);
+        if (!src || src->tabId != sourceTabId)
+            continue;
+
+        int newId = state.nextId++;
+        oldToNewId[id] = newId;
+        clonedIds.push_back(newId);
+
+        Block copy = *src;
+        copy.id = newId;
+        copy.tabId = newTabId;
+        copy.selected = false;
+        state.blocks[newId] = std::move(copy);
+    }
+
+    // Append cloned IDs AFTER the loop finishes so iterating zOrder stays safe
+    for (int newId : clonedIds)
+        state.zOrder.push_back(newId);
+
+    auto remap = [&](int oldId) -> int {
+        auto it = oldToNewId.find(oldId);
+        return (it != oldToNewId.end()) ? it->second : -1;
+        };
+
+    for (int newId : clonedIds)
+    {
+        Block& b = state.blocks[newId];
+        b.nextId = remap(b.nextId);
+        b.prevId = remap(b.prevId);
+        b.parentId = remap(b.parentId);
+        b.firstChildId = remap(b.firstChildId);
+    }
+
+    switchActiveTab(state, newTabId);
+    layoutAllBlocks(state);
+    markCodeNeedToUpdate(state);
+    return newTabId;
+}
+
+void moveScriptTab(EditorState& state, int tabId, int delta)
+{
+    int idx = -1;
+    for (int i = 0; i < int(state.tabs.size()); i++)
+    {
+        if (state.tabs[i].id == tabId)
+        {
+            idx = i;
+            break;
+        }
+    }
+
+    int targetIdx = idx + delta;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= int(state.tabs.size()))
+        return;
+
+    pushCurrentUndoSnapshot(state);
+    std::swap(state.tabs[idx], state.tabs[targetIdx]);
+    markCodeNeedToUpdate(state);
+}
+
+void deleteScriptTab(EditorState& state, int tabId)
+{
+    if (state.tabs.size() <= 1)
+        return; // Always keep at least 1 tab
+
+    int idx = -1;
+    for (int i = 0; i < int(state.tabs.size()); i++)
+    {
+        if (state.tabs[i].id == tabId)
+        {
+            idx = i;
+            break;
+        }
+    }
+    if (idx < 0)
+        return;
+
+    pushCurrentUndoSnapshot(state);
+
+    if (const Block* editB = findBlock(state, state.editingBlockId); editB && editB->tabId == tabId)
+        clearActivePillEdit(state);
+
+    std::erase_if(state.zOrder, [&](int id) {
+        const Block* b = findBlock(state, id);
+        return !b || b->tabId == tabId;
+        });
+    std::erase_if(state.blocks, [&](const auto& pair) {
+        return pair.second.tabId == tabId;
+        });
+
+    state.tabs.erase(state.tabs.begin() + idx);
+
+    if (state.activeTabId == tabId)
+    {
+        int fallbackIdx = std::min(idx, int(state.tabs.size()) - 1);
+        state.activeTabId = state.tabs[fallbackIdx].id;
+        state.camX = state.tabs[fallbackIdx].camX;
+        state.camY = state.tabs[fallbackIdx].camY;
+        state.zoom = state.tabs[fallbackIdx].zoom;
+    }
+
+    clearSelection(state);
+    state.hoveredId = -1;
+    layoutAllBlocks(state);
+    markCodeNeedToUpdate(state);
+}
+
+void moveStackToTab(EditorState& state, int blockId, int targetTabId)
+{
+    if (!findTabById(state, targetTabId) || !findBlock(state, blockId))
+        return;
+
+    int rootId = findRootId(state, blockId);
+    const Block* root = findBlock(state, rootId);
+    if (!root || root->tabId == targetTabId)
+        return;
+
+    pushCurrentUndoSnapshot(state);
+
+    std::vector<int> stackIds;
+    collectStackIds(state, rootId, stackIds);
+    for (int id : stackIds)
+    {
+        if (id == state.editingBlockId)
+            clearActivePillEdit(state);
+
+        if (Block* sb = findBlock(state, id))
+        {
+            sb->tabId = targetTabId;
+            sb->selected = false;
+        }
+    }
+
+    state.selectedIdLast = -1;
+    state.hoveredId = -1;
+    markCodeNeedToUpdate(state);
+}
+
+void moveSelectedToTab(EditorState& state, int targetTabId)
+{
+    if (!findTabById(state, targetTabId) || countSelectedBlocks(state) <= 0)
+        return;
+
+    pushCurrentUndoSnapshot(state);
+
+    std::vector<int> rootIds = extractSelectedSubtrees(state, false);
+    for (int rootId : rootIds)
+    {
+        std::vector<int> stackIds;
+        collectStackIds(state, rootId, stackIds);
+        for (int id : stackIds)
+        {
+            if (id == state.editingBlockId)
+                clearActivePillEdit(state);
+
+            if (Block* sb = findBlock(state, id))
+            {
+                sb->tabId = targetTabId;
+                sb->selected = false;
+            }
+        }
+    }
+
+    layoutAllBlocks(state);
+    for (int rootId : rootIds)
+        bringStackToFront(state, rootId);
+
+    state.selectedIdLast = -1;
+    state.hoveredId = -1;
+    markCodeNeedToUpdate(state);
 }
 
 #pragma endregion

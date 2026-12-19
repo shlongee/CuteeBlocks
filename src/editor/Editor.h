@@ -29,6 +29,7 @@ struct Block
     std::string templateId; // e.g. "raylib.draw_circle"
     std::string packId;     // e.g. "raylib" (tracks required #includes & linker libs)
     int id = 0;
+    int tabId = 0;          // Which script tab this block belongs to
     bool selected = false;
     bool isEntry = false;
     bool emitsCode = true;
@@ -72,12 +73,26 @@ struct BlockClipboard
     bool empty() const { return items.empty(); }
 };
 
+
+// One script tab inside the Canvas (each tab keeps its own camera view)
+struct ScriptTab
+{
+    int id = 0;
+    std::string name = "Main";
+    float camX = 0.0f;
+    float camY = 0.0f;
+    float zoom = 1.0f;
+};
+
 // One full-canvas snapshot for Undo / Redo (keeps blocks, draw order, and ID counter 100% in sync)
 struct BlockHistoryEntry
 {
     std::unordered_map<int, Block> blocks;
     std::vector<int> zOrder;
+    std::vector<ScriptTab> tabs;
+    int activeTabId = 0;
     int nextId = 0;
+    int nextTabId = 1;
     int selectedIdLast = -1;
 };
 
@@ -111,6 +126,13 @@ struct EditorState
     std::vector<BlockTemplate> blockTemplates;
     GeneratedCodeCache codeCache;
     int nextId = 0;
+
+    // --- Multi-tab scripts ---
+    std::vector<ScriptTab> tabs = { { 0, "Main", 0.0f, 0.0f, 1.0f } };
+    int activeTabId = 0;
+    int nextTabId = 1;
+    int renamingTabId = -1;
+    std::string tabRenameBuffer;
 
     // --- Block History (Undo / Redo) ---
     std::vector<BlockHistoryEntry> blockUndoStack;

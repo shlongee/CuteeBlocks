@@ -75,6 +75,25 @@ std::vector<std::string> collectDeclaredVariables(const EditorState& state);
 
 #pragma endregion
 
+#pragma region Script Tabs
+
+ScriptTab* findTabById(EditorState& state, int tabId);
+const ScriptTab* findTabById(const EditorState& state, int tabId);
+
+// Keeps state.tabs[active] camera synced with state.camX/camY/zoom
+void syncActiveTabCamera(EditorState& state);
+
+void switchActiveTab(EditorState& state, int newTabId);
+int  createScriptTab(EditorState& state, const std::string& name = "");
+void renameScriptTab(EditorState& state, int tabId, const std::string& newName);
+int  duplicateScriptTab(EditorState& state, int sourceTabId);
+void moveScriptTab(EditorState& state, int tabId, int delta);
+void deleteScriptTab(EditorState& state, int tabId);
+void moveStackToTab(EditorState& state, int blockId, int targetTabId);
+void moveSelectedToTab(EditorState& state, int targetTabId);
+
+#pragma endregion
+
 #pragma region Block Actions (Spawn, Drag, Snap, Unlink, Delete)
 
 int spawnBlock(EditorState& state, const BlockTemplate& tmplt, float x, float y);
