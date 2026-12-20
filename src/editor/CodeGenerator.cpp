@@ -409,17 +409,22 @@ void rebuildCodeCacheIfNeeded(EditorState& state)
     pushBoilerplate("  return 0;");
     pushBoilerplate("}");
 
-    state.codeCache.fullSource.clear();
+    std::string newSource;
     for (const std::string& line : state.codeCache.displayLines)
     {
-        state.codeCache.fullSource += line;
-        state.codeCache.fullSource.push_back('\n');
+        newSource += line;
+        newSource.push_back('\n');
     }
 
-    if (state.codeEditorInitialized)
+    if (newSource != state.codeCache.fullSource)
     {
-        state.codeEditor.SetText(state.codeCache.fullSource);
-        state.codeEditor.ClearMarkers();
+        state.codeCache.fullSource = std::move(newSource);
+        state.codeTextJustUpdated = true;
+        if (state.codeEditorInitialized)
+        {
+            state.codeEditor.SetText(state.codeCache.fullSource);
+            state.codeEditor.ClearMarkers();
+        }
     }
 
     state.codeCache.needToUpdate = false;

@@ -178,6 +178,9 @@ json slotsArr = json::array();
             { "id",                b->id },
             { "tabId",             b->tabId },
             { "templateId",        b->templateId },
+            { "returnType",        int(b->returnType) },
+            { "returnNumericKind", int(b->returnNumericKind) },
+            { "returnTypeName",    b->returnTypeName },
             { "x",                 b->rect.x },
             { "y",                 b->rect.y },
             { "slots",             std::move(slotsArr) },
@@ -344,6 +347,12 @@ bool loadProjectFromFile(EditorState& state, const std::string& filePath)
             b.returnTypeName    = tmplt->returnTypeName;
             b.needsParentheses  = tmplt->needsParentheses;
             b.mutatorKind       = tmplt->mutatorKind;
+            if (item.contains("returnType"))
+                b.returnType = static_cast<ValueType>(std::clamp(item.value("returnType", int(tmplt->returnType)), 0, int(ValueType::List)));
+            if (item.contains("returnNumericKind"))
+                b.returnNumericKind = static_cast<NumericKind>(std::clamp(item.value("returnNumericKind", int(tmplt->returnNumericKind)), 0, int(NumericKind::Double)));
+            if (item.contains("returnTypeName"))
+                b.returnTypeName = item.value("returnTypeName", tmplt->returnTypeName);
             b.info              = tmplt->info;
             b.docUrl            = tmplt->docUrl;
             b.kind              = tmplt->kind;

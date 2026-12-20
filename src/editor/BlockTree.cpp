@@ -47,9 +47,41 @@ const FieldSpec* getBlockFieldSpec(const EditorState& state, const Block& b, int
     return nullptr;
 }
 
+const std::string& getBranchDisplayFormat(const EditorState& state, const BlockBranch& br)
+{
+    if (state.editorMode == EditorMode::Easy && !br.easyFormat.empty())
+        return br.easyFormat;
+    return br.codeFormat;
+}
+
+std::vector<ArgSlot>* getEditableSlotVector(EditorState& state, int blockId, int branchIndex)
+{
+    Block* b = findBlock(state, blockId);
+    if (!b)
+        return nullptr;
+    if (branchIndex == 0)
+        return &b->slots;
+    if (branchIndex > 0 && branchIndex < int(b->branches.size()))
+        return &b->branches[branchIndex].slots;
+    return nullptr;
+}
+
+const std::vector<ArgSlot>* getEditableSlotVector(const EditorState& state, int blockId, int branchIndex)
+{
+    const Block* b = findBlock(state, blockId);
+    if (!b)
+        return nullptr;
+    if (branchIndex == 0)
+        return &b->slots;
+    if (branchIndex > 0 && branchIndex < int(b->branches.size()))
+        return &b->branches[branchIndex].slots;
+    return nullptr;
+}
+
 void markCodeNeedToUpdate(EditorState& state)
 {
     state.codeCache.needToUpdate = true;
+    state.dynamicSymbolsDirty = true;
     if (!state.buildStatusError)
         state.buildStatusText.clear();
     markProjectDirty(state);
@@ -216,6 +248,7 @@ static void clearActivePillEdit(EditorState& state)
         ImGui::ClearActiveID();
         state.editingBlockId               = -1;
         state.editingArgumentIndex         = -1;
+        state.editingBranchIndex           = 0;
         state.editingJustStarted           = false;
         if (state.activeTextTarget == ActiveTextTarget::BlockPill)
             state.activeTextTarget = ActiveTextTarget::None;
@@ -263,6 +296,8 @@ static void applyHistorySnapshot(EditorState& state, BlockHistoryEntry entry)
     state.pendingDeselectId = -1;
     state.pendingCollapseSelectId = -1;
     state.pendingTemplateIndex = -1;
+    state.pendingSymbolIndex = -1;
+    state.dynamicSymbolsDirty = true;
     state.boxSelectActive = false;
     state.boxSelectBaseIds.clear();
     state.draggingOverDeleteZone = false;
@@ -275,9 +310,6 @@ static void applyHistorySnapshot(EditorState& state, BlockHistoryEntry entry)
 
     layoutAllBlocks(state);
     markCodeNeedToUpdate(state);
-
-    if (state.selectedIdLast != -1)
-        state.syncCodeScrollToBlockId = state.selectedIdLast;
 }
 
 #pragma endregion
@@ -499,6 +531,182 @@ SnapTarget findSnapTarget(const EditorState& state, int draggedId)
     return best;
 }
 
+static int getBlockNestingDepth(const EditorState& state, int blockId)
+{
+    int depth = 0;
+    int curId = blockId;
+    int maxSteps = int(state.blocks.size()) + 1;
+    for (int step = 0; curId != -1 && step < maxSteps; step++)
+    {
+        const Block* b = findBlock(state, curId);
+        if (!b || b->parentId == -1)
+            break;
+        depth++;
+        curId = b->parentId;
+    }
+    return depth;
+}
+
+bool canReporterSnapIntoSlot(const EditorState& state, const Block& targetBlock, int branchIndex,
+    int slotIndex, const Block& reporter)
+{
+    if (reporter.kind != BlockKind::Reporter)
+        return false;
+
+    const std::vector<ArgSlot>* targetSlots = getEditableSlotVector(state, targetBlock.id, branchIndex);
+    if (!targetSlots || slotIndex < 0 || slotIndex >= int(targetSlots->size()))
+        return false;
+
+    const ArgSlot& slot = (*targetSlots)[slotIndex];
+    if (!slot.acceptsReporter)
+        return false;
+
+    if (!areValueTypesCompatible(slot.expectedType, slot.expectedTypeName, reporter.returnType, reporter.returnTypeName))
+        return false;
+
+    // Peer type matching for Comparable slots (e.g. == / != so "text" cannot compare with 5)
+    if (slot.expectedType == ValueType::Comparable)
+    {
+        for (int peerIdx = 0; peerIdx < int(targetSlots->size()); peerIdx++)
+        {
+            if (peerIdx == slotIndex)
+                continue;
+            const ArgSlot& peer = (*targetSlots)[peerIdx];
+            if (peer.expectedType != ValueType::Comparable || peer.reporterBlockId == -1)
+                continue;
+
+            if (const Block* peerRep = findBlock(state, peer.reporterBlockId))
+            {
+                if (peerRep->returnType != ValueType::Any && peerRep->returnType != ValueType::Comparable &&
+                    !areValueTypesCompatible(peerRep->returnType, peerRep->returnTypeName,
+                        reporter.returnType, reporter.returnTypeName))
+                {
+                    return false;
+                }
+            }
+        }
+    }
+
+    return true;
+}
+
+SlotSnapTarget findSlotSnapTarget(const EditorState& state, int draggedId, ImVec2 mouseWorld)
+{
+    SlotSnapTarget best;
+    const Block* dragged = findBlock(state, draggedId);
+    if (!dragged || dragged->kind != BlockKind::Reporter)
+        return best;
+
+    auto checkRowSlots = [&](const Block& targetBlock, int branchIndex,
+                             const std::vector<ArgSlot>& slots,
+                             const std::vector<SDL_FRect>& slotRects,
+                             float originX, float originY, int depth)
+    {
+        for (int si = 0; si < int(slots.size()) && si < int(slotRects.size()); si++)
+        {
+            if (!canReporterSnapIntoSlot(state, targetBlock, branchIndex, si, *dragged))
+                continue;
+
+            const SDL_FRect& lr = slotRects[si];
+            SDL_FRect worldSlot = { originX + lr.x, originY + lr.y, lr.w, lr.h };
+            float marginX = 10.0f;
+            float marginY = 9.0f;
+
+            if (mouseWorld.x < worldSlot.x - marginX || mouseWorld.x > worldSlot.x + worldSlot.w + marginX ||
+                mouseWorld.y < worldSlot.y - marginY || mouseWorld.y > worldSlot.y + worldSlot.h + marginY)
+            {
+                continue;
+            }
+
+            float slotCx = worldSlot.x + worldSlot.w * 0.5f;
+            float slotCy = worldSlot.y + worldSlot.h * 0.5f;
+            float dist = std::hypot(mouseWorld.x - slotCx, mouseWorld.y - slotCy);
+            float score = dist - float(depth) * 1000.0f; // Innermost nested slot always wins!
+
+            if (!best.valid || score < best.bestScore)
+            {
+                best.valid = true;
+                best.targetBlockId = targetBlock.id;
+                best.branchIndex = branchIndex;
+                best.slotIndex = si;
+                best.worldRect = worldSlot;
+                best.expectedType = slots[si].expectedType;
+                best.bestScore = score;
+            }
+        }
+    };
+
+    for (int targetId : state.zOrder)
+    {
+        if (isInSubtree(state, draggedId, targetId) || isBlockBeingDragged(state, targetId))
+            continue;
+
+        const Block* target = findBlock(state, targetId);
+        if (!target || target->tabId != dragged->tabId)
+            continue;
+
+        int depth = getBlockNestingDepth(state, targetId);
+        checkRowSlots(*target, 0, target->slots, target->slotLocalRects, target->rect.x, target->rect.y, depth);
+
+        if (target->kind == BlockKind::Container)
+        {
+            for (int bi = 1; bi < int(target->branches.size()); bi++)
+            {
+                const BlockBranch& br = target->branches[bi];
+                float barY = target->rect.y + br.localOffsetY - br.headerHeight;
+                checkRowSlots(*target, bi, br.slots, br.slotLocalRects, target->rect.x, barY, depth);
+            }
+        }
+    }
+
+    return best;
+}
+
+void snapDraggedReporterToSlot(EditorState& state, int reporterId, const SlotSnapTarget& target)
+{
+    if (!target.valid)
+        return;
+
+    Block* rep = findBlock(state, reporterId);
+    Block* targetBlock = findBlock(state, target.targetBlockId);
+    std::vector<ArgSlot>* slots = getEditableSlotVector(state, target.targetBlockId, target.branchIndex);
+    if (!rep || !targetBlock || !slots || target.slotIndex < 0 || target.slotIndex >= int(slots->size()))
+        return;
+
+    ArgSlot& slot = (*slots)[target.slotIndex];
+    int poppedOldId = -1;
+
+    if (slot.reporterBlockId != -1 && slot.reporterBlockId != reporterId)
+    {
+        poppedOldId = slot.reporterBlockId;
+        if (Block* oldRep = findBlock(state, poppedOldId))
+        {
+            oldRep->parentId = -1;
+            oldRep->parentBranchIndex = 0;
+            oldRep->parentSlotIndex = -1;
+            oldRep->rect.x = targetBlock->rect.x + 28.0f;
+            oldRep->rect.y = targetBlock->rect.y + targetBlock->rect.h + 14.0f;
+        }
+    }
+
+    slot.reporterBlockId = reporterId;
+    rep->parentId = target.targetBlockId;
+    rep->parentBranchIndex = target.branchIndex;
+    rep->parentSlotIndex = target.slotIndex;
+    rep->prevId = -1;
+    rep->nextId = -1;
+
+    markBlockAndAncestorsDirty(state, target.targetBlockId);
+    layoutAllBlocks(state);
+    bringStackToFront(state, findRootId(state, target.targetBlockId));
+
+    // Bring popped Reporter to absolute front LAST so it never hides behind its old parent stack!
+    if (poppedOldId != -1)
+        bringStackToFront(state, poppedOldId);
+
+    markCodeNeedToUpdate(state);
+}
+
 #pragma endregion
 
 #pragma region Internal Tree Link Helpers
@@ -534,16 +742,14 @@ static void detachFromAbove(EditorState& state, int blockId)
     {
         if (Block* parent = findBlock(state, parentId))
         {
-            std::vector<ArgSlot>& targetSlots = (branchIdx > 0 && branchIdx < int(parent->branches.size()))
-                ? parent->branches[branchIdx].slots
-                : parent->slots;
-            if (b->parentSlotIndex < int(targetSlots.size()) &&
-                targetSlots[b->parentSlotIndex].reporterBlockId == blockId)
+            if (std::vector<ArgSlot>* targetSlots = getEditableSlotVector(state, parentId, branchIdx);
+                targetSlots && b->parentSlotIndex < int(targetSlots->size()) &&
+                (*targetSlots)[b->parentSlotIndex].reporterBlockId == blockId)
             {
-                ArgSlot& slot = targetSlots[b->parentSlotIndex];
+                ArgSlot& slot = (*targetSlots)[b->parentSlotIndex];
                 slot.reporterBlockId = -1;
                 slot.literal = slot.shadowLiteral;
-                parent->partsNeedToUpdate = true;
+                markBlockAndAncestorsDirty(state, parentId);
             }
         }
         b->parentId = -1;
@@ -1165,12 +1371,13 @@ static void measureBlockPartsDepth(EditorState& state, Block& b, ImFont* blockFo
     float maxW = rowW;
     if (b.kind == BlockKind::Container)
     {
+        if (b.mutatorKind == "if" || b.mutatorKind == "switch")
+            maxW = std::max(maxW, 204.0f);
+
         for (size_t bi = 1; bi < b.branches.size(); bi++)
         {
             BlockBranch& br = b.branches[bi];
-            const std::string& brFmt = (state.editorMode == EditorMode::Easy && !br.easyFormat.empty())
-                ? br.easyFormat
-                : br.codeFormat;
+            const std::string& brFmt = getBranchDisplayFormat(state, br);
             float brW = 0.0f;
             float brH = 34.0f;
             measureFormattedRow(
@@ -1180,7 +1387,7 @@ static void measureBlockPartsDepth(EditorState& state, Block& b, ImFont* blockFo
                 brW, brH, depth, maxDepth
             );
             br.headerHeight = brH;
-            maxW = std::max(maxW, brW);
+            maxW = std::max(maxW, brW + 64.0f); // Room on right for branch reorder/delete buttons
         }
     }
 
@@ -1250,13 +1457,13 @@ static bool isOpaqueResourceType(const std::string& typeName)
 
 struct CollectedSymbols
 {
-    std::vector<std::string> assignScalars; // Assignable scalar variables & struct scalar fields
-    std::vector<std::string> enumConstants; // Read-only EnumName::Value entries
-    std::vector<std::string> lists;         // std::vector<...> variables
-    std::vector<std::string> structs;       // Struct object instances (player, b)
-    std::vector<std::string> colors;        // Color variables & struct Color fields
-    std::vector<std::string> funcs;         // Custom functions
-    std::vector<std::string> types;         // Custom Struct/Enum types + primitives
+    std::vector<std::string> assignScalars;
+    std::vector<std::string> enumConstants;
+    std::vector<std::string> lists;
+    std::vector<std::string> structs;
+    std::vector<std::string> colors;
+    std::vector<std::string> funcs;
+    std::vector<std::string> types;
 };
 
 static CollectedSymbols gatherAllSymbols(const EditorState& state)
@@ -1267,7 +1474,6 @@ static CollectedSymbols gatherAllSymbols(const EditorState& state)
             vec.push_back(val);
     };
 
-    // 1. Collect Struct definitions + typed members, Functions, and declared Types
     struct StructMember { std::string name; std::string type; };
     std::unordered_map<std::string, std::vector<StructMember>> structMembers;
     std::unordered_map<std::string, std::string> listElemTypes;
@@ -1354,7 +1560,6 @@ static CollectedSymbols gatherAllSymbols(const EditorState& state)
         pushUnique(sym.assignScalars, varName);
     };
 
-    // 2. Collect variables, lists, colors, and enum values across blocks
     for (int id : state.zOrder)
     {
         const Block* b = findBlock(state, id);
@@ -1422,7 +1627,6 @@ static CollectedSymbols gatherAllSymbols(const EditorState& state)
         }
     }
 
-    // 3. Scope-aware symbols for the enclosing Function and Reverse Loop(s)
     if (state.editingBlockId != -1)
     {
         const Block* cur = findBlock(state, state.editingBlockId);
@@ -1515,6 +1719,506 @@ std::vector<std::string> collectSuggestionsForField(const EditorState& state, co
     for (const std::string& ec : sym.enumConstants)
         out.push_back(ec);
     return out;
+}
+
+static void parseTypeFromCppString(const std::string& rawType, ValueType& outType, NumericKind& outNum, std::string& outName)
+{
+    std::string t = cleanTypeName(rawType);
+    outName = t;
+    outNum = NumericKind::None;
+
+    if (t == "int" || t == "long" || t == "size_t" || t == "unsigned")
+    {
+        outType = ValueType::Number;
+        outNum = NumericKind::Int;
+    }
+    else if (t == "float")
+    {
+        outType = ValueType::Number;
+        outNum = NumericKind::Float;
+    }
+    else if (t == "double")
+    {
+        outType = ValueType::Number;
+        outNum = NumericKind::Double;
+    }
+    else if (t == "bool")
+    {
+        outType = ValueType::Bool;
+    }
+    else if (t == "std::string" || t == "string")
+    {
+        outType = ValueType::String;
+    }
+    else if (t == "Color")
+    {
+        outType = ValueType::Color;
+    }
+    else if (t == "Vector2")
+    {
+        outType = ValueType::Vector2;
+    }
+    else if (t == "Vector3")
+    {
+        outType = ValueType::Vector3;
+    }
+    else if (t == "Rectangle")
+    {
+        outType = ValueType::Rect;
+    }
+    else if (isOpaqueResourceType(t))
+    {
+        outType = ValueType::Resource;
+    }
+    else
+    {
+        outType = ValueType::Struct;
+    }
+}
+
+static bool slotProducesDecimal(const EditorState& state, const ArgSlot& slot,
+    const std::unordered_map<std::string, NumericKind>& varNumericMap)
+{
+    if (slot.reporterBlockId != -1)
+    {
+        if (const Block* rep = findBlock(state, slot.reporterBlockId))
+        {
+            if (rep->returnNumericKind == NumericKind::Float || rep->returnNumericKind == NumericKind::Double)
+                return true;
+            if (rep->templateId == "builtin.var_get" && !rep->slots.empty())
+            {
+                auto it = varNumericMap.find(rep->slots[0].literal);
+                return it != varNumericMap.end() &&
+                    (it->second == NumericKind::Float || it->second == NumericKind::Double);
+            }
+        }
+        return false;
+    }
+
+    if (slot.literal.find('.') != std::string::npos)
+        return true;
+
+    auto it = varNumericMap.find(slot.literal);
+    return it != varNumericMap.end() &&
+        (it->second == NumericKind::Float || it->second == NumericKind::Double);
+}
+
+static bool slotProducesWholeNumber(const EditorState& state, const ArgSlot& slot,
+    const std::unordered_map<std::string, NumericKind>& varNumericMap)
+{
+    if (slot.reporterBlockId != -1)
+    {
+        if (const Block* rep = findBlock(state, slot.reporterBlockId))
+        {
+            if (rep->returnType == ValueType::Number && rep->returnNumericKind == NumericKind::Int)
+                return true;
+            if (rep->templateId == "builtin.var_get" && !rep->slots.empty())
+            {
+                auto it = varNumericMap.find(rep->slots[0].literal);
+                return it != varNumericMap.end() && it->second == NumericKind::Int;
+            }
+        }
+        return false;
+    }
+
+    if (slot.literal.empty())
+        return false;
+
+    auto it = varNumericMap.find(slot.literal);
+    if (it != varNumericMap.end())
+        return it->second == NumericKind::Int;
+
+    // Plain integer literal (optional '-' followed by digits, no decimal point)
+    size_t start = (slot.literal[0] == '-') ? 1 : 0;
+    return start < slot.literal.size() && std::all_of(slot.literal.begin() + start, slot.literal.end(),
+        [](unsigned char ch) { return std::isdigit(ch) != 0; });
+}
+
+static bool isValidCppIdentifier(const std::string& name)
+{
+    if (name.empty())
+        return false;
+    unsigned char first = static_cast<unsigned char>(name[0]);
+    if (!std::isalpha(first) && first != '_')
+        return false;
+    for (size_t i = 1; i < name.size(); i++)
+    {
+        unsigned char c = static_cast<unsigned char>(name[i]);
+        if (!std::isalnum(c) && c != '_')
+            return false;
+    }
+    static const char* kKeywords[] = {
+        "if", "else", "for", "while", "do", "switch", "case", "default", "break", "continue",
+        "return", "int", "float", "double", "bool", "char", "void", "struct", "enum", "class",
+        "true", "false", "nullptr", "auto", "const", "static", "using", "namespace", "sizeof"
+    };
+    for (const char* kw : kKeywords)
+    {
+        if (name == kw)
+            return false;
+    }
+    return true;
+}
+
+static bool isValidNumericLiteral(const std::string& raw)
+{
+    if (raw.empty())
+        return false;
+    size_t i = (raw[0] == '-' || raw[0] == '+') ? 1 : 0;
+    if (i >= raw.size())
+        return false;
+
+    bool hasDigit = false;
+    bool hasDot = false;
+    for (; i < raw.size(); i++)
+    {
+        unsigned char c = static_cast<unsigned char>(raw[i]);
+        if (std::isdigit(c))
+        {
+            hasDigit = true;
+        }
+        else if (c == '.' && !hasDot)
+        {
+            hasDot = true;
+        }
+        else if ((c == 'f' || c == 'F') && i + 1 == raw.size() && hasDigit)
+        {
+            return true;
+        }
+        else
+        {
+            return false;
+        }
+    }
+    return hasDigit;
+}
+
+static void gatherEnclosingScopeVars(
+    const EditorState& state,
+    const Block& startBlock,
+    std::unordered_map<std::string, ValueType>& outTypes,
+    std::unordered_map<std::string, NumericKind>& outNums,
+    std::unordered_set<std::string>& outNames)
+{
+    int maxSteps = int(state.blocks.size()) + 1;
+    const Block* cur = &startBlock;
+    for (int step = 0; cur && step < maxSteps; step++)
+    {
+        if (cur->templateId == "cpp.list_reverse_for")
+        {
+            outNames.insert("i");
+            outTypes["i"] = ValueType::Number;
+            outNums["i"] = NumericKind::Int;
+        }
+        else if (cur->templateId == "cpp.for_repeat" && !cur->slots.empty() && !cur->slots[0].literal.empty())
+        {
+            const std::string& lv = cur->slots[0].literal;
+            outNames.insert(lv);
+            outTypes[lv] = ValueType::Number;
+            outNums[lv] = NumericKind::Int;
+        }
+        else if (cur->templateId == "cpp.list_foreach" && !cur->slots.empty() && !cur->slots[0].literal.empty())
+        {
+            outNames.insert(cur->slots[0].literal);
+            outTypes[cur->slots[0].literal] = ValueType::Any;
+        }
+        else if (cur->isFunction)
+        {
+            std::string paramsStr;
+            if (cur->templateId == "cpp.func_void" && cur->slots.size() >= 2)
+                paramsStr = cur->slots[1].literal;
+            else if (cur->templateId == "cpp.func_typed" && cur->slots.size() >= 3)
+                paramsStr = cur->slots[2].literal;
+
+            size_t start = 0;
+            while (start <= paramsStr.size())
+            {
+                size_t comma = paramsStr.find(',', start);
+                std::string oneParam = (comma == std::string::npos)
+                    ? paramsStr.substr(start)
+                    : paramsStr.substr(start, comma - start);
+
+                std::string pType, pName;
+                parseSingleParam(oneParam, pType, pName);
+                if (!pName.empty())
+                {
+                    ValueType vt = ValueType::Any;
+                    NumericKind nk = NumericKind::None;
+                    std::string tn;
+                    parseTypeFromCppString(pType, vt, nk, tn);
+                    outNames.insert(pName);
+                    outTypes[pName] = vt;
+                    if (nk != NumericKind::None)
+                        outNums[pName] = nk;
+                }
+
+                if (comma == std::string::npos)
+                    break;
+                start = comma + 1;
+            }
+            break;
+        }
+
+        cur = (cur->parentId != -1) ? findBlock(state, cur->parentId) : nullptr;
+    }
+}
+
+void rebuildDynamicSymbolsAndWarnings(EditorState& state)
+{
+    state.dynamicSymbols.clear();
+    std::unordered_map<std::string, ValueType> varTypeMap;
+    std::unordered_map<std::string, NumericKind> varNumericMap;
+    std::unordered_set<std::string> knownVarNames;
+    std::unordered_map<std::string, int> scopeDeclCounts;
+
+    for (auto& [id, b] : state.blocks)
+        b.warningText.clear();
+
+    auto addSymbolUnique = [&](DynamicSymbolItem item) {
+        for (const DynamicSymbolItem& existing : state.dynamicSymbols)
+        {
+            if (existing.name == item.name && existing.templateId == item.templateId)
+                return;
+        }
+        state.dynamicSymbols.push_back(std::move(item));
+        };
+
+    // 1. Gather variables, enums, and functions + detect duplicate/invalid declarations
+    for (int id : state.zOrder)
+    {
+        Block* b = findBlock(state, id);
+        if (!b) continue;
+
+        const Block* parent = (b->parentId != -1) ? findBlock(state, b->parentId) : nullptr;
+        if (parent && parent->templateId == "cpp.struct")
+            continue;
+
+        if (b->isFunction && !b->slots.empty())
+        {
+            std::string funcName = (b->templateId == "cpp.func_typed" && b->slots.size() >= 2)
+                ? b->slots[1].literal : b->slots[0].literal;
+            if (!funcName.empty())
+            {
+                if (!isValidCppIdentifier(funcName))
+                    b->warningText = "Invalid C++ function name '" + funcName + "'!";
+
+                DynamicSymbolItem item;
+                item.name = funcName;
+                item.displayLabel = funcName + "()";
+                item.templateId = (b->templateId == "cpp.func_typed") ? "cpp.call_assign" : "cpp.call_func";
+                item.kind = BlockKind::Statement;
+                item.color = b->color;
+                item.info = "Calls your custom function '" + funcName + "'";
+                if (b->templateId == "cpp.func_typed")
+                    item.arguments = { "result", funcName, "" };
+                else
+                    item.arguments = { funcName, "" };
+                addSymbolUnique(std::move(item));
+            }
+            continue;
+        }
+
+        if (parent && parent->templateId == "cpp.enum" && b->templateId == "cpp.enum_value")
+        {
+            if (!parent->slots.empty() && !b->slots.empty() && !b->slots[0].literal.empty())
+            {
+                std::string full = parent->slots[0].literal + "::" + b->slots[0].literal;
+                knownVarNames.insert(full);
+                varTypeMap[full] = ValueType::Number;
+                varNumericMap[full] = NumericKind::Int;
+                DynamicSymbolItem item;
+                item.name = full;
+                item.displayLabel = full;
+                item.templateId = "builtin.var_get";
+                item.arguments = { full };
+                item.kind = BlockKind::Reporter;
+                item.returnType = ValueType::Number;
+                item.numericKind = NumericKind::Int;
+                item.color = { 0x2C, 0x8A, 0xA6, 0xFF };
+                item.info = "Enum constant value '" + full + "'";
+                addSymbolUnique(std::move(item));
+            }
+            continue;
+        }
+
+        std::string varName;
+        ValueType vt = ValueType::Number;
+        NumericKind nk = NumericKind::None;
+        std::string typeName;
+
+        if (b->templateId == "cpp.var_float" && !b->slots.empty())
+        {
+            varName = b->slots[0].literal;
+            vt = ValueType::Number; nk = NumericKind::Float; typeName = "float";
+        }
+        else if (b->templateId == "cpp.var_int" && !b->slots.empty())
+        {
+            varName = b->slots[0].literal;
+            vt = ValueType::Number; nk = NumericKind::Int; typeName = "int";
+        }
+        else if ((b->templateId == "cpp.var_typed" || b->templateId == "cpp.global_var" ||
+            b->templateId == "cpp.var_of_type" || b->templateId == "cpp.global_struct_var") &&
+            b->slots.size() >= 2)
+        {
+            varName = b->slots[1].literal;
+            parseTypeFromCppString(b->slots[0].literal, vt, nk, typeName);
+        }
+        else if ((b->templateId == "cpp.list_create" || b->templateId == "cpp.global_list") && b->slots.size() >= 2)
+        {
+            varName = b->slots[1].literal;
+            vt = ValueType::List; typeName = cleanTypeName(b->slots[0].literal);
+        }
+        else
+        {
+            const BlockTemplate* tmplt = findTemplateById(state.blockTemplates, b->templateId);
+            if (tmplt)
+            {
+                for (int fi = 0; fi < int(tmplt->fields.size()) && fi < int(b->slots.size()); fi++)
+                {
+                    if (tmplt->fields[fi].declaresVar && !b->slots[fi].literal.empty())
+                    {
+                        varName = b->slots[fi].literal;
+                        if (b->templateId == "scratch.string_var") vt = ValueType::String;
+                        else if (b->templateId.find("color") != std::string::npos) vt = ValueType::Color;
+                        else if (b->templateId == "raylib.get_frame_time" || b->templateId == "raylib.get_mouse_wheel")
+                        {
+                            vt = ValueType::Number; nk = NumericKind::Float;
+                        }
+                        else if (b->templateId == "raylib.get_time")
+                        {
+                            vt = ValueType::Number; nk = NumericKind::Double;
+                        }
+                        else
+                        {
+                            vt = ValueType::Number; nk = NumericKind::Int;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (!varName.empty())
+        {
+            if (!isValidCppIdentifier(varName))
+                b->warningText = "Invalid C++ variable name '" + varName + "' (use letters, numbers, underscores, and don't start with a digit)!";
+
+            knownVarNames.insert(varName);
+            varTypeMap[varName] = vt;
+            if (nk != NumericKind::None)
+                varNumericMap[varName] = nk;
+
+            std::string scopeKey = std::to_string(b->tabId) + ":" + std::to_string(findRootId(state, b->id)) + ":" + varName;
+            if (++scopeDeclCounts[scopeKey] > 1 && b->warningText.empty())
+                b->warningText = "Duplicate variable '" + varName + "' in the same stack! Rename one to avoid a C++ error.";
+
+            DynamicSymbolItem item;
+            item.name = varName;
+            item.displayLabel = varName;
+            item.templateId = "builtin.var_get";
+            item.arguments = { varName };
+            item.kind = BlockKind::Reporter;
+            item.returnType = vt;
+            item.numericKind = nk;
+            item.typeName = typeName;
+            item.color = { 0xBF, 0x3F, 0x90, 0xFF };
+            item.info = "Reads variable '" + varName + "'" + (typeName.empty() ? "" : " (" + typeName + ")");
+            addSymbolUnique(std::move(item));
+        }
+    }
+
+    // 2. Scope-aware safety checks (number validity, precision truncation, integer division & modulo)
+    for (int id : state.zOrder)
+    {
+        Block* b = findBlock(state, id);
+        if (!b || !b->warningText.empty())
+            continue;
+
+        std::unordered_map<std::string, ValueType> scopedTypes = varTypeMap;
+        std::unordered_map<std::string, NumericKind> scopedNums = varNumericMap;
+        std::unordered_set<std::string> scopedNames = knownVarNames;
+        gatherEnclosingScopeVars(state, *b, scopedTypes, scopedNums, scopedNames);
+
+        for (size_t si = 0; si < b->slots.size(); si++)
+        {
+            const ArgSlot& slot = b->slots[si];
+            if (slot.expectedType != ValueType::Number || slot.reporterBlockId != -1 || !slot.acceptsReporter)
+                continue;
+
+            const std::string& val = slot.literal;
+            if (val.empty())
+            {
+                b->warningText = "Empty number value! Type a number or pick a variable.";
+                break;
+            }
+            if (isValidNumericLiteral(val))
+                continue;
+
+            if (val.find('(') != std::string::npos || val.find('.') != std::string::npos ||
+                val.find('+') != std::string::npos || val.find('-') != std::string::npos ||
+                val.find('*') != std::string::npos || val.find('/') != std::string::npos ||
+                val.find('[') != std::string::npos)
+                continue;
+
+            auto itType = scopedTypes.find(val);
+            if (itType != scopedTypes.end())
+            {
+                if (itType->second != ValueType::Number && itType->second != ValueType::Bool && itType->second != ValueType::Any)
+                {
+                    b->warningText = "'" + val + "' is not a number and cannot be used in a number slot!";
+                    break;
+                }
+            }
+            else
+            {
+                b->warningText = "Invalid number '" + val + "' (not a valid number or declared variable)!";
+                break;
+            }
+        }
+        if (!b->warningText.empty())
+            continue;
+
+        if (b->templateId == "cpp.var_int" && b->slots.size() >= 2 && slotProducesDecimal(state, b->slots[1], scopedNums))
+        {
+            b->warningText = "Precision warning: decimal value assigned to whole-number (int) '" + b->slots[0].literal + "' will lose its decimals!";
+        }
+        else if ((b->templateId == "cpp.var_typed" || b->templateId == "cpp.global_var") &&
+            b->slots.size() >= 3 && cleanTypeName(b->slots[0].literal) == "int" &&
+            slotProducesDecimal(state, b->slots[2], scopedNums))
+        {
+            b->warningText = "Precision warning: decimal value assigned to whole-number (int) '" + b->slots[1].literal + "' will lose its decimals!";
+        }
+        else if (b->templateId == "cpp.assign" && b->slots.size() >= 2)
+        {
+            auto it = scopedNums.find(b->slots[0].literal);
+            if (it != scopedNums.end() && it->second == NumericKind::Int && slotProducesDecimal(state, b->slots[1], scopedNums))
+                b->warningText = "Precision warning: assigning a decimal into int '" + b->slots[0].literal + "' drops the fractional part!";
+        }
+        else if (b->kind == BlockKind::Reporter && b->slots.size() >= 3)
+        {
+            std::string op = b->slots[1].literal;
+            if (op == "/" &&
+                slotProducesWholeNumber(state, b->slots[0], scopedNums) &&
+                slotProducesWholeNumber(state, b->slots[2], scopedNums))
+            {
+                b->warningText = "Whole-number division drops decimals (e.g. 5 / 2 == 2). Use a decimal like 2.0 to keep fractions!";
+            }
+            else if (op == "%" &&
+                (slotProducesDecimal(state, b->slots[0], scopedNums) ||
+                    slotProducesDecimal(state, b->slots[2], scopedNums)))
+            {
+                b->warningText = "Modulo (%) only works on whole numbers (int) in C++!";
+            }
+        }
+        else if (b->templateId == "builtin.var_get" && !b->slots.empty())
+        {
+            const std::string& vName = b->slots[0].literal;
+            if (!vName.empty() && !scopedNames.contains(vName))
+                b->warningText = "Variable '" + vName + "' isn't declared yet.";
+        }
+    }
+
+    state.dynamicSymbolsDirty = false;
 }
 
 #pragma endregion
@@ -2045,18 +2749,20 @@ void setBlockArguments(EditorState& state, int blockId, std::vector<std::string>
     markCodeNeedToUpdate(state);
 }
 
-void setBlockSlotLiteral(EditorState& state, int blockId, int slotIndex, const std::string& value)
+void setBlockSlotLiteral(EditorState& state, int blockId, int slotIndex, const std::string& value, int branchIndex)
 {
     Block* b = findBlock(state, blockId);
-    if (!b || slotIndex < 0 || slotIndex >= int(b->slots.size()))
+    std::vector<ArgSlot>* slots = getEditableSlotVector(state, blockId, branchIndex);
+    if (!b || !slots || slotIndex < 0 || slotIndex >= int(slots->size()))
         return;
 
-    b->slots[slotIndex].literal = value;
-    if (b->slots[slotIndex].reporterBlockId == -1)
-        b->slots[slotIndex].shadowLiteral = value;
+    (*slots)[slotIndex].literal = value;
+    if ((*slots)[slotIndex].reporterBlockId == -1)
+        (*slots)[slotIndex].shadowLiteral = value;
 
-    b->label = buildBlockCode(getBlockDisplayFormat(state, *b), collectSlotTexts(state, b->slots));
-    b->partsNeedToUpdate = true;
+    if (branchIndex == 0)
+        b->label = buildBlockCode(getBlockDisplayFormat(state, *b), collectSlotTexts(state, b->slots));
+    markBlockAndAncestorsDirty(state, blockId);
     markCodeNeedToUpdate(state);
 }
 
@@ -2070,7 +2776,6 @@ void spawnTemplateInCenter(EditorState& state, const BlockTemplate& tmplt, ImVec
 
     selectSingleBlock(state, newId);
     state.hoveredId = newId;
-    state.syncCodeScrollToBlockId = newId;
 }
 
 void deleteSelectedBlocks(EditorState& state, bool deleteFollowingStack)
@@ -2358,6 +3063,200 @@ void snapDraggedBlock(EditorState& state)
     markCodeNeedToUpdate(state);
 }
 
+int spawnDynamicSymbolBlock(EditorState& state, const DynamicSymbolItem& sym, float x, float y)
+{
+    const BlockTemplate* tmplt = findTemplateById(state.blockTemplates, sym.templateId);
+    if (!tmplt)
+        return -1;
+
+    int id = spawnBlock(state, *tmplt, x, y);
+    if (Block* b = findBlock(state, id))
+    {
+        b->returnType = sym.returnType;
+        b->returnNumericKind = sym.numericKind;
+        b->returnTypeName = sym.typeName;
+        b->info = sym.info;
+        setBlockArguments(state, id, sym.arguments);
+    }
+    return id;
+}
+
+void addContainerBranch(EditorState& state, int blockId, BranchKind kind)
+{
+    Block* b = findBlock(state, blockId);
+    if (!b || b->kind != BlockKind::Container || int(b->branches.size()) >= kMaxSdfBranches)
+        return;
+
+    if (kind == BranchKind::Else || kind == BranchKind::Default)
+    {
+        for (const BlockBranch& br : b->branches)
+        {
+            if (br.kind == kind)
+                return;
+        }
+    }
+
+    pushCurrentUndoSnapshot(state);
+
+    BlockBranch newBr;
+    newBr.kind = kind;
+    newBr.innerHeight = CONTAINER_MIN_INNER_H;
+
+    if (kind == BranchKind::ElseIf)
+    {
+        newBr.codeFormat = "else if ({})";
+        newBr.easyFormat = "else if {}";
+        newBr.cppFormat = "else if ({})";
+        newBr.slots = { { "true", "true", -1, ValueType::Bool, NumericKind::None, "", true } };
+    }
+    else if (kind == BranchKind::Else)
+    {
+        newBr.codeFormat = "else";
+        newBr.easyFormat = "otherwise";
+        newBr.cppFormat = "else";
+    }
+    else if (kind == BranchKind::Case)
+    {
+        int caseCount = 0;
+        for (const BlockBranch& br : b->branches)
+        {
+            if (br.kind == BranchKind::Case)
+                caseCount++;
+        }
+        std::string nextVal = std::to_string(caseCount + 1);
+        newBr.codeFormat = "case {}";
+        newBr.easyFormat = "when {}";
+        newBr.cppFormat = "case {}";
+        newBr.blockOpen = ": {";
+        newBr.blockClose = "} break;";
+        newBr.slots = { { nextVal, nextVal, -1, ValueType::Comparable, NumericKind::Int, "", true } };
+    }
+    else if (kind == BranchKind::Default)
+    {
+        newBr.codeFormat = "default";
+        newBr.easyFormat = "otherwise";
+        newBr.cppFormat = "default";
+        newBr.blockOpen = ": {";
+        newBr.blockClose = "} break;";
+    }
+
+    if ((kind == BranchKind::ElseIf || kind == BranchKind::Case) &&
+        !b->branches.empty() &&
+        (b->branches.back().kind == BranchKind::Else || b->branches.back().kind == BranchKind::Default))
+    {
+        b->branches.insert(b->branches.end() - 1, std::move(newBr));
+    }
+    else
+    {
+        b->branches.push_back(std::move(newBr));
+    }
+
+    b->partsNeedToUpdate = true;
+    layoutAllBlocks(state);
+    bringStackToFront(state, findRootId(state, blockId));
+    markCodeNeedToUpdate(state);
+}
+
+void removeContainerBranch(EditorState& state, int blockId, int branchIndex)
+{
+    Block* b = findBlock(state, blockId);
+    if (!b || branchIndex < 1 || branchIndex >= int(b->branches.size()))
+        return;
+
+    pushCurrentUndoSnapshot(state);
+    if (state.editingBlockId == blockId && state.editingBranchIndex >= branchIndex)
+        clearActivePillEdit(state);
+
+    BlockBranch& victim = b->branches[branchIndex];
+    float popX = b->rect.x + b->rect.w + 32.0f;
+    float popY = b->rect.y + victim.localOffsetY;
+
+    if (victim.firstChildId != -1)
+    {
+        int childId = victim.firstChildId;
+        victim.firstChildId = -1;
+        setParentForChain(state, childId, -1, 0);
+        if (Block* child = findBlock(state, childId))
+        {
+            child->rect.x = popX;
+            child->rect.y = popY;
+        }
+        bringStackToFront(state, childId);
+    }
+
+    for (ArgSlot& s : victim.slots)
+    {
+        if (s.reporterBlockId != -1)
+        {
+            int repId = s.reporterBlockId;
+            s.reporterBlockId = -1;
+            if (Block* rep = findBlock(state, repId))
+            {
+                rep->parentId = -1;
+                rep->parentBranchIndex = 0;
+                rep->parentSlotIndex = -1;
+                rep->rect.x = popX;
+                rep->rect.y = std::max(b->rect.y, popY - 34.0f);
+            }
+            bringStackToFront(state, repId);
+        }
+    }
+
+    b->branches.erase(b->branches.begin() + branchIndex);
+
+    for (int bi = branchIndex; bi < int(b->branches.size()); bi++)
+    {
+        if (b->branches[bi].firstChildId != -1)
+            setParentForChain(state, b->branches[bi].firstChildId, blockId, bi);
+        for (ArgSlot& s : b->branches[bi].slots)
+        {
+            if (Block* rep = findBlock(state, s.reporterBlockId))
+                rep->parentBranchIndex = bi;
+        }
+    }
+
+    b->partsNeedToUpdate = true;
+    layoutAllBlocks(state);
+    markCodeNeedToUpdate(state);
+}
+
+void moveContainerBranch(EditorState& state, int blockId, int branchIndex, int delta)
+{
+    Block* b = findBlock(state, blockId);
+    if (!b || branchIndex < 1 || branchIndex >= int(b->branches.size()))
+        return;
+
+    int targetIdx = branchIndex + delta;
+    if (targetIdx < 1 || targetIdx >= int(b->branches.size()))
+        return;
+
+    auto isFixedTail = [](BranchKind k) { return k == BranchKind::Else || k == BranchKind::Default; };
+    if (isFixedTail(b->branches[branchIndex].kind) || isFixedTail(b->branches[targetIdx].kind))
+        return;
+
+    pushCurrentUndoSnapshot(state);
+    if (state.editingBlockId == blockId)
+        clearActivePillEdit(state);
+
+    std::swap(b->branches[branchIndex], b->branches[targetIdx]);
+
+    auto syncBranchIndex = [&](int bi) {
+        if (b->branches[bi].firstChildId != -1)
+            setParentForChain(state, b->branches[bi].firstChildId, blockId, bi);
+        for (ArgSlot& s : b->branches[bi].slots)
+        {
+            if (Block* rep = findBlock(state, s.reporterBlockId))
+                rep->parentBranchIndex = bi;
+        }
+        };
+    syncBranchIndex(branchIndex);
+    syncBranchIndex(targetIdx);
+
+    b->partsNeedToUpdate = true;
+    layoutAllBlocks(state);
+    markCodeNeedToUpdate(state);
+}
+
 #pragma endregion
 
 #pragma region Copy, Paste & Duplicate
@@ -2506,9 +3405,6 @@ static void spawnClipboardItems(EditorState& state, const std::vector<CopiedBloc
         if (const Block* b = findBlock(state, id); b && b->prevId == -1 && b->parentId == -1)
             bringStackToFront(state, id);
     }
-
-    if (state.selectedIdLast != -1)
-        state.syncCodeScrollToBlockId = state.selectedIdLast;
 
     markCodeNeedToUpdate(state);
 }
@@ -2762,10 +3658,10 @@ void commitDragUndoTracking(EditorState& state)
     state.dragUndoSnapshot = {};
 }
 
-void beginPillUndoTracking(EditorState& state, int blockId, int argIndex)
+void beginPillUndoTracking(EditorState& state, int blockId, int argIndex, int branchIndex)
 {
-    const Block* b = findBlock(state, blockId);
-    if (!b || argIndex < 0 || argIndex >= int(b->slots.size()))
+    const std::vector<ArgSlot>* slots = getEditableSlotVector(state, blockId, branchIndex);
+    if (!slots || argIndex < 0 || argIndex >= int(slots->size()))
     {
         state.hasPillUndoSnapshot = false;
         state.pillEditOriginalValue.clear();
@@ -2773,7 +3669,7 @@ void beginPillUndoTracking(EditorState& state, int blockId, int argIndex)
     }
 
     state.pillUndoSnapshot = captureHistorySnapshot(state);
-    state.pillEditOriginalValue = b->slots[argIndex].literal;
+    state.pillEditOriginalValue = (*slots)[argIndex].literal;
     state.hasPillUndoSnapshot = true;
 }
 
@@ -2782,10 +3678,10 @@ void commitPillUndoTracking(EditorState& state)
     if (!state.hasPillUndoSnapshot)
         return;
 
-    const Block* b = findBlock(state, state.editingBlockId);
-    if (b && state.editingArgumentIndex >= 0 && state.editingArgumentIndex < int(b->slots.size()))
+    const std::vector<ArgSlot>* slots = getEditableSlotVector(state, state.editingBlockId, state.editingBranchIndex);
+    if (slots && state.editingArgumentIndex >= 0 && state.editingArgumentIndex < int(slots->size()))
     {
-        if (b->slots[state.editingArgumentIndex].literal != state.pillEditOriginalValue)
+        if ((*slots)[state.editingArgumentIndex].literal != state.pillEditOriginalValue)
             pushUndoSnapshotEntry(state, std::move(state.pillUndoSnapshot));
     }
 

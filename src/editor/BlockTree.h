@@ -1,4 +1,4 @@
-// BlockTree.h : Block dimensions, tree traversal, snapping, spawning, deleting, tabs, copy/paste, and Undo/Redo
+// BlockTree.h : Block dimensions, tree traversal, snapping, mutators, symbols, warnings, tabs, copy/paste, and Undo/Redo
 // link:HOW_IT_WORKS.md:How%20Blocks%20Form%20a%20Tree
 #pragma once
 
@@ -9,7 +9,6 @@
 
 #pragma region Block Geometry Constants
 
-// Unscaled (zoom = 1.0) world dimensions of blocks on the canvas
 inline constexpr float BLOCK_HEIGHT = 44.0f;
 inline constexpr float HAT_HEIGHT = 48.0f;
 inline constexpr float REPORTER_HEIGHT = 30.0f;
@@ -46,15 +45,18 @@ const Block* findBlock(const EditorState& state, int id);
 
 const FieldSpec* getBlockFieldSpec(const EditorState& state, const Block& b, int argIndex);
 const std::string& getBlockDisplayFormat(const EditorState& state, const Block& b);
+const std::string& getBranchDisplayFormat(const EditorState& state, const BlockBranch& br);
 std::string getSlotPreviewText(const EditorState& state, const Block& b, int slotIndex);
 std::vector<std::string> collectSlotTexts(const EditorState& state, const std::vector<ArgSlot>& slots);
+std::vector<ArgSlot>* getEditableSlotVector(EditorState& state, int blockId, int branchIndex);
+const std::vector<ArgSlot>* getEditableSlotVector(const EditorState& state, int blockId, int branchIndex);
 void refreshAllBlocksForMode(EditorState& state);
 void markBlockAndAncestorsDirty(EditorState& state, int blockId);
 void markCodeNeedToUpdate(EditorState& state);
 
 #pragma endregion
 
-#pragma region Tree Queries & Hit Testing
+#pragma region Tree Queries, Hit Testing & Socket Snapping
 
 bool isInSubtree(const EditorState& state, int rootId, int searchId);
 bool isBlockBeingDragged(const EditorState& state, int blockId);
@@ -65,9 +67,15 @@ bool hitTestBlockBox(const Block& b, const SDL_FRect& worldBox);
 int findTopBlockAt(const EditorState& state, ImVec2 worldPos);
 SnapTarget findSnapTarget(const EditorState& state, int draggedId);
 
+// Reporter socket snapping & type compatibility checks
+bool canReporterSnapIntoSlot(const EditorState& state, const Block& targetBlock, int branchIndex,
+    int slotIndex, const Block& reporter);
+SlotSnapTarget findSlotSnapTarget(const EditorState& state, int draggedId, ImVec2 mouseWorld);
+void snapDraggedReporterToSlot(EditorState& state, int reporterId, const SlotSnapTarget& target);
+
 #pragma endregion
 
-#pragma region Selection, Pill Layout & Variables
+#pragma region Selection, Pill Layout, Dynamic Symbols & Warnings
 
 void selectSingleBlock(EditorState& state, int blockId);
 void selectWholeStack(EditorState& state, int blockId);
@@ -81,6 +89,8 @@ std::vector<std::string> collectDeclaredVariables(const EditorState& state);
 std::vector<std::string> collectDeclaredFunctions(const EditorState& state);
 std::vector<std::string> collectDeclaredTypes(const EditorState& state);
 std::vector<std::string> collectSuggestionsForField(const EditorState& state, const FieldSpec& field);
+
+void rebuildDynamicSymbolsAndWarnings(EditorState& state);
 
 #pragma endregion
 
@@ -103,12 +113,17 @@ void transferDraggedStacksToTab(EditorState& state, int targetTabId, ImVec2 mous
 
 #pragma endregion
 
-#pragma region Block Actions (Spawn, Drag, Snap, Unlink, Delete)
+#pragma region Block Actions & Mutators
 
 int spawnBlock(EditorState& state, const BlockTemplate& tmplt, float x, float y);
+int spawnDynamicSymbolBlock(EditorState& state, const DynamicSymbolItem& sym, float x, float y);
 void setBlockArguments(EditorState& state, int blockId, std::vector<std::string> newArguments);
-void setBlockSlotLiteral(EditorState& state, int blockId, int slotIndex, const std::string& value);
+void setBlockSlotLiteral(EditorState& state, int blockId, int slotIndex, const std::string& value, int branchIndex = 0);
 void spawnTemplateInCenter(EditorState& state, const BlockTemplate& tmplt, ImVec2 worldCenter);
+
+void addContainerBranch(EditorState& state, int blockId, BranchKind kind);
+void removeContainerBranch(EditorState& state, int blockId, int branchIndex);
+void moveContainerBranch(EditorState& state, int blockId, int branchIndex, int delta);
 
 void bringStackToFront(EditorState& state, int rootId);
 void layoutAllBlocks(EditorState& state);
@@ -153,7 +168,7 @@ void redoBlockHistory(EditorState& state);
 void beginDragUndoTracking(EditorState& state);
 void commitDragUndoTracking(EditorState& state);
 
-void beginPillUndoTracking(EditorState& state, int blockId, int argIndex);
+void beginPillUndoTracking(EditorState& state, int blockId, int argIndex, int branchIndex = 0);
 void commitPillUndoTracking(EditorState& state);
 
 #pragma endregion

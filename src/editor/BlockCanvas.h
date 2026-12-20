@@ -13,7 +13,7 @@ ImVec2 screenToWorld(ImVec2 screenPos, const EditorState& state);
 ImVec2 worldToScreen(float worldX, float worldY, const EditorState& state);
 
 // Start or cancel inline editing of a block's "{}" argument pill
-void startEditingArgument(EditorState& state, int blockId, int argumentIndex, ImVec2 pillMin, ImVec2 pillMax);
+void startEditingArgument(EditorState& state, int blockId, int argumentIndex, ImVec2 pillMin, ImVec2 pillMax, int branchIndex = 0);
 void stopEditingArgument(EditorState& state);
 
 // Switches tabs if needed, selects `blockId`, and centers/frames the canvas camera on it
@@ -21,3 +21,7 @@ void focusCanvasOnBlock(EditorState& state, int blockId);
 
 // Renders the "Canvas" window: dot grid, SDF blocks, snap bar, inline pill InputText, and dragged stack
 void drawBlockCanvasWindow(EditorState& state);
+
+// Shared typed shape helper (used by both Canvas pills and Sidebar dynamic variable chips)
+void drawTypedPillShape(ImDrawList* drawList, ImVec2 pillMin, ImVec2 pillMax,
+    ValueType vt, float ez, ImU32 fillCol, ImU32 borderCol, float borderThick);

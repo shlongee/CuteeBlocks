@@ -661,6 +661,29 @@ std::string loadBlockPacks(std::vector<BlockPack>& outPacks, std::vector<BlockTe
 		loadEmbedded("embedded:scratch", kDefaultScratchPackJson, kDefaultScratchPackJsonSize);
 	}
 
+	if (!findTemplateById(outTemplates, "builtin.var_get"))
+	{
+		BlockTemplate varGet;
+		varGet.id = "builtin.var_get";
+		varGet.packId = "cpp";
+		varGet.category = "Variables";
+		varGet.codeFormat = "{}";
+		varGet.defaultArguments = { "x" };
+		FieldSpec vf;
+		vf.kind = FieldKind::Variable;
+		vf.label = "Variable";
+		vf.suggest = "vars";
+		vf.acceptsReporter = false;
+		varGet.fields.push_back(std::move(vf));
+		varGet.info = "Reads the value of a variable (drag into any compatible socket!)";
+		varGet.color = { 0xBF, 0x3F, 0x90, 0xFF };
+		varGet.kind = BlockKind::Reporter;
+		varGet.returnType = ValueType::Number;
+		varGet.order = 999;
+		varGet.previewLabel = "x";
+		outTemplates.push_back(std::move(varGet));
+	}
+
 	// Sort packs by (order, id)
 	std::sort(outPacks.begin(), outPacks.end(), [](const BlockPack& a, const BlockPack& b) {
 		if (a.order != b.order) return a.order < b.order;

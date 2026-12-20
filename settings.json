@@ -8,10 +8,10 @@
   "settingsActiveTab": 0,
   "settingsColorsScrollY": 0.0,
   "settingsGeneralScrollY": 165.0,
-  "settingsWinH": 364.0,
+  "settingsWinH": 350.0,
   "settingsWinW": 750.0,
-  "settingsWinX": 1048.0,
-  "settingsWinY": 110.0,
+  "settingsWinX": 1054.0,
+  "settingsWinY": 98.0,
   "showCanvasGrid": true,
   "templateScale": 1.0,
   "themePreset": "twilight_dark",
@@ -19,6 +19,6 @@
   "windowH": 458,
   "windowMaximized": false,
   "windowW": 1808,
-  "windowX": 48,
-  "windowY": 559
+  "windowX": 42,
+  "windowY": 528
 }

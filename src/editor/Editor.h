@@ -102,6 +102,7 @@ struct Block
     std::string returnTypeName;
     bool needsParentheses = false;
     std::string mutatorKind = "none";
+    std::string warningText;
 
     // --- Tree / Snapping links (-1 means nothing connected) ---
     BlockKind kind = BlockKind::Statement;
@@ -191,6 +192,50 @@ struct GeneratedCodeCache
 
 #pragma region Editor State
 
+enum class MutatorAction
+{
+    AddElseIf,
+    AddElse,
+    AddCase,
+    AddDefault,
+    MoveBranchUp,
+    MoveBranchDown,
+    RemoveBranch
+};
+
+struct MutatorHitRect
+{
+    SDL_FRect screenRect{};
+    int blockId = -1;
+    int branchIndex = -1;
+    MutatorAction action = MutatorAction::AddElseIf;
+};
+
+struct DynamicSymbolItem
+{
+    std::string name;
+    std::string displayLabel;
+    std::string templateId; // "builtin.var_get", "cpp.call_func", etc.
+    std::vector<std::string> arguments;
+    BlockKind kind = BlockKind::Reporter;
+    ValueType returnType = ValueType::Any;
+    NumericKind numericKind = NumericKind::None;
+    std::string typeName;
+    SDL_Color color{};
+    std::string info;
+};
+
+struct SlotSnapTarget
+{
+    bool valid = false;
+    int targetBlockId = -1;
+    int branchIndex = 0; // 0 = Block::slots, >0 = Block::branches[branchIndex].slots
+    int slotIndex = -1;
+    SDL_FRect worldRect{};
+    ValueType expectedType = ValueType::Any;
+    float bestScore = 999999.0f;
+};
+
 // Holds all live IDE state in one struct so it can be passed cleanly to every UI module
 struct EditorState
 {
@@ -200,6 +245,7 @@ struct EditorState
     std::vector<BlockPack> packs;
     std::vector<BlockTemplate> blockTemplates;
     GeneratedCodeCache codeCache;
+    bool codeTextJustUpdated = false;
     int nextId = 0;
 
     // --- Multi-tab scripts ---
@@ -233,6 +279,10 @@ struct EditorState
     int pendingCollapseSelectId = -1;            // Click on selected block collapses multi-select after double-click window
     double pendingCollapseStartTime = 0.0;
     int pendingTemplateIndex = -1;               // Template dragged from the left sidebar
+    int pendingSymbolIndex = -1; // Dynamic symbol dragged from "My Variables & Functions"
+    std::vector<MutatorHitRect> mutatorHitRects;
+    std::vector<DynamicSymbolItem> dynamicSymbols;
+    bool dynamicSymbolsDirty = true;
 
     bool boxSelectActive = false;
     bool boxSelectAdditive = false;
@@ -256,6 +306,7 @@ struct EditorState
     ActiveTextTarget activeTextTarget = ActiveTextTarget::None;
     int editingBlockId = -1;
     int editingArgumentIndex = -1;
+    int editingBranchIndex = 0;
     bool editingJustStarted = false;
     FieldPopupState fieldPopup;
     bool mouseInputsEnabled = true; // Floating calculator/keyboard toggle for mouse-only editing :3

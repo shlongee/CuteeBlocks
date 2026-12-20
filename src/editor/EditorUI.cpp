@@ -356,19 +356,32 @@ static void drawBottomStatusBar(EditorState& state, float statusH)
     }
     else if (descBlock)
     {
-        rawText = descBlock->info;
-        std::string cppOneLine = getBlockCppPreview(state, *descBlock);
-        std::string cppFull    = getBlockFullCppText(state, *descBlock);
-        if (!cppOneLine.empty() && cppOneLine != descBlock->label)
-            rawText += "  |  C++: " + cppOneLine;
-        if (!descBlock->docUrl.empty())
-            rawText += "  (Alt+Click for docs)";
+        if (!descBlock->warningText.empty())
+        {
+            rawText = "! " + descBlock->warningText;
+            textCol = tc.statusWarning;
+            canReadMore = true;
+            modalTitle = "Block Warning";
+            modalBody = descBlock->warningText + "\n\n" + descBlock->info;
+            modalCode = getBlockFullCppText(state, *descBlock);
+            modalDocUrl = descBlock->docUrl;
+        }
+        else
+        {
+            rawText = descBlock->info;
+            std::string cppOneLine = getBlockCppPreview(state, *descBlock);
+            std::string cppFull    = getBlockFullCppText(state, *descBlock);
+            if (!cppOneLine.empty() && cppOneLine != descBlock->label)
+                rawText += "  |  C++: " + cppOneLine;
+            if (!descBlock->docUrl.empty())
+                rawText += "  (Alt+Click for docs)";
 
-        canReadMore = (cppFull.find('\n') != std::string::npos) || !descBlock->docUrl.empty() || rawText.size() > 80;
-        modalTitle  = descBlock->label.empty() ? "Block Details" : descBlock->label;
-        modalBody   = descBlock->info;
-        modalCode   = cppFull;
-        modalDocUrl = descBlock->docUrl;
+            canReadMore = (cppFull.find('\n') != std::string::npos) || !descBlock->docUrl.empty() || rawText.size() > 80;
+            modalTitle  = descBlock->label.empty() ? "Block Details" : descBlock->label;
+            modalBody   = descBlock->info;
+            modalCode   = cppFull;
+            modalDocUrl = descBlock->docUrl;
+        }
     }
     else if (isSuccess)
     {
@@ -485,7 +498,6 @@ static void drawTemplateSidebar(EditorState& state)
     if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
         ImGui::SetWindowFocus();
 
-    // Search box + fixed-width Clear ("X") button (click opens floating keyboard in Mouse Keys mode)
     float clearBtnW = ImGui::GetFrameHeight();
     float searchW   = std::max(60.0f * s, ImGui::GetContentRegionAvail().x - clearBtnW - 6.0f * s);
     float searchH   = ImGui::GetFrameHeight();
@@ -564,7 +576,6 @@ static void drawTemplateSidebar(EditorState& state)
     if (editingSearch)
         state.fieldPopup.pillHovered = searchHovered || searchActive;
 
-    // Clear "X" button
     ImGui::SameLine(0.0f, 6.0f * s);
     bool hasSearch = !state.templateSearch.empty();
     ImGui::BeginDisabled(!hasSearch);
@@ -688,18 +699,102 @@ static void drawTemplateSidebar(EditorState& state)
     float fontSize = 17.0f * scale;
     float padX     = 14.0f * scale;
 
+    if (state.dynamicSymbolsDirty)
+        rebuildDynamicSymbolsAndWarnings(state);
+
+    if (!state.dynamicSymbols.empty() && state.activePackFilter.empty())
+    {
+        if (!state.templateSearch.empty())
+            ImGui::SetNextItemOpen(true, ImGuiCond_Always);
+        if (ImGui::CollapsingHeader("My Variables & Functions", ImGuiTreeNodeFlags_DefaultOpen))
+        {
+            for (int si = 0; si < int(state.dynamicSymbols.size()); si++)
+            {
+                const DynamicSymbolItem& sym = state.dynamicSymbols[si];
+                if (!containsIgnoreCase(sym.displayLabel, state.templateSearch))
+                    continue;
+
+                ImGui::PushID(100000 + si);
+                ImVec2 cardPos = ImGui::GetCursorScreenPos();
+                ImVec2 textSz = state.blockFont
+                    ? state.blockFont->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, sym.displayLabel.c_str(), sym.displayLabel.c_str() + sym.displayLabel.size())
+                    : ImVec2(60.0f * scale, fontSize);
+
+                float cardW = std::max(54.0f * scale, textSz.x + padX * 2.0f);
+                float cardH = std::max(32.0f * scale, textSz.y + 10.0f * scale);
+
+                ImGui::InvisibleButton("##DynSymCard", ImVec2(cardW, cardH));
+                bool hovered = ImGui::IsItemHovered();
+
+                ImU32 fillU32 = IM_COL32(sym.color.r, sym.color.g, sym.color.b, sym.color.a);
+                ImVec2 cardMax(cardPos.x + cardW, cardPos.y + cardH);
+                ImU32 bdrU32 = hovered ? vec4ToU32(tc.accent) : 0;
+
+                if (sym.kind == BlockKind::Reporter)
+                    drawTypedPillShape(drawList, cardPos, cardMax, sym.returnType, scale, fillU32, bdrU32, hovered ? 1.5f : 0.0f);
+                else
+                {
+                    drawList->AddRectFilled(cardPos, cardMax, fillU32, 4.0f * scale);
+                    if (hovered)
+                        drawList->AddRect(cardPos, cardMax, bdrU32, 4.0f * scale, 0, 1.5f);
+                }
+
+                ImVec2 textPos(cardPos.x + padX, cardPos.y + (cardH - textSz.y) * 0.5f);
+                drawBoldText(drawList, state.blockFont, fontSize, textPos, vec4ToU32(tc.blockText), sym.displayLabel);
+
+                if (hovered)
+                {
+                    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,    ImVec2(10.0f * s, 8.0f * s));
+                    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,   6.0f);
+                    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+                    if (ImGui::BeginItemTooltip())
+                    {
+                        ImGui::TextUnformatted(sym.info.c_str());
+                        ImGui::TextDisabled("Drag onto Canvas or into a slot!");
+                        ImGui::EndTooltip();
+                    }
+                    ImGui::PopStyleVar(3);
+                }
+
+                if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+                {
+                    state.pendingSymbolIndex = -1;
+                    ImVec2 centerScreen(
+                        state.canvasOrigin.x + state.canvasSize.x * 0.5f,
+                        state.canvasOrigin.y + state.canvasSize.y * 0.5f
+                    );
+                    ImVec2 wc = screenToWorld(centerScreen, state);
+                    int id = spawnDynamicSymbolBlock(state, sym, wc.x - 40.0f, wc.y - 16.0f);
+                    layoutAllBlocks(state);
+                    selectSingleBlock(state, id);
+                }
+                else if (ImGui::IsItemActivated())
+                {
+                    state.pendingSymbolIndex = si;
+                    state.pendingTemplateIndex = -1;
+                    state.pressMousePos = ImGui::GetIO().MousePos;
+                }
+
+                ImGui::PopID();
+            }
+        }
+    }
+
     std::string currentGroupKey;
     bool currentGroupOpen = true;
 
     for (int i = 0; i < int(state.blockTemplates.size()); i++)
     {
         const BlockTemplate& tmplt = state.blockTemplates[i];
+        if (tmplt.id == "builtin.var_get")
+            continue;
         if (state.editorMode == EditorMode::Easy && tmplt.easyHidden)
             continue;
-        std::string displayPreview = buildBlockCode(getTemplateDisplayFormat(tmplt, state.editorMode), tmplt.defaultArguments);
         if (!state.activePackFilter.empty() && tmplt.packId != state.activePackFilter)
             continue;
-        if (!containsIgnoreCase(tmplt.previewLabel, state.templateSearch) &&
+
+        std::string displayPreview = buildBlockCode(getTemplateDisplayFormat(tmplt, state.editorMode), tmplt.defaultArguments);
+        if (!containsIgnoreCase(displayPreview, state.templateSearch) &&
             !containsIgnoreCase(tmplt.category, state.templateSearch))
             continue;
 
@@ -737,10 +832,16 @@ static void drawTemplateSidebar(EditorState& state)
 
         ImU32 fillU32 = IM_COL32(tmplt.color.r, tmplt.color.g, tmplt.color.b, tmplt.color.a);
         ImVec2 cardMax(cardPos.x + cardW, cardPos.y + cardH);
+        ImU32 bdrU32 = hovered ? vec4ToU32(tc.accent) : 0;
 
-        drawList->AddRectFilled(cardPos, cardMax, fillU32, 4.0f * scale);
-        if (hovered)
-            drawList->AddRect(cardPos, cardMax, vec4ToU32(tc.accent), 4.0f * scale, 0, 1.5f);
+        if (tmplt.kind == BlockKind::Reporter)
+            drawTypedPillShape(drawList, cardPos, cardMax, tmplt.returnType, scale, fillU32, bdrU32, hovered ? 1.5f : 0.0f);
+        else
+        {
+            drawList->AddRectFilled(cardPos, cardMax, fillU32, 4.0f * scale);
+            if (hovered)
+                drawList->AddRect(cardPos, cardMax, bdrU32, 4.0f * scale, 0, 1.5f);
+        }
 
         ImVec2 textPos(cardPos.x + padX, cardPos.y + (cardH - textSz.y) * 0.5f);
         drawBoldText(drawList, state.blockFont, fontSize, textPos, vec4ToU32(tc.blockText), displayPreview);
@@ -776,6 +877,7 @@ static void drawTemplateSidebar(EditorState& state)
         else if (ImGui::IsItemActivated())
         {
             state.pendingTemplateIndex = i;
+            state.pendingSymbolIndex = -1;
             state.pressMousePos = ImGui::GetIO().MousePos;
         }
 
@@ -800,7 +902,21 @@ static void drawCodePaneWindow(EditorState& state)
     bool codeFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
     state.codeEditorFocused = codeFocused;
 
+    static float savedCodeScrollX = 0.0f;
+    static float savedCodeScrollY = 0.0f;
+    static int   restoreCodeScrollFrames = 0;
+
+    bool explicitJump = (state.syncCodeScrollToBlockId != -1);
+    if (explicitJump)
+        restoreCodeScrollFrames = 0;
+
     rebuildCodeCacheIfNeeded(state);
+    if (state.codeTextJustUpdated)
+    {
+        state.codeTextJustUpdated = false;
+        if (!explicitJump)
+            restoreCodeScrollFrames = 2; // Override TextEditor::SetText()'s scroll reset cleanly
+    }
 
     if (state.syncCodeScrollToBlockId != -1)
     {
@@ -837,7 +953,24 @@ static void drawCodePaneWindow(EditorState& state)
     ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, tc.windowBg);
     state.codeEditor.Render("##GeneratedCppEditor", ImVec2(-1.0f, -1.0f));
 
-    if (codeFocused)
+    ImGuiWindow* codeHostWin = ImGui::GetCurrentWindow();
+    if (!codeHostWin->DC.ChildWindows.empty())
+    {
+        ImGuiWindow* editorChild = codeHostWin->DC.ChildWindows[0];
+        if (restoreCodeScrollFrames > 0)
+        {
+            ImGui::SetScrollX(editorChild, std::clamp(savedCodeScrollX, 0.0f, editorChild->ScrollMax.x));
+            ImGui::SetScrollY(editorChild, std::clamp(savedCodeScrollY, 0.0f, editorChild->ScrollMax.y));
+            restoreCodeScrollFrames--;
+        }
+        else
+        {
+            savedCodeScrollX = editorChild->Scroll.x;
+            savedCodeScrollY = editorChild->Scroll.y;
+        }
+    }
+
+    if (codeFocused && restoreCodeScrollFrames == 0)
     {
         size_t cursorLine = state.codeEditor.GetMainCursorPosition().line;
         bool clickedInCode = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) &&
@@ -1632,10 +1765,16 @@ void renderEditorUI(EditorState& state)
 
     if (state.activeTextTarget == ActiveTextTarget::BlockPill)
     {
-        if (Block* editBlock = findBlock(state, state.editingBlockId);
-            editBlock && state.editingArgumentIndex >= 0 && state.editingArgumentIndex < int(editBlock->slots.size()))
+        Block* editBlock = findBlock(state, state.editingBlockId);
+        std::vector<ArgSlot>* editSlots = editBlock
+            ? getEditableSlotVector(state, editBlock->id, state.editingBranchIndex)
+            : nullptr;
+
+        if (editBlock && editSlots && state.editingArgumentIndex >= 0 && state.editingArgumentIndex < int(editSlots->size()))
         {
-            const FieldSpec* fieldSpec = getBlockFieldSpec(state, *editBlock, state.editingArgumentIndex);
+            const FieldSpec* fieldSpec = (state.editingBranchIndex == 0)
+                ? getBlockFieldSpec(state, *editBlock, state.editingArgumentIndex)
+                : nullptr;
             FieldSpec fallbackField{ FieldKind::Text, "Value" };
             const FieldSpec& activeField = fieldSpec ? *fieldSpec : fallbackField;
 
@@ -1644,15 +1783,16 @@ void renderEditorUI(EditorState& state)
             bool virtualEdited = false;
             bool keepOpen = drawFloatingFieldPopup(
                 state.fieldPopup, activeField,
-                editBlock->slots[state.editingArgumentIndex].literal,
+                (*editSlots)[state.editingArgumentIndex].literal,
                 state.theme.colors,
                 state.mouseInputsEnabled, state.maxTextUndoSteps, quickChips, virtualEdited
             );
 
             if (virtualEdited)
             {
-                editBlock->slots[state.editingArgumentIndex].shadowLiteral = editBlock->slots[state.editingArgumentIndex].literal;
-                editBlock->label = buildBlockCode(getBlockDisplayFormat(state, *editBlock), collectSlotTexts(state, editBlock->slots));
+                (*editSlots)[state.editingArgumentIndex].shadowLiteral = (*editSlots)[state.editingArgumentIndex].literal;
+                if (state.editingBranchIndex == 0)
+                    editBlock->label = buildBlockCode(getBlockDisplayFormat(state, *editBlock), collectSlotTexts(state, editBlock->slots));
                 markBlockAndAncestorsDirty(state, editBlock->id);
                 markCodeNeedToUpdate(state);
             }
