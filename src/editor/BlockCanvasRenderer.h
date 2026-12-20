@@ -1,5 +1,4 @@
-// BlockCanvasRenderer.h : GPU OpenGL/WebGL2 SDF renderer for puzzle blocks + screen clearing.
-// Black-box graphics module: you rarely need to open the .cpp unless changing shader uniforms or GL state.
+// BlockCanvasRenderer.h : GPU OpenGL/WebGL2 SDF renderer for puzzle blocks, typed reporter pills & E-shape containers
 #pragma once
 
 #include <SDL3/SDL.h>
@@ -7,17 +6,24 @@
 
 #pragma region Data Types
 
-// Uniform data for drawing one SDF rounded block (or snap bar) on the GPU
+inline constexpr int kMaxSdfBranches = 16;
+
+// Uniform data for drawing one SDF shape (or snap bar) on the GPU
 struct SdfBlockDrawItem
 {
-	ImVec4 bodyRect{};   // (x0, y0, x1, y1) in screen pixels
-	ImVec4 headerRect{}; // Used for C-shaped Containers
-	ImVec4 spineRect{};  // Used for C-shaped Containers
-	ImVec4 footerRect{}; // Used for C-shaped Containers
-	ImVec4 color{};      // RGBA normalized 0.0 .. 1.0
-	ImVec4 accentColor{ 0.0f, 1.0f, 1.0f, 1.0f }; // Outline / snap bar color from active theme
+	ImVec4 bodyRect{};
+	ImVec4 headerRect{};
+	ImVec4 spineRect{};
+	ImVec4 footerRect{};
+	ImVec4 branchBars[kMaxSdfBranches]{};
+	ImVec2 branchMouths[kMaxSdfBranches]{};
+	int branchCount = 1;
 
-	int blockKind = 0; // 0 = Statement, 1 = Container, 2 = Hat
+	ImVec4 color{};
+	ImVec4 accentColor{ 0.0f, 1.0f, 1.0f, 1.0f };
+
+	int blockKind = 0;   // 0 = Statement, 1 = Container, 2 = Hat, 3 = Cap, 4 = Reporter
+	int valueShape = 0;  // 0 = Capsule (Number), 1 = Hex (Bool), 2 = String, 3 = Color, 4 = Octagon (Vec/Struct), 5 = Tag (Resource/List)
 	float cornerRadius = 10.0f;
 	float filletRadius = 5.0f;
 	float zoom = 1.0f;
@@ -29,14 +35,13 @@ struct SdfBlockDrawItem
 
 class BlockCanvasRenderer;
 
-// Payload passed to ImDrawList::AddCallback for drawing one SDF shape clipped inside ImGui's panel
 struct SdfDrawCallbackData
 {
 	BlockCanvasRenderer* renderer = nullptr;
 	SdfBlockDrawItem item{};
 	ImVec2 displayPos{};
 	ImVec2 displaySize{};
-	ImVec2 fbScale{}; // ImDrawData::FramebufferScale (handles high-DPI displays)
+	ImVec2 fbScale{};
 	int fbHeight = 0;
 	float timeSeconds = 0.0f;
 };
@@ -45,29 +50,22 @@ struct SdfDrawCallbackData
 
 #pragma region Renderer Class
 
-// Compiles & manages the OpenGL 3.3 / WebGL 2 SDF block shader and frame-level GL state.
 class BlockCanvasRenderer
 {
 public:
 	bool init();
 	void shutdown();
 
-	// Returns the GLSL version string needed by ImGui_ImplOpenGL3_Init ("#version 330" or "#version 300 es")
 	static const char* getGlslVersion();
-
-	// Resets viewport + scissor test and clears the entire window background before drawing ImGui
 	static void clearScreen(SDL_Window* window, const ImVec4& clearColor);
 
 	void drawItem(const SdfDrawCallbackData& data, const ImVec4& clipRect) const;
-
-	// Static callback registered with ImDrawList::AddCallback
 	static void renderCallback(const ImDrawList* parentList, const ImDrawCmd* cmd);
 
 private:
 	unsigned int program = 0;
-	unsigned int emptyVao = 0; // OpenGL Core Profile requires a VAO bound even for shader-generated quads
+	unsigned int emptyVao = 0;
 
-	// Cached GLSL uniform locations (avoids string lookups every frame)
 	int uQuadRect = -1;
 	int uDisplayPos = -1;
 	int uDisplaySize = -1;
@@ -75,9 +73,13 @@ private:
 	int uHeaderRect = -1;
 	int uSpineRect = -1;
 	int uFooterRect = -1;
+	int uBranchBars = -1;
+	int uBranchMouths = -1;
+	int uBranchCount = -1;
 	int uColor = -1;
 	int uAccentColor = -1;
 	int uBlockKind = -1;
+	int uValueShape = -1;
 	int uRadius = -1;
 	int uFillet = -1;
 	int uZoom = -1;

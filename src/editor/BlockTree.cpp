@@ -104,6 +104,20 @@ void refreshAllBlocksForMode(EditorState& state)
     layoutAllBlocks(state);
 }
 
+void markBlockAndAncestorsDirty(EditorState& state, int blockId)
+{
+    int curId = blockId;
+    int maxSteps = int(state.blocks.size()) + 1;
+    for (int step = 0; curId != -1 && step < maxSteps; step++)
+    {
+        Block* b = findBlock(state, curId);
+        if (!b)
+            break;
+        b->partsNeedToUpdate = true;
+        curId = b->parentId;
+    }
+}
+
 #pragma endregion
 
 #pragma region Internal History Snapshot Helpers
@@ -367,14 +381,28 @@ bool hitTestBlock(const Block& b, ImVec2 worldPos)
     if (b.kind != BlockKind::Container)
         return SDL_PointInRectFloat(&pt, &b.rect);
 
-    float innerH = b.branches.empty() ? CONTAINER_MIN_INNER_H : b.branches[0].innerHeight;
-    SDL_FRect header = { b.rect.x, b.rect.y, b.rect.w, b.headerHeight };
-    SDL_FRect spine = { b.rect.x, b.rect.y + b.headerHeight, CONTAINER_SPINE_W, innerH };
-    SDL_FRect footer = { b.rect.x, b.rect.y + b.headerHeight + innerH, b.rect.w, CONTAINER_FOOTER_H };
+    if (b.branches.empty())
+        return SDL_PointInRectFloat(&pt, &b.rect);
 
-    return SDL_PointInRectFloat(&pt, &header)
-        || SDL_PointInRectFloat(&pt, &spine)
-        || SDL_PointInRectFloat(&pt, &footer);
+    SDL_FRect header = { b.rect.x, b.rect.y, b.rect.w, b.headerHeight };
+    if (SDL_PointInRectFloat(&pt, &header))
+        return true;
+
+    float spineH = std::max(0.0f, b.rect.h - b.headerHeight - CONTAINER_FOOTER_H);
+    SDL_FRect spine = { b.rect.x, b.rect.y + b.headerHeight, CONTAINER_SPINE_W, spineH };
+    if (SDL_PointInRectFloat(&pt, &spine))
+        return true;
+
+    for (size_t bi = 1; bi < b.branches.size(); bi++)
+    {
+        const BlockBranch& br = b.branches[bi];
+        SDL_FRect bar = { b.rect.x, b.rect.y + br.localOffsetY - br.headerHeight, b.rect.w, br.headerHeight };
+        if (SDL_PointInRectFloat(&pt, &bar))
+            return true;
+    }
+
+    SDL_FRect footer = { b.rect.x, b.rect.y + b.rect.h - CONTAINER_FOOTER_H, b.rect.w, CONTAINER_FOOTER_H };
+    return SDL_PointInRectFloat(&pt, &footer);
 }
 
 bool hitTestBlockBox(const Block& b, const SDL_FRect& worldBox)
@@ -382,14 +410,28 @@ bool hitTestBlockBox(const Block& b, const SDL_FRect& worldBox)
     if (b.kind != BlockKind::Container)
         return SDL_HasRectIntersectionFloat(&b.rect, &worldBox);
 
-    float innerH = b.branches.empty() ? CONTAINER_MIN_INNER_H : b.branches[0].innerHeight;
-    SDL_FRect header = { b.rect.x, b.rect.y, b.rect.w, b.headerHeight };
-    SDL_FRect spine = { b.rect.x, b.rect.y + b.headerHeight, CONTAINER_SPINE_W, innerH };
-    SDL_FRect footer = { b.rect.x, b.rect.y + b.headerHeight + innerH, b.rect.w, CONTAINER_FOOTER_H };
+    if (b.branches.empty())
+        return SDL_HasRectIntersectionFloat(&b.rect, &worldBox);
 
-    return SDL_HasRectIntersectionFloat(&header, &worldBox)
-        || SDL_HasRectIntersectionFloat(&spine, &worldBox)
-        || SDL_HasRectIntersectionFloat(&footer, &worldBox);
+    SDL_FRect header = { b.rect.x, b.rect.y, b.rect.w, b.headerHeight };
+    if (SDL_HasRectIntersectionFloat(&header, &worldBox))
+        return true;
+
+    float spineH = std::max(0.0f, b.rect.h - b.headerHeight - CONTAINER_FOOTER_H);
+    SDL_FRect spine = { b.rect.x, b.rect.y + b.headerHeight, CONTAINER_SPINE_W, spineH };
+    if (SDL_HasRectIntersectionFloat(&spine, &worldBox))
+        return true;
+
+    for (size_t bi = 1; bi < b.branches.size(); bi++)
+    {
+        const BlockBranch& br = b.branches[bi];
+        SDL_FRect bar = { b.rect.x, b.rect.y + br.localOffsetY - br.headerHeight, b.rect.w, br.headerHeight };
+        if (SDL_HasRectIntersectionFloat(&bar, &worldBox))
+            return true;
+    }
+
+    SDL_FRect footer = { b.rect.x, b.rect.y + b.rect.h - CONTAINER_FOOTER_H, b.rect.w, CONTAINER_FOOTER_H };
+    return SDL_HasRectIntersectionFloat(&footer, &worldBox);
 }
 
 int findTopBlockAt(const EditorState& state, ImVec2 worldPos)
@@ -425,13 +467,17 @@ SnapTarget findSnapTarget(const EditorState& state, int draggedId)
 
         if (target->kind == BlockKind::Container && !dragged->isTopLevel)
         {
-            float snapX = target->rect.x + CONTAINER_SPINE_W;
-            float snapY = target->rect.y + target->headerHeight;
-            float dx = std::abs(dragged->rect.x - snapX);
-            float dy = std::abs(dragged->rect.y - snapY);
+            for (int bi = 0; bi < int(target->branches.size()); bi++)
+            {
+                const BlockBranch& br = target->branches[bi];
+                float snapX = target->rect.x + CONTAINER_SPINE_W;
+                float snapY = target->rect.y + br.localOffsetY;
+                float dx = std::abs(dragged->rect.x - snapX);
+                float dy = std::abs(dragged->rect.y - snapY);
 
-            if (dx < 42.0f && dy < 28.0f && (dx + dy) < best.bestDist)
-                best = { true, targetId, true, snapX, snapY, std::max(50.0f, target->rect.w - CONTAINER_SPINE_W), dx + dy };
+                if (dx < 42.0f && dy < 28.0f && (dx + dy) < best.bestDist)
+                    best = { true, targetId, true, bi, snapX, snapY, std::max(50.0f, target->rect.w - CONTAINER_SPINE_W), dx + dy };
+            }
         }
 
         bool targetAcceptsBelow = (target->kind != BlockKind::Cap && target->kind != BlockKind::Reporter);
@@ -446,7 +492,7 @@ SnapTarget findSnapTarget(const EditorState& state, int draggedId)
             float dy = std::abs(dragged->rect.y - snapY);
 
             if (dx < 42.0f && dy < 28.0f && (dx + dy) < best.bestDist)
-                best = { true, targetId, false, snapX, snapY, target->rect.w, dx + dy };
+                best = { true, targetId, false, 0, snapX, snapY, target->rect.w, dx + dy };
         }
     }
 
@@ -674,6 +720,28 @@ static void collectStackIds(const EditorState& state, int startId, std::vector<i
     collectStackIdsDepth(state, startId, outIds, 0, maxDepth);
 }
 
+static void layoutNestedReportersInRow(EditorState& state, const std::vector<ArgSlot>& slots,
+    const std::vector<SDL_FRect>& slotRects, float originX, float originY, int depth, int maxDepth)
+{
+    if (depth >= maxDepth)
+        return;
+
+    for (size_t i = 0; i < slots.size() && i < slotRects.size(); i++)
+    {
+        int repId = slots[i].reporterBlockId;
+        if (repId == -1)
+            continue;
+
+        Block* rep = findBlock(state, repId);
+        if (!rep)
+            continue;
+
+        rep->rect.x = originX + slotRects[i].x;
+        rep->rect.y = originY + slotRects[i].y;
+        layoutNestedReportersInRow(state, rep->slots, rep->slotLocalRects, rep->rect.x, rep->rect.y, depth + 1, maxDepth);
+    }
+}
+
 static float layoutChainDepth(EditorState& state, int startId, float x, float y, int depth, int maxDepth)
 {
     float totalH = 0.0f;
@@ -689,6 +757,8 @@ static float layoutChainDepth(EditorState& state, int startId, float x, float y,
         b->rect.x = x;
         b->rect.y = y + totalH;
 
+        layoutNestedReportersInRow(state, b->slots, b->slotLocalRects, b->rect.x, b->rect.y, depth, maxDepth);
+
         if (b->kind == BlockKind::Container)
         {
             if (b->branches.empty())
@@ -699,7 +769,11 @@ static float layoutChainDepth(EditorState& state, int startId, float x, float y,
             {
                 BlockBranch& br = b->branches[bi];
                 if (bi > 0)
+                {
+                    float barY = b->rect.y + totalContainerH;
+                    layoutNestedReportersInRow(state, br.slots, br.slotLocalRects, b->rect.x, barY, depth, maxDepth);
                     totalContainerH += br.headerHeight;
+                }
                 br.localOffsetY = totalContainerH;
 
                 float innerH = 0.0f;
@@ -971,62 +1045,155 @@ int countSelectedBlocks(const EditorState& state)
     return count;
 }
 
-void measureBlockParts(const EditorState& state, Block& b, ImFont* blockFont)
+static void measureBlockPartsDepth(EditorState& state, Block& b, ImFont* blockFont, int depth, int maxDepth);
+
+static void measureFormattedRow(
+    EditorState& state,
+    const std::string& displayFmt,
+    const std::vector<ArgSlot>& slots,
+    const Block* ownerBlock,
+    bool isHat,
+    bool isReporter,
+    ImFont* blockFont,
+    float padX,
+    float baseHeight,
+    float defaultPillH,
+    std::vector<std::string>& outStaticParts,
+    std::vector<float>& outStaticLocalX,
+    std::vector<SDL_FRect>& outSlotRects,
+    float& outRowWidth,
+    float& outRowHeight,
+    int depth,
+    int maxDepth)
 {
-    const std::string& activeFmt = getBlockDisplayFormat(state, b);
-    splitFormatParts(activeFmt, b.staticParts);
-    b.staticLocalX.resize(b.staticParts.size());
-    b.slotLocalRects.resize(b.slots.size());
-    b.label = buildBlockCode(activeFmt, collectSlotTexts(state, b.slots));
+    splitFormatParts(displayFmt, outStaticParts);
+    outStaticLocalX.resize(outStaticParts.size());
+    outSlotRects.resize(slots.size());
 
     auto measureWidth = [&](const std::string& text) -> float {
         if (text.empty() || !blockFont)
             return 0.0f;
         return blockFont->CalcTextSizeA(16.0f, FLT_MAX, 0.0f, text.c_str(), text.c_str() + text.size()).x + 2.0f;
-    };
+        };
 
-    float headerH = getBlockHeaderHeight(b.kind);
-    b.headerHeight = headerH;
-    float pillH = (b.kind == BlockKind::Reporter) ? 22.0f : 24.0f;
-    float pillY = (headerH - pillH) * 0.5f;
-    float currentX = (b.kind == BlockKind::Reporter) ? 10.0f : 14.0f;
+    std::vector<float> slotWidths(slots.size(), 28.0f);
+    std::vector<float> slotHeights(slots.size(), defaultPillH);
+    float maxSlotH = defaultPillH;
 
-    for (int i = 0; i < int(b.staticParts.size()); i++)
+    for (size_t i = 0; i < slots.size(); i++)
     {
-        b.staticLocalX[i] = currentX;
-        currentX += measureWidth(b.staticParts[i]);
-
-        if (i < int(b.slots.size()))
+        const ArgSlot& slot = slots[i];
+        if (slot.reporterBlockId != -1 && depth < maxDepth)
         {
-            currentX += 4.0f;
-            std::string slotText = getSlotPreviewText(state, b, i);
-            const FieldSpec* field = getBlockFieldSpec(state, b, i);
-            bool isDropdown = (field && field->kind == FieldKind::Dropdown && b.slots[i].reporterBlockId == -1);
-            bool hasSwatch = false;
-            if (isDropdown)
+            if (Block* rep = findBlock(state, slot.reporterBlockId))
             {
-                for (const DropdownOption& opt : field->options)
+                if (rep->partsNeedToUpdate)
+                    measureBlockPartsDepth(state, *rep, blockFont, depth + 1, maxDepth);
+                slotWidths[i] = rep->rect.w;
+                slotHeights[i] = rep->rect.h;
+                maxSlotH = std::max(maxSlotH, slotHeights[i]);
+                continue;
+            }
+        }
+
+        const FieldSpec* field = (ownerBlock != nullptr) ? getBlockFieldSpec(state, *ownerBlock, int(i)) : nullptr;
+        bool isDropdown = (field && field->kind == FieldKind::Dropdown);
+        bool hasSwatch = false;
+        if (isDropdown)
+        {
+            for (const DropdownOption& opt : field->options)
+            {
+                if (opt.value == slot.literal && opt.hasSwatch)
                 {
-                    if (opt.value == slotText && opt.hasSwatch)
-                    {
-                        hasSwatch = true;
-                        break;
-                    }
+                    hasSwatch = true;
+                    break;
                 }
             }
+        }
 
-            float extraW = (isDropdown ? 16.0f : 0.0f) + (hasSwatch ? 14.0f : 0.0f);
-            float pillW = std::max(28.0f, measureWidth(slotText) + 14.0f + extraW);
-            b.slotLocalRects[i] = { currentX, pillY, pillW, pillH };
-            currentX += pillW + 4.0f;
+        float extraW = (isDropdown ? 16.0f : 0.0f) + (hasSwatch ? 14.0f : 0.0f);
+        slotWidths[i] = std::max(28.0f, measureWidth(slot.literal) + 14.0f + extraW);
+        slotHeights[i] = defaultPillH;
+    }
+
+    float minVertPad = isReporter ? 8.0f : 12.0f;
+    outRowHeight = std::max(baseHeight, maxSlotH + minVertPad);
+    float hatBias = isHat ? 4.0f : 0.0f;
+
+    float currentX = padX;
+    for (int i = 0; i < int(outStaticParts.size()); i++)
+    {
+        outStaticLocalX[i] = currentX;
+        currentX += measureWidth(outStaticParts[i]);
+
+        if (i < int(slots.size()))
+        {
+            currentX += 4.0f;
+            float pillY = (outRowHeight - slotHeights[i]) * 0.5f + hatBias;
+            outSlotRects[i] = { currentX, pillY, slotWidths[i], slotHeights[i] };
+            currentX += slotWidths[i] + 4.0f;
         }
     }
 
-    b.rect.w = std::max((b.kind == BlockKind::Reporter) ? 48.0f : 76.0f,
-                        currentX + ((b.kind == BlockKind::Reporter) ? 10.0f : 14.0f));
+    outRowWidth = currentX + padX;
+}
+
+static void measureBlockPartsDepth(EditorState& state, Block& b, ImFont* blockFont, int depth, int maxDepth)
+{
+    if (depth >= maxDepth)
+        return;
+
+    const std::string& activeFmt = getBlockDisplayFormat(state, b);
+    bool isHat = (b.kind == BlockKind::Hat);
+    bool isReporter = (b.kind == BlockKind::Reporter);
+    float padX = isReporter ? 12.0f : 14.0f;
+    float baseH = getBlockHeaderHeight(b.kind);
+    float defPillH = isReporter ? 22.0f : 24.0f;
+
+    float rowW = 0.0f;
+    float rowH = baseH;
+    measureFormattedRow(
+        state, activeFmt, b.slots, &b, isHat, isReporter, blockFont,
+        padX, baseH, defPillH,
+        b.staticParts, b.staticLocalX, b.slotLocalRects,
+        rowW, rowH, depth, maxDepth
+    );
+
+    b.headerHeight = rowH;
+    b.label = buildBlockCode(activeFmt, collectSlotTexts(state, b.slots));
+
+    float maxW = rowW;
+    if (b.kind == BlockKind::Container)
+    {
+        for (size_t bi = 1; bi < b.branches.size(); bi++)
+        {
+            BlockBranch& br = b.branches[bi];
+            const std::string& brFmt = (state.editorMode == EditorMode::Easy && !br.easyFormat.empty())
+                ? br.easyFormat
+                : br.codeFormat;
+            float brW = 0.0f;
+            float brH = 34.0f;
+            measureFormattedRow(
+                state, brFmt, br.slots, nullptr, false, false, blockFont,
+                CONTAINER_SPINE_W + 10.0f, 34.0f, 22.0f,
+                br.staticParts, br.staticLocalX, br.slotLocalRects,
+                brW, brH, depth, maxDepth
+            );
+            br.headerHeight = brH;
+            maxW = std::max(maxW, brW);
+        }
+    }
+
+    b.rect.w = std::max(isReporter ? 48.0f : 76.0f, maxW);
     if (b.kind != BlockKind::Container)
         b.rect.h = b.headerHeight;
     b.partsNeedToUpdate = false;
+}
+
+void measureBlockParts(EditorState& state, Block& b, ImFont* blockFont)
+{
+    int maxDepth = int(state.blocks.size()) + 1;
+    measureBlockPartsDepth(state, b, blockFont, 0, maxDepth);
 }
 
 static void parseSingleParam(std::string param, std::string& outType, std::string& outName)
@@ -2153,13 +2320,14 @@ void snapDraggedBlock(EditorState& state)
 
     if (snap.insideContainer)
     {
+        int brIdx = std::clamp(snap.branchIndex, 0, std::max(0, int(target->branches.size()) - 1));
         if (target->branches.empty())
             target->branches.resize(1);
-        int oldFirstId = target->branches[0].firstChildId;
+        int oldFirstId = target->branches[brIdx].firstChildId;
 
-        target->branches[0].firstChildId = snapSourceId;
+        target->branches[brIdx].firstChildId = snapSourceId;
         dragged->prevId = -1;
-        setParentForChain(state, snapSourceId, snap.targetId, 0);
+        setParentForChain(state, snapSourceId, snap.targetId, brIdx);
 
         if (oldFirstId != -1)
         {

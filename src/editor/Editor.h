@@ -299,6 +299,13 @@ struct EditorState
     bool buildStatusError = false;
     Uint64 buildStatusTimestamp = 0; // Used to auto-hide success text after 5 seconds
     SDL_Process* runningGameProcess = nullptr;
+    std::string buildStatusFullLog;
+    bool detailsModalOpen = false;
+    bool detailsModalIsError = false;
+    std::string detailsModalTitle;
+    std::string detailsModalBody;
+    std::string detailsModalCode;
+    std::string detailsModalDocUrl;
 
     // --- Missing toolchain auto-download popup ---
     SetupDownloadState setupDownload;

@@ -28,6 +28,7 @@ struct SnapTarget
     bool valid = false;
     int targetId = -1;
     bool insideContainer = false;
+    int branchIndex = 0;
     float previewX = 0.0f;
     float previewY = 0.0f;
     float previewW = 160.0f;
@@ -48,6 +49,7 @@ const std::string& getBlockDisplayFormat(const EditorState& state, const Block& 
 std::string getSlotPreviewText(const EditorState& state, const Block& b, int slotIndex);
 std::vector<std::string> collectSlotTexts(const EditorState& state, const std::vector<ArgSlot>& slots);
 void refreshAllBlocksForMode(EditorState& state);
+void markBlockAndAncestorsDirty(EditorState& state, int blockId);
 void markCodeNeedToUpdate(EditorState& state);
 
 #pragma endregion
@@ -74,7 +76,7 @@ void selectBlocksInBox(EditorState& state, const SDL_FRect& worldBox, const std:
 void clearSelection(EditorState& state);
 int countSelectedBlocks(const EditorState& state);
 
-void measureBlockParts(const EditorState& state, Block& b, ImFont* blockFont);
+void measureBlockParts(EditorState& state, Block& b, ImFont* blockFont);
 std::vector<std::string> collectDeclaredVariables(const EditorState& state);
 std::vector<std::string> collectDeclaredFunctions(const EditorState& state);
 std::vector<std::string> collectDeclaredTypes(const EditorState& state);

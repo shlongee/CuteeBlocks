@@ -273,11 +273,11 @@ static std::vector<std::string> collectUsedPackIds(const EditorState& state)
 
 #pragma region Public Functions
 
-std::string getBlockCppPreview(const EditorState& state, const Block& b)
+std::string getBlockFullCppText(const EditorState& state, const Block& b)
 {
     int maxDepth = int(state.blocks.size()) + 1;
     if (!b.emitsCode)
-        return "int main() entry";
+        return "int main() { ... }";
 
     if (b.kind == BlockKind::Reporter)
         return emitReporterExprDepth(state, b, false, 0, maxDepth);
@@ -285,10 +285,50 @@ std::string getBlockCppPreview(const EditorState& state, const Block& b)
     if (!b.cppHeaderLines.empty())
     {
         std::vector<std::string> args = resolveSlotsForCpp(state, b.slots, false, 0, maxDepth);
-        return buildBlockCodeForCpp(b.cppHeaderLines[0], args) + " ...";
+        std::string full;
+        for (const std::string& hLine : b.cppHeaderLines)
+        {
+            if (!full.empty()) full.push_back('\n');
+            full += buildBlockCodeForCpp(hLine, args);
+        }
+        full += "\n  // ...";
+        for (const std::string& fLine : b.cppFooterLines)
+        {
+            full.push_back('\n');
+            full += fLine;
+        }
+        return full;
     }
 
-    return buildBlockCppHeader(state, b, maxDepth);
+    std::string header = buildBlockCppHeader(state, b, maxDepth);
+    if (b.kind == BlockKind::Container)
+        return header + b.blockOpen + "\n  // ...\n" + b.blockClose;
+    return header;
+}
+
+std::string getBlockCppPreview(const EditorState& state, const Block& b)
+{
+    std::string raw = getBlockFullCppText(state, b);
+    std::string oneLine;
+    oneLine.reserve(raw.size());
+    bool prevSpace = false;
+    for (char ch : raw)
+    {
+        if (ch == '\r' || ch == '\n' || ch == '\t' || ch == ' ')
+        {
+            if (!prevSpace && !oneLine.empty())
+                oneLine.push_back(' ');
+            prevSpace = true;
+        }
+        else
+        {
+            oneLine.push_back(ch);
+            prevSpace = false;
+        }
+    }
+    while (!oneLine.empty() && oneLine.back() == ' ')
+        oneLine.pop_back();
+    return oneLine;
 }
 
 void rebuildCodeCacheIfNeeded(EditorState& state)
@@ -465,6 +505,7 @@ void triggerBuildAndRun(EditorState& state)
     BuildResult result = buildAndRunCpp(config, state.runningGameProcess);
     state.buildStatusText      = result.statusText;
     state.buildStatusError     = !result.success;
+    state.buildStatusFullLog   = result.fullLog;
     state.buildStatusTimestamp = SDL_GetTicks();
 
     if (result.success)

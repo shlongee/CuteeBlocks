@@ -10,6 +10,9 @@ void rebuildCodeCacheIfNeeded(EditorState& state);
 // Returns a clean 1-line C++ preview for a single block (for tooltips / Easy-to-Real inspection)
 std::string getBlockCppPreview(const EditorState& state, const Block& b);
 
+// Returns full (possibly multi-line) C++ text for a single block (for the Details Plaque modal)
+std::string getBlockFullCppText(const EditorState& state, const Block& b);
+
 // Parses GCC error lines ("main.cpp:<line>:<col>: error: ...") and adds red/yellow markers in the Code Pane
 void applyCompilerErrorMarkers(EditorState& state, const std::string& fullLog);
 

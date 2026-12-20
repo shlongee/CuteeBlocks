@@ -155,90 +155,130 @@ static SdfDrawCallbackData makeCallbackData(EditorState& state)
 
 // Submit one GPU SDF block draw command + draw its crisp text and pill boxes right on top
 // link:HOW_IT_WORKS.md:Rendering%20and%20OpenGL%20Scissor
-static void drawSdfBlockAndOverlay(ImDrawList* drawList, EditorState& state, Block& b, bool isDragged)
+static int valueTypeToShapeId(ValueType vt)
+{
+    switch (vt)
+    {
+    case ValueType::Bool:       return 1; // Pointed Hexagon < >
+    case ValueType::String:     return 2; // Tight String [ ]
+    case ValueType::Color:      return 3; // Swatch Pill
+    case ValueType::Vector2:
+    case ValueType::Vector3:
+    case ValueType::Rect:
+    case ValueType::Struct:     return 4; // Octagon
+    case ValueType::Resource:
+    case ValueType::List:       return 5; // Tag
+    case ValueType::Number:
+    case ValueType::Any:
+    case ValueType::Comparable:
+    default:                    return 0; // Capsule ( )
+    }
+}
+
+static void drawTypedPillShape(ImDrawList* drawList, ImVec2 pillMin, ImVec2 pillMax,
+    ValueType vt, float ez, ImU32 fillCol, ImU32 borderCol, float borderThick)
+{
+    float pillW = pillMax.x - pillMin.x;
+    float pillH = pillMax.y - pillMin.y;
+    float midY  = (pillMin.y + pillMax.y) * 0.5f;
+    int shapeId = valueTypeToShapeId(vt);
+
+    if (shapeId == 1) // Pointed Hexagon < >
+    {
+        float tip = std::min(pillH * 0.42f, pillW * 0.28f);
+        ImVec2 pts[6] = {
+            ImVec2(pillMin.x + tip, pillMin.y),
+            ImVec2(pillMax.x - tip, pillMin.y),
+            ImVec2(pillMax.x,       midY),
+            ImVec2(pillMax.x - tip, pillMax.y),
+            ImVec2(pillMin.x + tip, pillMax.y),
+            ImVec2(pillMin.x,       midY)
+        };
+        drawList->AddConvexPolyFilled(pts, 6, fillCol);
+        if (borderThick > 0.0f)
+            drawList->AddPolyline(pts, 6, borderCol, ImDrawFlags_Closed, borderThick);
+        return;
+    }
+
+    if (shapeId == 4 || shapeId == 5) // Octagon / Resource Tag
+    {
+        float cut = std::min(pillH * (shapeId == 5 ? 0.34f : 0.26f), pillW * 0.22f);
+        ImVec2 pts[8] = {
+            ImVec2(pillMin.x + cut, pillMin.y),
+            ImVec2(pillMax.x - cut, pillMin.y),
+            ImVec2(pillMax.x,       pillMin.y + cut),
+            ImVec2(pillMax.x,       pillMax.y - cut),
+            ImVec2(pillMax.x - cut, pillMax.y),
+            ImVec2(pillMin.x + cut, pillMax.y),
+            ImVec2(pillMin.x,       pillMax.y - cut),
+            ImVec2(pillMin.x,       pillMin.y + cut)
+        };
+        drawList->AddConvexPolyFilled(pts, 8, fillCol);
+        if (borderThick > 0.0f)
+            drawList->AddPolyline(pts, 8, borderCol, ImDrawFlags_Closed, borderThick);
+        return;
+    }
+
+    float rounding = (shapeId == 2) ? (3.0f * ez) : ((shapeId == 3) ? (6.0f * ez) : (pillH * 0.5f));
+    drawList->AddRectFilled(pillMin, pillMax, fillCol, rounding);
+    if (borderThick > 0.0f)
+        drawList->AddRect(pillMin, pillMax, borderCol, rounding, 0, borderThick);
+}
+
+static void drawRowTextAndPills(ImDrawList* drawList, EditorState& state, const Block& b,
+    const std::vector<ArgSlot>& slots, const std::vector<std::string>& staticParts,
+    const std::vector<float>& staticLocalX, const std::vector<SDL_FRect>& slotLocalRects,
+    ImVec2 rowScreenPos, float rowH, float yBias, bool allowInlineActiveHide, bool isBranchRow)
 {
     float ez = effectiveZoom(state);
-    ImVec2 screenPos = worldToScreen(b.rect.x, b.rect.y, state);
-    float w = b.rect.w * ez;
-    float h = b.rect.h * ez;
-
-    SdfDrawCallbackData cbData = makeCallbackData(state);
-    SdfBlockDrawItem& it = cbData.item;
-    it.bodyRect = ImVec4(screenPos.x, screenPos.y, screenPos.x + w, screenPos.y + h);
-    it.color = ImVec4(b.color.r / 255.0f, b.color.g / 255.0f, b.color.b / 255.0f, b.color.a / 255.0f);
-    it.blockKind = (b.kind == BlockKind::Hat) ? 2 : ((b.kind == BlockKind::Container) ? 1 : 0);
-    it.cornerRadius = BLOCK_CORNER_RADIUS * ez;
-    it.filletRadius = 5.0f * ez;
-    it.zoom = ez;
-    it.selected = b.selected;
-    it.hovered = (state.hoveredId == b.id) || isDragged;
-    it.dragged = isDragged;
-    it.accentColor = (b.selected || isDragged)
-        ? state.theme.colors.blockSelectOutline
-        : state.theme.colors.blockHoverOutline;
-
+    float fontSize = std::max(6.0f, 16.0f * ez);
+    float textH = state.blockFont ? state.blockFont->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, "Ay").y : fontSize;
+    float textY = rowScreenPos.y + (rowH - textH) * 0.5f + yBias;
     const CuteeColors& tc = state.theme.colors;
 
-    if (b.kind == BlockKind::Container)
+    for (int i = 0; i < int(staticParts.size()); i++)
     {
-        float headerH = b.headerHeight * ez;
-        float spineW  = CONTAINER_SPINE_W * ez;
-        float innerH  = (b.branches.empty() ? CONTAINER_MIN_INNER_H : b.branches[0].innerHeight) * ez;
-        float footerH = CONTAINER_FOOTER_H * ez;
-
-        it.headerRect = ImVec4(screenPos.x, screenPos.y, screenPos.x + w, screenPos.y + headerH);
-        it.spineRect = ImVec4(screenPos.x, screenPos.y + headerH, screenPos.x + spineW, screenPos.y + headerH + innerH);
-        it.footerRect = ImVec4(screenPos.x, screenPos.y + headerH + innerH, screenPos.x + w, screenPos.y + headerH + innerH + footerH);
+        if (!staticParts[i].empty())
+        {
+            drawBoldText(drawList, state.blockFont, fontSize,
+                ImVec2(rowScreenPos.x + staticLocalX[i] * ez, textY),
+                vec4ToU32(tc.blockText), staticParts[i]);
+        }
     }
 
-    state.frameDrawCallbacks.push_back(cbData);
-    drawList->AddCallback(BlockCanvasRenderer::renderCallback, &state.frameDrawCallbacks.back());
-    drawList->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
-
-    // Draw zoomed text and argument pill boxes on top of the SDF shape
-    float fontSize = std::max(6.0f, 16.0f * ez);
-    float headerH = getBlockHeaderHeight(b.kind) * ez;
-    float textH = state.blockFont ? state.blockFont->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, "Ay").y : fontSize;
-    float textY = screenPos.y + (headerH - textH) * 0.5f + ((b.kind == BlockKind::Hat) ? 4.0f * ez : 0.0f);
-
-    for (int i = 0; i < int(b.staticParts.size()); i++)
+    for (int i = 0; i < int(slotLocalRects.size()) && i < int(slots.size()); i++)
     {
-        if (!b.staticParts[i].empty())
-            drawBoldText(drawList, state.blockFont, fontSize, ImVec2(screenPos.x + b.staticLocalX[i] * ez, textY),
-                vec4ToU32(tc.blockText), b.staticParts[i]);
-    }
+        const ArgSlot& slot = slots[i];
+        if (slot.reporterBlockId != -1)
+            continue; // Nested Reporter block renders directly on top in zOrder!
 
-    for (int i = 0; i < int(b.slotLocalRects.size()); i++)
-    {
-        const SDL_FRect& localPill = b.slotLocalRects[i];
-        ImVec2 pillMin(screenPos.x + localPill.x * ez, screenPos.y + localPill.y * ez);
+        const SDL_FRect& localPill = slotLocalRects[i];
+        ImVec2 pillMin(rowScreenPos.x + localPill.x * ez, rowScreenPos.y + localPill.y * ez);
         ImVec2 pillMax(pillMin.x + localPill.w * ez, pillMin.y + localPill.h * ez);
         float pillW = pillMax.x - pillMin.x;
         float pillH = pillMax.y - pillMin.y;
 
-        const FieldSpec* field = getBlockFieldSpec(state, b, i);
-        FieldKind kind = field ? field->kind : FieldKind::Text;
-        bool isRoundPill = (kind == FieldKind::Number || kind == FieldKind::Variable);
-        bool isDropdown = (kind == FieldKind::Dropdown);
-        float pillRound = isRoundPill ? (pillH * 0.5f) : (4.0f * ez);
+        const FieldSpec* field = isBranchRow ? nullptr : getBlockFieldSpec(state, b, i);
+        bool isDropdown = (field && field->kind == FieldKind::Dropdown);
 
-        bool isEditingThis = (state.editingBlockId == b.id && state.editingArgumentIndex == i);
+        bool isEditingThis = allowInlineActiveHide &&
+            (state.editingBlockId == b.id && state.editingArgumentIndex == i);
         bool isUnifiedTextPill = isEditingThis && (!isDropdown || state.fieldPopup.forceKeyboard);
         if (isUnifiedTextPill)
             continue;
 
-        drawList->AddRectFilled(pillMin, pillMax, vec4ToU32(tc.pillBg), pillRound);
-        if (isEditingThis)
-            drawList->AddRect(pillMin, pillMax, vec4ToU32(tc.accent), pillRound, 0, 1.5f * ez);
+        ImU32 borderCol = isEditingThis ? vec4ToU32(tc.accent) : vec4ToU32(withAlpha(tc.border, 0.65f));
+        float borderThick = isEditingThis ? (1.5f * ez) : (1.0f * ez);
+        drawTypedPillShape(drawList, pillMin, pillMax, slot.expectedType, ez, vec4ToU32(tc.pillBg), borderCol, borderThick);
 
-        float leftPad = 7.0f * ez;
-        float rightPad = isDropdown ? (16.0f * ez) : (7.0f * ez);
+        float leftPad  = (slot.expectedType == ValueType::Bool) ? (10.0f * ez) : (7.0f * ez);
+        float rightPad = isDropdown ? (16.0f * ez) : leftPad;
 
         if (isDropdown && field)
         {
             for (const DropdownOption& opt : field->options)
             {
-                if (opt.value == b.slots[i].literal && opt.hasSwatch)
+                if (opt.value == slot.literal && opt.hasSwatch)
                 {
                     float dotR = 5.5f * ez;
                     ImVec2 dotC(pillMin.x + 11.0f * ez, pillMin.y + pillH * 0.5f);
@@ -250,7 +290,7 @@ static void drawSdfBlockAndOverlay(ImDrawList* drawList, EditorState& state, Blo
             }
         }
 
-        const std::string& arg = b.slots[i].literal;
+        const std::string& arg = slot.literal;
         float argW = (state.blockFont && !arg.empty())
             ? state.blockFont->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, arg.c_str(), arg.c_str() + arg.size()).x + 0.7f
             : 0.0f;
@@ -268,7 +308,88 @@ static void drawSdfBlockAndOverlay(ImDrawList* drawList, EditorState& state, Blo
                 ImVec2(ax - sz, ay - sz * 0.45f),
                 ImVec2(ax + sz, ay - sz * 0.45f),
                 ImVec2(ax, ay + sz * 0.65f),
-                hexU32(0x00FFFF)
+                vec4ToU32(tc.accent)
+            );
+        }
+    }
+}
+
+static void drawSdfBlockAndOverlay(ImDrawList* drawList, EditorState& state, Block& b, bool isDragged)
+{
+    float ez = effectiveZoom(state);
+    ImVec2 screenPos = worldToScreen(b.rect.x, b.rect.y, state);
+    float w = b.rect.w * ez;
+    float h = b.rect.h * ez;
+
+    SdfDrawCallbackData cbData = makeCallbackData(state);
+    SdfBlockDrawItem& it = cbData.item;
+    it.bodyRect = ImVec4(screenPos.x, screenPos.y, screenPos.x + w, screenPos.y + h);
+    it.color = ImVec4(b.color.r / 255.0f, b.color.g / 255.0f, b.color.b / 255.0f, b.color.a / 255.0f);
+
+    if (b.kind == BlockKind::Hat)            it.blockKind = 2;
+    else if (b.kind == BlockKind::Container) it.blockKind = 1;
+    else if (b.kind == BlockKind::Cap)       it.blockKind = 3;
+    else if (b.kind == BlockKind::Reporter)  it.blockKind = 4;
+    else                                     it.blockKind = 0;
+
+    it.valueShape = (b.kind == BlockKind::Reporter) ? valueTypeToShapeId(b.returnType) : 0;
+    it.cornerRadius = BLOCK_CORNER_RADIUS * ez;
+    it.filletRadius = 5.0f * ez;
+    it.zoom = ez;
+    it.selected = b.selected;
+    it.hovered = (state.hoveredId == b.id) || isDragged;
+    it.dragged = isDragged;
+    it.accentColor = (b.selected || isDragged)
+        ? state.theme.colors.blockSelectOutline
+        : state.theme.colors.blockHoverOutline;
+
+    if (b.kind == BlockKind::Container)
+    {
+        float headerH = b.headerHeight * ez;
+        float spineW  = CONTAINER_SPINE_W * ez;
+        float footerH = CONTAINER_FOOTER_H * ez;
+        float footerTopY = screenPos.y + h - footerH;
+
+        it.headerRect = ImVec4(screenPos.x, screenPos.y, screenPos.x + w, screenPos.y + headerH);
+        it.spineRect  = ImVec4(screenPos.x, screenPos.y, screenPos.x + spineW, screenPos.y + h);
+        it.footerRect = ImVec4(screenPos.x, footerTopY, screenPos.x + w, screenPos.y + h);
+
+        int bCount = std::clamp(int(b.branches.size()), 1, kMaxSdfBranches);
+        it.branchCount = bCount;
+        for (int bi = 0; bi < bCount; bi++)
+        {
+            const BlockBranch& br = b.branches[bi];
+            float mTop = screenPos.y + br.localOffsetY * ez;
+            float mBot = mTop + br.innerHeight * ez;
+            it.branchMouths[bi] = ImVec2(mTop, mBot);
+            if (bi > 0)
+            {
+                float barTop = mTop - br.headerHeight * ez;
+                it.branchBars[bi] = ImVec4(screenPos.x + spineW - 2.0f * ez, barTop, screenPos.x + w, mTop);
+            }
+        }
+    }
+
+    state.frameDrawCallbacks.push_back(cbData);
+    drawList->AddCallback(BlockCanvasRenderer::renderCallback, &state.frameDrawCallbacks.back());
+    drawList->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
+
+    float headerH = b.headerHeight * ez;
+    float hatBias = (b.kind == BlockKind::Hat) ? (4.0f * ez) : 0.0f;
+    drawRowTextAndPills(
+        drawList, state, b, b.slots, b.staticParts, b.staticLocalX, b.slotLocalRects,
+        screenPos, headerH, hatBias, true, false
+    );
+
+    if (b.kind == BlockKind::Container)
+    {
+        for (size_t bi = 1; bi < b.branches.size(); bi++)
+        {
+            const BlockBranch& br = b.branches[bi];
+            ImVec2 barPos(screenPos.x, screenPos.y + (br.localOffsetY - br.headerHeight) * ez);
+            drawRowTextAndPills(
+                drawList, state, b, br.slots, br.staticParts, br.staticLocalX, br.slotLocalRects,
+                barPos, br.headerHeight * ez, 0.0f, false, true
             );
         }
     }
@@ -671,6 +792,9 @@ static void handleCanvasInteractions(EditorState& state)
                 SDL_FPoint localClick = { worldMouse.x - hitBlock->rect.x, worldMouse.y - hitBlock->rect.y };
                 for (int i = 0; i < int(hitBlock->slotLocalRects.size()); i++)
                 {
+                    if (i < int(hitBlock->slots.size()) && hitBlock->slots[i].reporterBlockId != -1)
+                        continue;
+
                     if (SDL_PointInRectFloat(&localClick, &hitBlock->slotLocalRects[i]))
                     {
                         state.pendingCollapseSelectId = -1;
@@ -1381,7 +1505,7 @@ void drawBlockCanvasWindow(EditorState& state)
                 {
                     editBlock->slots[state.editingArgumentIndex].shadowLiteral = arg;
                     editBlock->label = buildBlockCode(getBlockDisplayFormat(state, *editBlock), collectSlotTexts(state, editBlock->slots));
-                    editBlock->partsNeedToUpdate = true;
+                    markBlockAndAncestorsDirty(state, editBlock->id);
                     markCodeNeedToUpdate(state);
                 }
 

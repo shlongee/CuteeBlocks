@@ -294,6 +294,17 @@ static void drawTopToolbar(EditorState& state)
     ImGui::PopStyleColor();
 }
 
+static void openDetailsModal(EditorState& state, bool isError, const std::string& title,
+    const std::string& body, const std::string& code, const std::string& docUrl)
+{
+    state.detailsModalIsError = isError;
+    state.detailsModalTitle   = title;
+    state.detailsModalBody    = body;
+    state.detailsModalCode    = code;
+    state.detailsModalDocUrl  = docUrl;
+    state.detailsModalOpen    = true;
+}
+
 static void drawBottomStatusBar(EditorState& state, float statusH)
 {
     const CuteeColors& tc = state.theme.colors;
@@ -301,7 +312,8 @@ static void drawBottomStatusBar(EditorState& state, float statusH)
 
     ImGui::PushStyleColor(ImGuiCol_ChildBg, tc.windowBg);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-    ImGui::BeginChild("##BottomStatusBar", ImVec2(0.0f, statusH), false, ImGuiWindowFlags_NoScrollbar);
+    ImGui::BeginChild("##BottomStatusBar", ImVec2(0.0f, statusH), false,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar();
 
     ImVec2 sMin = ImGui::GetWindowPos();
@@ -311,68 +323,136 @@ static void drawBottomStatusBar(EditorState& state, float statusH)
         vec4ToU32(tc.border), 1.0f
     );
 
-    // Centered vertically inside statusH (with zero gap above the separator)
-    float textH = ImGui::GetTextLineHeight();
-    ImGui::SetCursorPos(ImVec2(12.0f * s, (statusH - textH) * 0.5f));
-
     if (!state.buildStatusText.empty() && !state.buildStatusError)
+    {
         if (SDL_GetTicks() - state.buildStatusTimestamp > 5000)
+        {
             state.buildStatusText.clear();
+            state.buildStatusFullLog.clear();
+        }
+    }
 
     const Block* descBlock = findBlock(state, state.selectedIdLast);
     if (!descBlock)
         descBlock = findBlock(state, state.hoveredId);
 
-    if (state.buildStatusError && !state.buildStatusText.empty())
+    bool isError = (state.buildStatusError && !state.buildStatusText.empty());
+    bool isSuccess = (!isError && !state.buildStatusText.empty());
+
+    std::string rawText;
+    ImVec4 textCol = tc.statusText;
+    bool isDisabled = false;
+    bool canReadMore = false;
+
+    std::string modalTitle, modalBody, modalCode, modalDocUrl;
+
+    if (isError)
     {
-        ImGui::TextColored(tc.statusError, "%s", state.buildStatusText.c_str());
-        if (ImGui::IsItemHovered())
-        {
-            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,    ImVec2(10.0f * s, 8.0f * s));
-            ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,   6.0f);
-            ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
-            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,      ImVec2(8.0f * s, 5.0f * s));
-            ImGui::SetNextWindowSize(ImVec2(520.0f * s, 0.0f));
-            if (ImGui::BeginItemTooltip())
-            {
-                ImGui::PushStyleColor(ImGuiCol_Text, tc.statusError);
-                ImGui::TextWrapped("%s", state.buildStatusText.c_str());
-                ImGui::PopStyleColor();
-                ImGui::TextDisabled("Click to dismiss error");
-                ImGui::EndTooltip();
-            }
-            ImGui::PopStyleVar(4);
-        }
-        if (ImGui::IsItemClicked())
-        {
-            state.buildStatusText.clear();
-            state.buildStatusError = false;
-        }
+        rawText = state.buildStatusText;
+        textCol = tc.statusError;
+        canReadMore = !state.buildStatusFullLog.empty() || rawText.size() > 60;
+        modalTitle = "Compiler Error Log";
+        modalBody  = state.buildStatusFullLog.empty() ? state.buildStatusText : state.buildStatusFullLog;
     }
     else if (descBlock)
     {
-        ImGui::TextColored(tc.statusText, "%s", descBlock->info.c_str());
-        std::string cppPreview = getBlockCppPreview(state, *descBlock);
-        if (!cppPreview.empty() && cppPreview != descBlock->label)
-        {
-            ImGui::SameLine();
-            ImGui::TextDisabled(" |  C++: %s", cppPreview.c_str());
-        }
+        rawText = descBlock->info;
+        std::string cppOneLine = getBlockCppPreview(state, *descBlock);
+        std::string cppFull    = getBlockFullCppText(state, *descBlock);
+        if (!cppOneLine.empty() && cppOneLine != descBlock->label)
+            rawText += "  |  C++: " + cppOneLine;
         if (!descBlock->docUrl.empty())
-        {
-            ImGui::SameLine();
-            ImGui::TextDisabled(" (Alt+Click for documentation)");
-        }
+            rawText += "  (Alt+Click for docs)";
+
+        canReadMore = (cppFull.find('\n') != std::string::npos) || !descBlock->docUrl.empty() || rawText.size() > 80;
+        modalTitle  = descBlock->label.empty() ? "Block Details" : descBlock->label;
+        modalBody   = descBlock->info;
+        modalCode   = cppFull;
+        modalDocUrl = descBlock->docUrl;
     }
-    else if (!state.buildStatusText.empty())
+    else if (isSuccess)
     {
-        ImGui::TextColored(tc.statusSuccess, "%s", state.buildStatusText.c_str());
-        if (ImGui::IsItemClicked())
-            state.buildStatusText.clear();
+        rawText = state.buildStatusText;
+        textCol = tc.statusSuccess;
     }
     else
     {
-        ImGui::TextDisabled("Tip: Left-drag empty canvas to box-select | Right-click for menu | Double-click-drag to separate");
+        rawText = "Tip: Left-drag empty canvas to box-select | Right-click for menu | Double-click-drag to separate";
+        isDisabled = true;
+    }
+
+    // Flatten any unexpected newlines so status bar strictly stays 1 line tall
+    for (char& ch : rawText)
+    {
+        if (ch == '\n' || ch == '\r')
+            ch = ' ';
+    }
+
+    float textH = ImGui::GetTextLineHeight();
+    float padX = 12.0f * s;
+    float posY = (statusH - textH) * 0.5f;
+
+    const char* readMoreLabel = "Click here to read more";
+    float readMoreW = ImGui::CalcTextSize(readMoreLabel).x + 12.0f * s;
+    float dismissW  = isError ? (ImGui::CalcTextSize("Dismiss").x + 12.0f * s) : 0.0f;
+    float rightReserve = (canReadMore ? readMoreW + 10.0f * s : 0.0f) + (isError ? dismissW + 8.0f * s : 0.0f) + padX;
+    float maxMainW = std::max(40.0f * s, ImGui::GetWindowWidth() - padX - rightReserve);
+
+    bool wasTruncated = false;
+    std::string shownText = rawText;
+    if (ImGui::CalcTextSize(shownText.c_str()).x > maxMainW)
+    {
+        wasTruncated = true;
+        float ellW = ImGui::CalcTextSize("...").x;
+        float targetW = std::max(10.0f * s, maxMainW - ellW);
+        while (!shownText.empty() && ImGui::CalcTextSize(shownText.c_str()).x > targetW)
+        {
+            shownText.pop_back();
+            while (!shownText.empty() && (static_cast<unsigned char>(shownText.back()) & 0xC0) == 0x80)
+                shownText.pop_back();
+        }
+        shownText += "...";
+    }
+
+    ImGui::SetCursorPos(ImVec2(padX, posY));
+    if (isDisabled)
+        ImGui::TextDisabled("%s", shownText.c_str());
+    else
+        ImGui::TextColored(textCol, "%s", shownText.c_str());
+
+    if ((wasTruncated || canReadMore) && ImGui::IsItemClicked())
+        openDetailsModal(state, isError, modalTitle, modalBody, modalCode, modalDocUrl);
+
+    if (wasTruncated || canReadMore)
+    {
+        ImGui::SameLine(0.0f, 8.0f * s);
+        ImGui::SetCursorPosY(posY);
+        ImGui::PushStyleColor(ImGuiCol_Text, tc.accent);
+        ImGui::TextUnformatted(readMoreLabel);
+        ImGui::PopStyleColor();
+        if (ImGui::IsItemHovered())
+            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        if (ImGui::IsItemClicked())
+            openDetailsModal(state, isError, modalTitle, modalBody, modalCode, modalDocUrl);
+    }
+
+    if (isError)
+    {
+        float disX = ImGui::GetWindowWidth() - dismissW - padX;
+        if (disX > ImGui::GetCursorPosX() + 8.0f * s)
+        {
+            ImGui::SameLine(disX);
+            ImGui::SetCursorPosY(posY);
+            ImGui::TextDisabled("[Dismiss]");
+            if (ImGui::IsItemHovered())
+                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            if (ImGui::IsItemClicked())
+            {
+                state.buildStatusText.clear();
+                state.buildStatusFullLog.clear();
+                state.buildStatusError = false;
+            }
+        }
     }
 
     ImGui::EndChild();
@@ -499,11 +579,12 @@ static void drawTemplateSidebar(EditorState& state)
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         showCuteTooltip("Clear Search");
 
-    // Horizontal Pack Filter Bar (working < / > buttons + mouse wheel horizontal scroll)
+    // Horizontal Pack Filter Bar (borderless < / > arrows + mouse wheel horizontal scroll)
     {
         static float packScrollX = 0.0f;
+        static float lastMaxPackScroll = 0.0f;
         float barH   = ImGui::GetFrameHeight() + 2.0f * s;
-        float arrowW = 20.0f * s;
+        float arrowW = 18.0f * s;
         float availW = ImGui::GetContentRegionAvail().x;
 
         float totalBtnsW = ImGui::CalcTextSize("All").x + 18.0f * s;
@@ -513,9 +594,31 @@ static void drawTemplateSidebar(EditorState& state)
         bool needArrows = (totalBtnsW > availW);
         float stripW = needArrows ? std::max(40.0f * s, availW - (arrowW * 2.0f + 8.0f * s)) : availW;
 
+        auto drawPackScrollArrow = [&](const char* id, bool isRight, bool enabled) -> bool {
+            bool clicked = ImGui::InvisibleButton(id, ImVec2(arrowW, barH));
+            bool hov = ImGui::IsItemHovered();
+            bool act = ImGui::IsItemActive();
+            ImU32 col = !enabled ? vec4ToU32(tc.iconDisabled)
+                                 : vec4ToU32((hov || act) ? tc.accent : tc.textPrimary);
+            ImVec2 rMin = ImGui::GetItemRectMin();
+            ImVec2 rMax = ImGui::GetItemRectMax();
+            float cx = (rMin.x + rMax.x) * 0.5f;
+            float cy = (rMin.y + rMax.y) * 0.5f;
+            float rx = arrowW * 0.18f;
+            float ry = barH * 0.22f;
+            float dir = isRight ? 1.0f : -1.0f;
+            ImVec2 pts[3] = {
+                ImVec2(cx - dir * rx, cy - ry),
+                ImVec2(cx + dir * rx, cy),
+                ImVec2(cx - dir * rx, cy + ry)
+            };
+            ImGui::GetWindowDrawList()->AddPolyline(pts, 3, col, ImDrawFlags_None, std::max(1.8f, 2.0f * s));
+            return clicked && enabled;
+        };
+
         if (needArrows)
         {
-            if (ImGui::Button("<##PackScrollLeft", ImVec2(arrowW, barH)))
+            if (drawPackScrollArrow("##PackScrollLeft", false, packScrollX > 0.5f))
                 packScrollX = std::max(0.0f, packScrollX - 90.0f * s);
             ImGui::SameLine(0.0f, 4.0f * s);
         }
@@ -526,6 +629,7 @@ static void drawTemplateSidebar(EditorState& state)
                           ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 
         float maxScroll = ImGui::GetScrollMaxX();
+        lastMaxPackScroll = maxScroll;
         packScrollX = std::clamp(packScrollX, 0.0f, maxScroll);
 
         if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem))
@@ -568,7 +672,7 @@ static void drawTemplateSidebar(EditorState& state)
         if (needArrows)
         {
             ImGui::SameLine(0.0f, 4.0f * s);
-            if (ImGui::Button(">##PackScrollRight", ImVec2(arrowW, barH)))
+            if (drawPackScrollArrow("##PackScrollRight", true, packScrollX < lastMaxPackScroll - 0.5f))
                 packScrollX = std::min(std::max(0.0f, totalBtnsW - stripW), packScrollX + 90.0f * s);
         }
     }
@@ -1313,6 +1417,93 @@ static void drawSetupPlaqueModal(EditorState& state)
     ImGui::PopStyleVar(4);
 }
 
+static void drawStatusDetailsModal(EditorState& state)
+{
+    if (!state.detailsModalOpen)
+        return;
+
+    ImGui::OpenPopup("StatusDetailsModal");
+
+    const CuteeColors& tc = state.theme.colors;
+    float s = ImGui::GetStyle().FontScaleDpi;
+    ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+    ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(600.0f * s, 400.0f * s), ImGuiCond_Appearing);
+
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,    ImVec2(16.0f * s, 14.0f * s));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,   8.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.5f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,      ImVec2(8.0f * s, 8.0f * s));
+
+    bool open = true;
+    if (ImGui::BeginPopupModal("StatusDetailsModal", &open, ImGuiWindowFlags_NoCollapse))
+    {
+        ImGui::TextColored(state.detailsModalIsError ? tc.statusError : tc.accent, "%s", state.detailsModalTitle.c_str());
+        ImGui::Separator();
+
+        float footerH = 38.0f * s;
+        float scrollH = std::max(100.0f * s, ImGui::GetContentRegionAvail().y - footerH);
+        ImGui::BeginChild("##DetailsScrollRegion", ImVec2(0.0f, scrollH), true);
+
+        if (!state.detailsModalBody.empty())
+        {
+            if (state.detailsModalIsError && state.codeFont)
+                ImGui::PushFont(state.codeFont, std::max(13.0f, state.codeFontSize * 0.85f));
+            ImGui::TextWrapped("%s", state.detailsModalBody.c_str());
+            if (state.detailsModalIsError && state.codeFont)
+                ImGui::PopFont();
+        }
+
+        if (!state.detailsModalCode.empty())
+        {
+            ImGui::Spacing();
+            ImGui::TextColored(tc.accent, "C++ Equivalent:");
+            if (state.codeFont)
+                ImGui::PushFont(state.codeFont, std::max(13.0f, state.codeFontSize * 0.85f));
+            ImGui::PushStyleColor(ImGuiCol_ChildBg, tc.codeBg);
+            ImGui::BeginChild("##DetailsCodeBox", ImVec2(0.0f, 0.0f),
+                              ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders);
+            ImGui::TextColored(tc.codeText, "%s", state.detailsModalCode.c_str());
+            ImGui::EndChild();
+            ImGui::PopStyleColor();
+            if (state.codeFont)
+                ImGui::PopFont();
+        }
+
+        ImGui::EndChild();
+        ImGui::Separator();
+
+        if (ImGui::Button("Copy Text", ImVec2(105.0f * s, 0.0f)))
+        {
+            std::string fullCopy = state.detailsModalBody;
+            if (!state.detailsModalCode.empty())
+                fullCopy += "\n\n" + state.detailsModalCode;
+            ImGui::SetClipboardText(fullCopy.c_str());
+        }
+
+        if (!state.detailsModalDocUrl.empty())
+        {
+            ImGui::SameLine();
+            if (ImGui::Button("Open Docs", ImVec2(105.0f * s, 0.0f)))
+                SDL_OpenURL(state.detailsModalDocUrl.c_str());
+        }
+
+        float closeW = 90.0f * s;
+        ImGui::SameLine(ImGui::GetWindowWidth() - closeW - 16.0f * s);
+        if (ImGui::Button("Close", ImVec2(closeW, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
+        {
+            state.detailsModalOpen = false;
+            ImGui::CloseCurrentPopup();
+        }
+
+        ImGui::EndPopup();
+    }
+
+    ImGui::PopStyleVar(4);
+    if (!open)
+        state.detailsModalOpen = false;
+}
+
 #pragma endregion
 
 #pragma region Main Render & Lifecycle
@@ -1332,7 +1523,7 @@ void renderEditorUI(EditorState& state)
     state.fieldPopup.pillClickedThisFrame = false;
 
     ImGuiIO& io = ImGui::GetIO();
-    bool anyModalOpen = state.settingsModalOpen || state.welcomeModalOpen || state.unsavedModalOpen ||
+    bool anyModalOpen = state.settingsModalOpen || state.welcomeModalOpen || state.unsavedModalOpen || state.detailsModalOpen ||
                         (state.setupDownload.mode != SetupPlaqueMode::None);
 
     // Global project shortcuts (Ctrl+S, Ctrl+Shift+S, Ctrl+O, Ctrl+N, Ctrl+R)
@@ -1462,7 +1653,7 @@ void renderEditorUI(EditorState& state)
             {
                 editBlock->slots[state.editingArgumentIndex].shadowLiteral = editBlock->slots[state.editingArgumentIndex].literal;
                 editBlock->label = buildBlockCode(getBlockDisplayFormat(state, *editBlock), collectSlotTexts(state, editBlock->slots));
-                editBlock->partsNeedToUpdate = true;
+                markBlockAndAncestorsDirty(state, editBlock->id);
                 markCodeNeedToUpdate(state);
             }
 
@@ -1509,6 +1700,7 @@ void renderEditorUI(EditorState& state)
     drawUnsavedChangesModal(state);
     drawSettingsModal(state);
     drawSetupPlaqueModal(state);
+    drawStatusDetailsModal(state);
 }
 
 void cleanupEditor(EditorState& state)

@@ -40,6 +40,8 @@ namespace
 		PFNGLUNIFORM1FPROC          Uniform1f = nullptr;
 		PFNGLUNIFORM2FPROC          Uniform2f = nullptr;
 		PFNGLUNIFORM4FPROC          Uniform4f = nullptr;
+		PFNGLUNIFORM2FVPROC         Uniform2fv = nullptr;
+		PFNGLUNIFORM4FVPROC         Uniform4fv = nullptr;
 		PFNGLGENVERTEXARRAYSPROC    GenVertexArrays = nullptr;
 		PFNGLBINDVERTEXARRAYPROC    BindVertexArray = nullptr;
 		PFNGLDELETEVERTEXARRAYSPROC DeleteVertexArrays = nullptr;
@@ -79,6 +81,8 @@ namespace
 			loadProc(gGl.Uniform1f, "glUniform1f") &&
 			loadProc(gGl.Uniform2f, "glUniform2f") &&
 			loadProc(gGl.Uniform4f, "glUniform4f") &&
+			loadProc(gGl.Uniform2fv, "glUniform2fv") &&
+			loadProc(gGl.Uniform4fv, "glUniform4fv") &&
 			loadProc(gGl.GenVertexArrays, "glGenVertexArrays") &&
 			loadProc(gGl.BindVertexArray, "glBindVertexArray") &&
 			loadProc(gGl.DeleteVertexArrays, "glDeleteVertexArrays");
@@ -202,6 +206,10 @@ bool BlockCanvasRenderer::init()
 	uColor 		 = GL_CALL(GetUniformLocation)(program, "uColor");
 	uAccentColor = GL_CALL(GetUniformLocation)(program, "uAccentColor");
 	uBlockKind 	 = GL_CALL(GetUniformLocation)(program, "uBlockKind");
+	uBranchBars   = GL_CALL(GetUniformLocation)(program, "uBranchBars");
+	uBranchMouths = GL_CALL(GetUniformLocation)(program, "uBranchMouths");
+	uBranchCount  = GL_CALL(GetUniformLocation)(program, "uBranchCount");
+	uValueShape   = GL_CALL(GetUniformLocation)(program, "uValueShape");
 	uRadius 	 = GL_CALL(GetUniformLocation)(program, "uRadius");
 	uFillet 	 = GL_CALL(GetUniformLocation)(program, "uFillet");
 	uZoom 		 = GL_CALL(GetUniformLocation)(program, "uZoom");
@@ -253,7 +261,7 @@ void BlockCanvasRenderer::drawItem(const SdfDrawCallbackData& data, const ImVec4
 	glScissor(clipX0, data.fbHeight - clipY1, scissorW, scissorH);
 
 	const SdfBlockDrawItem& it = data.item;
-	float pad = (it.isSnapBar ? 14.0f : 22.0f) * it.zoom;
+	float pad = (it.isSnapBar ? 14.0f : (it.blockKind == 4 ? 6.0f : 22.0f)) * it.zoom;
 	ImVec4 quadRect(it.bodyRect.x - pad, it.bodyRect.y - pad, it.bodyRect.z + pad, it.bodyRect.w + pad);
 
 	GL_CALL(UseProgram)(program);
@@ -267,10 +275,17 @@ void BlockCanvasRenderer::drawItem(const SdfDrawCallbackData& data, const ImVec4
 	GL_CALL(Uniform4f)(uHeaderRect, it.headerRect.x, it.headerRect.y, it.headerRect.z, it.headerRect.w);
 	GL_CALL(Uniform4f)(uSpineRect, it.spineRect.x, it.spineRect.y, it.spineRect.z, it.spineRect.w);
 	GL_CALL(Uniform4f)(uFooterRect, it.footerRect.x, it.footerRect.y, it.footerRect.z, it.footerRect.w);
+
+	int count = std::clamp(it.branchCount, 1, kMaxSdfBranches);
+	GL_CALL(Uniform1i)(uBranchCount, count);
+	GL_CALL(Uniform4fv)(uBranchBars,   count, &it.branchBars[0].x);
+	GL_CALL(Uniform2fv)(uBranchMouths, count, &it.branchMouths[0].x);
+
 	GL_CALL(Uniform4f)(uColor, it.color.x, it.color.y, it.color.z, it.color.w);
 	GL_CALL(Uniform4f)(uAccentColor, it.accentColor.x, it.accentColor.y, it.accentColor.z, it.accentColor.w);
 
 	GL_CALL(Uniform1i)(uBlockKind, it.blockKind);
+	GL_CALL(Uniform1i)(uValueShape, it.valueShape);
 	GL_CALL(Uniform1f)(uRadius, it.cornerRadius);
 	GL_CALL(Uniform1f)(uFillet, it.filletRadius);
 	GL_CALL(Uniform1f)(uZoom, it.zoom);

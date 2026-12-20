@@ -6,9 +6,13 @@ uniform vec4  uBodyRect;
 uniform vec4  uHeaderRect;
 uniform vec4  uSpineRect;
 uniform vec4  uFooterRect;
+uniform vec4  uBranchBars[16];    // Divider bars for branches 1..N-1 (uBranchBars[0] unused)
+uniform vec2  uBranchMouths[16];  // x = mouthTopY, y = mouthBotY for each branch 0..N-1
+uniform int   uBranchCount;
 uniform vec4  uColor;
 uniform vec4  uAccentColor;
-uniform int   uBlockKind; // 0 = Statement, 1 = Container, 2 = Hat
+uniform int   uBlockKind;   // 0 = Statement, 1 = Container, 2 = Hat, 3 = Cap, 4 = Reporter
+uniform int   uValueShape;  // 0 = Capsule (Number), 1 = Hexagon (Bool), 2 = String, 3 = Color, 4 = Octagon (Vec/Struct), 5 = Tag (Resource/List)
 uniform float uRadius;
 uniform float uFillet;
 uniform float uZoom;
@@ -36,6 +40,41 @@ float sdBoxRect(vec2 point, vec4 rect, float radius)
     float safeR   = min(radius, min(halfSize.x, halfSize.y));
     vec2 q        = abs(point - center) - halfSize + safeR;
     return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - safeR;
+}
+
+// Pointed horizontal hexagon SDF for Boolean blocks < ... >
+float sdPointedHex(vec2 point, vec4 rect)
+{
+    vec2 center = 0.5 * (rect.xy + rect.zw);
+    vec2 hs     = max(0.5 * (rect.zw - rect.xy) - 0.6 * uZoom, vec2(1.0));
+    float tip   = min(hs.y * 0.85, hs.x * 0.45);
+    vec2 q      = abs(point - center);
+
+    vec2 a = vec2(hs.x - tip, hs.y);
+    vec2 b = vec2(hs.x, 0.0);
+    float dTop  = sdSegment(q, vec2(0.0, hs.y), a);
+    float dDiag = sdSegment(q, a, b);
+
+    bool inside = (q.y < hs.y) && (dot(q - a, vec2(hs.y, tip)) < 0.0);
+    return (inside ? -1.0 : 1.0) * min(dTop, dDiag) - 0.6 * uZoom;
+}
+
+// Beveled octagon SDF for Vector / Struct / Resource chips
+float sdChamferBox(vec2 point, vec4 rect, float cut)
+{
+    vec2 center = 0.5 * (rect.xy + rect.zw);
+    vec2 hs     = max(0.5 * (rect.zw - rect.xy) - 0.5 * uZoom, vec2(1.0));
+    float c     = min(cut, min(hs.x, hs.y) * 0.72);
+    vec2 q      = abs(point - center);
+
+    vec2 a = vec2(hs.x - c, hs.y);
+    vec2 b = vec2(hs.x, hs.y - c);
+    float dTop   = sdSegment(q, vec2(0.0, hs.y), a);
+    float dDiag  = sdSegment(q, a, b);
+    float dRight = sdSegment(q, b, vec2(hs.x, 0.0));
+
+    bool inside = (q.x < hs.x) && (q.y < hs.y) && ((q.x + q.y) < (hs.x + hs.y - c));
+    return (inside ? -1.0 : 1.0) * min(dTop, min(dDiag, dRight)) - 0.5 * uZoom;
 }
 
 // Symmetric trapezoid SDF for crisp Blockly puzzle tabs & sockets :3
@@ -66,6 +105,22 @@ float opSmoothSubtract(float d1, float d2, float k)
 
 float sdShape(vec2 p)
 {
+    if (uBlockKind == 4) // Typed Reporter / Value Pill (no top/bottom puzzle tabs)
+    {
+        float halfH = 0.5 * (uBodyRect.w - uBodyRect.y);
+        if (uValueShape == 1) // Boolean < >
+            return sdPointedHex(p, uBodyRect);
+        if (uValueShape == 2) // String [ ]
+            return sdBoxRect(p, uBodyRect, 3.0 * uZoom);
+        if (uValueShape == 3) // Color [ ■ ]
+            return sdBoxRect(p, uBodyRect, min(7.0 * uZoom, halfH));
+        if (uValueShape == 4) // Vector / Struct Octagon
+            return sdChamferBox(p, uBodyRect, min(halfH * 0.55, 8.5 * uZoom));
+        if (uValueShape == 5) // Resource / List Tag
+            return sdChamferBox(p, uBodyRect, min(halfH * 0.72, 10.5 * uZoom));
+        return sdBoxRect(p, uBodyRect, halfH); // 0 = Number Capsule ( )
+    }
+
     float r1Tab        = 14.01 * uZoom;
     float r1Sock       = 10.62 * uZoom;
     float r2           = 6.5   * uZoom;
@@ -79,32 +134,45 @@ float sdShape(vec2 p)
     float topY  = 0.0;
     float botY  = 0.0;
 
-    if (uBlockKind == 0) // Statement
+    if (uBlockKind == 0 || uBlockKind == 3) // Statement or Cap
     {
         d     = sdBoxRect(p, uBodyRect, 0.0);
         leftX = uBodyRect.x;
         topY  = uBodyRect.y;
         botY  = uBodyRect.w;
     }
-    else if (uBlockKind == 1) // Container
+    else if (uBlockKind == 1) // Container (supports 1..16 E-shape branches)
     {
         leftX = uHeaderRect.x;
         topY  = uHeaderRect.y;
         botY  = uFooterRect.w;
 
-        vec4 fullBox = vec4(leftX, topY, uHeaderRect.z, botY);
-        float dOuter = sdBoxRect(p, fullBox, 0.0);
+        float spineW = uSpineRect.z - uSpineRect.x;
 
-        float spineW   = uSpineRect.z - uSpineRect.x;
-        vec4 mouthRect = vec4(leftX + spineW, uHeaderRect.w, uHeaderRect.z + 24.0 * uZoom, uFooterRect.y);
-        float dMouth   = sdBoxRect(p, mouthRect, 0.0);
-        d = max(dOuter, -dMouth);
+        d = sdBoxRect(p, uHeaderRect, 0.0);
+        d = min(d, sdBoxRect(p, uSpineRect, 0.0));
+        d = min(d, sdBoxRect(p, uFooterRect, 0.0));
 
-        float dInnerTab = sdTrapezoid(p - vec2(leftX + spineW + notchX, uHeaderRect.w - 0.4 * uZoom), r1Tab, r2, tabHe);
-        d = opSmoothUnion(d, dInnerTab, cornerSmooth);
+        for (int i = 1; i < 16; i++)
+        {
+            if (i >= uBranchCount)
+                break;
+            d = min(d, sdBoxRect(p, uBranchBars[i], 0.0));
+        }
 
-        float dFooterSocket = sdTrapezoid(p - vec2(leftX + spineW + notchX, uFooterRect.y + 2.4 * uZoom), r1Sock, r2, sockHe);
-        d = opSmoothSubtract(d, dFooterSocket, cornerSmooth);
+        for (int i = 0; i < 16; i++)
+        {
+            if (i >= uBranchCount)
+                break;
+            float mTop = uBranchMouths[i].x;
+            float mBot = uBranchMouths[i].y;
+
+            float dInnerTab = sdTrapezoid(p - vec2(leftX + spineW + notchX, mTop - 0.4 * uZoom), r1Tab, r2, tabHe);
+            d = opSmoothUnion(d, dInnerTab, cornerSmooth);
+
+            float dMouthSocket = sdTrapezoid(p - vec2(leftX + spineW + notchX, mBot + 2.4 * uZoom), r1Sock, r2, sockHe);
+            d = opSmoothSubtract(d, dMouthSocket, cornerSmooth);
+        }
     }
     else // Hat ("On launch" -- rounded arch top, NO top socket! :3)
     {
@@ -121,11 +189,14 @@ float sdShape(vec2 p)
         d = opSmoothUnion(d, dArch, 2.0 * uZoom);
     }
 
-    // Bottom puzzle tab protruding down from bottom edge
-    float dBotTab = sdTrapezoid(p - vec2(leftX + notchX, botY - 0.4 * uZoom), r1Tab, r2, tabHe);
-    d = opSmoothUnion(d, dBotTab, cornerSmooth);
+    // Bottom puzzle tab (Statement, Container, Hat; Caps have NO bottom tab!)
+    if (uBlockKind != 3)
+    {
+        float dBotTab = sdTrapezoid(p - vec2(leftX + notchX, botY - 0.4 * uZoom), r1Tab, r2, tabHe);
+        d = opSmoothUnion(d, dBotTab, cornerSmooth);
+    }
 
-    // Top puzzle socket (Statements & Containers only; Hats never snap below!)
+    // Top puzzle socket (Statements, Containers & Caps; Hats never snap below!)
     if (uBlockKind != 2)
     {
         float dTopSocket = sdTrapezoid(p - vec2(leftX + notchX, topY + 2.4 * uZoom), r1Sock, r2, sockHe);
@@ -137,7 +208,6 @@ float sdShape(vec2 p)
 
 void main()
 {
-    // Traces the exact 2.2px-thick empty moat between blocks
     if (uIsSnapBar > 0.5)
     {
         float x0    = uBodyRect.x + 1.2 * uZoom;
@@ -158,7 +228,6 @@ void main()
                       min(sdSegment(vPixelPos, p3, p4),
                           sdSegment(vPixelPos, p4, p5)))));
 
-        // Trim rounded segment caps cleanly at [x0, x1] so ends stay flush with the top block!
         float dSnap  = max(dLine - 1.1 * uZoom, max(x0 - vPixelPos.x, vPixelPos.x - x1));
         float aaSnap = max(fwidth(dSnap), 0.75);
         float fill   = smoothstep(aaSnap, -aaSnap, dSnap);
@@ -170,7 +239,6 @@ void main()
     float d  = sdShape(vPixelPos);
     float aa = max(fwidth(d), 0.75);
 
-    // Hover/selection outline
     float bodyMask    = smoothstep(aa, -aa, d);
     float borderThick = (uSelected > 0.5) ? (1.6 * uZoom) : ((uHovered > 0.5) ? (1.0 * uZoom) : 0.0);
     float borderMask  = (borderThick > 0.0) ? (smoothstep(aa, -aa, abs(d) - borderThick) * bodyMask) : 0.0;
