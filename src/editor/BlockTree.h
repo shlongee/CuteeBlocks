@@ -74,6 +74,8 @@ void measureBlockParts(const EditorState& state, Block& b, ImFont* blockFont);
 std::vector<std::string> collectDeclaredVariables(const EditorState& state);
 std::vector<std::string> collectDeclaredFunctions(const EditorState& state);
 std::vector<std::string> collectDeclaredTypes(const EditorState& state);
+// Collect only context-suitable chips for `field` (vars, assign_vars, lists, structs, colors, funcs, types, or none)
+std::vector<std::string> collectSuggestionsForField(const EditorState& state, const FieldSpec& field);
 
 #pragma endregion
 

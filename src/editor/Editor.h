@@ -6,6 +6,7 @@
 #include "CuteeUtils.h"
 #include "CuteeTheme.h"
 #include "ProjectIO.h"
+#include "Tutorial.h"
 #include "Packs.h"
 #include "VirtualInputs.h"
 #include <SDL3/SDL.h>
@@ -41,6 +42,7 @@ struct Block
 
     // --- Editable arguments & cached text layout ---
     std::string codeFormat;                    // Format string with "{}" slots, e.g. "DrawCircle({}, {}, {}, {});"
+    std::string cppFormat;                     // Optional C++ code template (uses codeFormat when empty)
     std::vector<std::string> arguments;        // Current text inside each "{}" slot
     std::vector<std::string> staticParts;      // Fixed text pieces around "{}" (always arguments.size() + 1)
     std::vector<float> staticLocalX;           // X offset for each static text piece (at zoom = 1.0)
@@ -243,12 +245,25 @@ struct EditorState
 
     // --- Main Window, Settings & Custom Theme ---
     SDL_Window* mainWindow = nullptr;
+    bool hasSavedWindowPlacement = false;
+    int  savedWindowX = 0;
+    int  savedWindowY = 0;
+    int  savedWindowW = 1280;
+    int  savedWindowH = 720;
+    bool savedWindowMaximized = true; // First-ever launch starts maximized
+
     CuteeThemeState theme;
     bool showCanvasGrid = true;
     std::string lastProjectPath;
     bool settingsModalOpen = false;
+    bool settingsJustOpened = false;
+    bool hasSavedSettingsWindow = false;
+    ImVec2 settingsWinPos{};
+    ImVec2 settingsWinSize{};
+    int    settingsActiveTab = 0;
+    float  settingsGeneralScrollY = 0.0f;
+    float  settingsColorsScrollY  = 0.0f;
     std::string themeColorSearch;
-
     enum class PendingThemeDialog { None, Import, Export };
     SDL_Mutex* themeDialogMutex = nullptr;
     PendingThemeDialog pendingThemeAction = PendingThemeDialog::None;
@@ -270,6 +285,10 @@ struct EditorState
     SDL_Mutex* projectDialogMutex = nullptr;
     PendingProjectDialog pendingProjectAction = PendingProjectDialog::None;
     std::string pendingProjectPath;
+
+    // --- Onboarding Tutorial ---
+    bool tutorialCompleted = false;
+    TutorialState tutorial;
 };
 
 #pragma endregion

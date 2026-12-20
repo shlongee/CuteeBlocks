@@ -52,6 +52,8 @@ static void initPopupSelectionForActiveArg(EditorState& state, int blockId, int 
         state.fieldPopup.selAnchor = 0;
         state.fieldPopup.cursorPos = len;
     }
+    state.fieldPopup.filterTokenStart =
+        (len == 0 || state.fieldPopup.cursorPos != state.fieldPopup.selAnchor) ? 0 : -1;
     state.fieldPopup.lastEditTime = ImGui::GetTime();
 }
 
@@ -966,16 +968,16 @@ static void drawScriptTabBar(EditorState& state)
 {
     const CuteeColors& tc = state.theme.colors;
     float s = ImGui::GetStyle().FontScaleDpi;
-    float tabBarH = ImGui::GetFrameHeight() + 8.0f * s;
+    float tabBarH = ImGui::GetFrameHeight() + 6.0f * s;
 
     ImGui::PushStyleColor(ImGuiCol_ChildBg, tc.panelHeaderBg);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f * s, 4.0f * s));
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f * s, 0.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10.0f * s, 4.0f * s));
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f * s);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,   ImVec2(0.0f, 0.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,  ImVec2(12.0f * s, 0.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.0f);
 
     ImGui::BeginChild("##ScriptTabBar", ImVec2(0.0f, tabBarH), false,
-        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 
     if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem))
     {
@@ -988,26 +990,25 @@ static void drawScriptTabBar(EditorState& state)
         }
     }
 
-    static int  prevActiveTabId = -1;
-    static int    dragHoverTabId     = -1;
-    static double dragHoverStartTime = 0.0;
-    int           hoveredOtherTabId  = -1;
-    int           dragSwitchTabId    = -1;
-    static bool tabRenameJustStarted = false;
-    static int  contextTabId = -1;
-    bool activeTabChangedExternally = (state.activeTabId != prevActiveTabId);
+    static int    prevActiveTabId      = -1;
+    static bool   tabRenameJustStarted = false;
+    static int    contextTabId         = -1;
+    static int    dragHoverTabId       = -1;
+    static double dragHoverStartTime   = 0.0;
+    bool activeTabChangedExternally    = (state.activeTabId != prevActiveTabId);
 
-    // Collect actions during the loop and run them after so IDs and state.tabs stay valid
-    int  switchToTabId = -1;
-    int  startRenameTabId = -1;
-    int  closeTabId = -1;
-    int  commitRenameId = -1;
-    bool cancelRename = false;
-    bool createNewTab = false;
+    int  switchToTabId       = -1;
+    int  startRenameTabId    = -1;
+    int  closeTabId          = -1;
+    int  commitRenameId      = -1;
+    bool cancelRename        = false;
+    bool createNewTab        = false;
     bool openTabContextPopup = false;
+    int  hoveredOtherTabId   = -1;
+    int  dragSwitchTabId     = -1;
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    float btnH = ImGui::GetFontSize() + 8.0f * s;
+    float btnH = tabBarH;
 
     for (size_t i = 0; i < state.tabs.size(); i++)
     {
@@ -1028,6 +1029,7 @@ static void drawScriptTabBar(EditorState& state)
                 ImGui::CalcTextSize(state.tabRenameBuffer.c_str()).x + 28.0f * s,
                 84.0f * s, 220.0f * s
             );
+            ImGui::SetCursorPosY((tabBarH - ImGui::GetFrameHeight()) * 0.5f);
             ImGui::SetNextItemWidth(editW);
             if (justStarted)
                 ImGui::SetKeyboardFocusHere();
@@ -1046,10 +1048,10 @@ static void drawScriptTabBar(EditorState& state)
         }
         else
         {
-            ImGui::PushStyleColor(ImGuiCol_Button, isActive ? tc.tabSelected : tc.tabBg);
+            ImGui::PushStyleColor(ImGuiCol_Button,        isActive ? tc.tabSelected : tc.tabBg);
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, tc.tabHovered);
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive, tc.tabSelected);
-            ImGui::PushStyleColor(ImGuiCol_Text, isActive ? tc.panelHeaderText : tc.textDisabled);
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive,  tc.tabSelected);
+            ImGui::PushStyleColor(ImGuiCol_Text,          isActive ? tc.panelHeaderText : tc.textDisabled);
 
             std::string btnLabel = tab.name + "###TabBtn_" + std::to_string(tab.id);
             if (ImGui::Button(btnLabel.c_str(), ImVec2(0.0f, btnH)) && state.draggedId == -1)
@@ -1057,37 +1059,39 @@ static void drawScriptTabBar(EditorState& state)
 
             ImGui::PopStyleColor(4);
 
+            ImVec2 bMin = ImGui::GetItemRectMin();
+            ImVec2 bMax = ImGui::GetItemRectMax();
+
+            // Subtle 1px divider between rectangular tabs
+            dl->AddLine(ImVec2(bMax.x - 0.5f, bMin.y), ImVec2(bMax.x - 0.5f, bMax.y), vec4ToU32(tc.border), 1.0f);
+
+            if (isActive)
+            {
+                dl->AddLine(ImVec2(bMin.x, bMax.y - 1.5f * s),
+                            ImVec2(bMax.x, bMax.y - 1.5f * s),
+                            vec4ToU32(tc.accent), 2.0f * s);
+
+                if (activeTabChangedExternally)
+                    ImGui::SetScrollHereX(0.5f);
+            }
+
             if (state.draggedId != -1 && !isActive &&
                 ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem))
             {
                 hoveredOtherTabId = tab.id;
-                ImVec2 bMin = ImGui::GetItemRectMin();
-                ImVec2 bMax = ImGui::GetItemRectMax();
-                dl->AddRect(bMin, bMax, vec4ToU32(tc.accent), 4.0f * s, 0, 1.5f * s);
-            }
-
-            if (isActive)
-            {
-                ImVec2 bMin = ImGui::GetItemRectMin();
-                ImVec2 bMax = ImGui::GetItemRectMax();
-                dl->AddLine(ImVec2(bMin.x + 2.0f * s, bMax.y - 1.0f),
-                    ImVec2(bMax.x - 2.0f * s, bMax.y - 1.0f),
-                    vec4ToU32(tc.accent), 2.0f * s);
-
-                if (activeTabChangedExternally)
-                    ImGui::SetScrollHereX(0.5f);
+                dl->AddRect(bMin, bMax, vec4ToU32(tc.accent), 0.0f, 0, 1.5f * s);
             }
 
             if (ImGui::IsItemHovered())
             {
                 if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
                 {
-                    switchToTabId = tab.id;
+                    switchToTabId    = tab.id;
                     startRenameTabId = tab.id;
                 }
                 else if (ImGui::IsMouseClicked(ImGuiMouseButton_Right))
                 {
-                    contextTabId = tab.id;
+                    contextTabId        = tab.id;
                     openTabContextPopup = true;
                 }
                 else if (ImGui::IsMouseClicked(ImGuiMouseButton_Middle) && state.tabs.size() > 1)
@@ -1100,7 +1104,6 @@ static void drawScriptTabBar(EditorState& state)
         ImGui::PopID();
     }
 
-    // Open popup outside PushID(tab.id) so it matches BeginPopup("##TabContextMenu") below
     if (openTabContextPopup)
         ImGui::OpenPopup("##TabContextMenu");
 
@@ -1108,13 +1111,13 @@ static void drawScriptTabBar(EditorState& state)
     {
         if (dragHoverTabId != hoveredOtherTabId)
         {
-            dragHoverTabId = hoveredOtherTabId;
+            dragHoverTabId     = hoveredOtherTabId;
             dragHoverStartTime = ImGui::GetTime();
         }
         else if (ImGui::GetTime() - dragHoverStartTime >= 0.20)
         {
             dragSwitchTabId = hoveredOtherTabId;
-            dragHoverTabId = -1;
+            dragHoverTabId  = -1;
         }
     }
     else
@@ -1136,20 +1139,25 @@ static void drawScriptTabBar(EditorState& state)
         }
     }
 
-    // "+" New Script Tab button
+    // "+" New Script Tab rectangular button
     ImGui::SameLine();
-    ImGui::PushStyleColor(ImGuiCol_Button, tc.tabBg);
+    ImGui::PushStyleColor(ImGuiCol_Button,        tc.tabBg);
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, tc.tabHovered);
     if (ImGui::Button("+##AddScriptTab", ImVec2(btnH, btnH)))
         createNewTab = true;
     ImGui::PopStyleColor(2);
+    {
+        ImVec2 pMax = ImGui::GetItemRectMax();
+        ImVec2 pMin = ImGui::GetItemRectMin();
+        dl->AddLine(ImVec2(pMax.x - 0.5f, pMin.y), ImVec2(pMax.x - 0.5f, pMax.y), vec4ToU32(tc.border), 1.0f);
+    }
 
     if (ImGui::IsItemHovered())
     {
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f * s, 7.0f * s));
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,    ImVec2(10.0f * s, 7.0f * s));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,   6.0f);
         ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f * s, 5.0f * s));
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,      ImVec2(8.0f * s, 5.0f * s));
         if (ImGui::BeginItemTooltip())
         {
             ImGui::TextUnformatted("New Script Tab");
@@ -1158,7 +1166,6 @@ static void drawScriptTabBar(EditorState& state)
         ImGui::PopStyleVar(4);
     }
 
-    // Deferred tab actions
     if (commitRenameId != -1)
     {
         renameScriptTab(state, commitRenameId, state.tabRenameBuffer);
@@ -1180,9 +1187,9 @@ static void drawScriptTabBar(EditorState& state)
         if (const ScriptTab* t = findTabById(state, startRenameTabId))
         {
             stopEditingArgument(state);
-            state.renamingTabId = startRenameTabId;
+            state.renamingTabId   = startRenameTabId;
             state.tabRenameBuffer = t->name;
-            tabRenameJustStarted = true;
+            tabRenameJustStarted  = true;
         }
     }
 
@@ -1198,11 +1205,10 @@ static void drawScriptTabBar(EditorState& state)
         createScriptTab(state);
     }
 
-    // Right-click menu for a script tab
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f * s, 8.0f * s));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,    ImVec2(10.0f * s, 8.0f * s));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,   6.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(12.0f * s, 6.0f * s));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,      ImVec2(12.0f * s, 6.0f * s));
     if (ImGui::BeginPopup("##TabContextMenu"))
     {
         int tabIdx = -1;
@@ -1226,9 +1232,9 @@ static void drawScriptTabBar(EditorState& state)
             if (ImGui::MenuItem("Rename", "Double-Click"))
             {
                 stopEditingArgument(state);
-                state.renamingTabId = ctxTab.id;
+                state.renamingTabId   = ctxTab.id;
                 state.tabRenameBuffer = ctxTab.name;
-                tabRenameJustStarted = true;
+                tabRenameJustStarted  = true;
             }
             if (ImGui::MenuItem("Duplicate Tab"))
             {
@@ -1258,12 +1264,13 @@ static void drawScriptTabBar(EditorState& state)
     }
     ImGui::PopStyleVar(4);
 
-    // Bottom separator line separating the tab strip from the canvas
+    // Bottom separator right along the bottom edge of the rectangular tabs
     ImVec2 barPos = ImGui::GetWindowPos();
-    ImVec2 barSz = ImGui::GetWindowSize();
+    ImVec2 barSz  = ImGui::GetWindowSize();
+    state.tutorial.scriptTabBarRect = ImVec4(barPos.x, barPos.y, barPos.x + barSz.x, barPos.y + barSz.y);
     dl->AddLine(ImVec2(barPos.x, barPos.y + barSz.y - 0.5f),
-        ImVec2(barPos.x + barSz.x, barPos.y + barSz.y - 0.5f),
-        vec4ToU32(tc.border), 1.0f);
+                ImVec2(barPos.x + barSz.x, barPos.y + barSz.y - 0.5f),
+                vec4ToU32(tc.border), 1.0f);
 
     prevActiveTabId = state.activeTabId;
 
@@ -1286,6 +1293,13 @@ void drawBlockCanvasWindow(EditorState& state)
 
     state.canvasOrigin = ImGui::GetCursorScreenPos();
     state.canvasSize = ImGui::GetContentRegionAvail();
+
+    state.tutorial.canvasRect = ImVec4(
+        state.canvasOrigin.x,
+        state.canvasOrigin.y,
+        state.canvasOrigin.x + state.canvasSize.x,
+        state.canvasOrigin.y + state.canvasSize.y
+    );
 
     // Measure any block whose argument text changed BEFORE laying out stacks so hitboxes stay accurate
     bool anyResized = false;

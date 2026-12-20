@@ -4,7 +4,20 @@
   "maxBlockUndoSteps": 100,
   "maxTextUndoSteps": 50,
   "mouseInputsEnabled": true,
+  "settingsActiveTab": 0,
+  "settingsColorsScrollY": 0.0,
+  "settingsGeneralScrollY": 0.0,
+  "settingsWinH": 700.0,
+  "settingsWinW": 750.0,
+  "settingsWinX": 1100.0,
+  "settingsWinY": 190.0,
   "showCanvasGrid": true,
   "templateScale": 1.0,
-  "themePreset": "twilight_dark"
+  "themePreset": "twilight_dark",
+  "tutorialCompleted": true,
+  "windowH": 900,
+  "windowMaximized": true,
+  "windowW": 1600,
+  "windowX": 80,
+  "windowY": 60
 }

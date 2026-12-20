@@ -79,6 +79,23 @@ static std::vector<TopLevelNodeRef> getSortedTopLevelNodes(const EditorState& st
     return nodes;
 }
 
+
+static void pushPrefixedLines(const std::string& pad, const std::string& text, int blockId,
+    std::vector<std::string>& outLines, std::vector<int>& outIds)
+{
+    size_t start = 0;
+    while (start <= text.size())
+    {
+        size_t nl = text.find('\n', start);
+        std::string line = (nl == std::string::npos) ? text.substr(start) : text.substr(start, nl - start);
+        outLines.push_back(pad + line);
+        outIds.push_back(blockId);
+        if (nl == std::string::npos)
+            break;
+        start = nl + 1;
+    }
+}
+
 // Emits a single top-level declaration (or a full inner chain if followNext == true)
 static void collectCodeLinesDepth(const EditorState& state, int startId, int indent, bool followNext,
     std::vector<std::string>& outLines, std::vector<int>& outIds, int depth, int maxDepth)
@@ -101,21 +118,19 @@ static void collectCodeLinesDepth(const EditorState& state, int startId, int ind
             continue;
         }
 
+        std::string emitSrc = b->cppFormat.empty() ? b->label : buildBlockCode(b->cppFormat, b->arguments);
         if (b->kind == BlockKind::Container)
         {
-            outLines.push_back(pad + b->label + b->blockOpen);
-            outIds.push_back(b->id);
+            pushPrefixedLines(pad, emitSrc + b->blockOpen, b->id, outLines, outIds);
 
             if (b->firstChildId != -1)
                 collectCodeLinesDepth(state, b->firstChildId, indent + 1, true, outLines, outIds, depth + 1, maxDepth);
 
-            outLines.push_back(pad + b->blockClose);
-            outIds.push_back(b->id);
+            pushPrefixedLines(pad, b->blockClose, b->id, outLines, outIds);
         }
         else
         {
-            outLines.push_back(pad + b->label);
-            outIds.push_back(b->id);
+            pushPrefixedLines(pad, emitSrc, b->id, outLines, outIds);
         }
 
         if (!followNext)

@@ -553,6 +553,7 @@
       "defaultArguments": [ "coinX", "60", "740" ],
       "fields": [
         {
+          "suggest": "assign_vars",
           "kind": "variable",
           "label": "Target Variable"
         },
@@ -1005,6 +1006,7 @@
       "defaultArguments": [ "ghostCol", "MAGENTA", "0.5f" ],
       "fields": [
         {
+          "suggest": "vars",
           "kind": "variable",
           "label": "Color Var",
           "declaresVar": true
@@ -1161,7 +1163,7 @@
       "order": 620,
       "color": "#34C175",
       "codeFormat": "DrawCircle({}, {}, {}, {});",
-      "defaultArguments": [ "x", "225", "40", "MAGENTA" ],
+      "defaultArguments": [ "400", "225", "40", "MAGENTA" ],
       "fields": [
         {
           "kind": "number",
@@ -1787,6 +1789,7 @@
           "label": "Label"
         },
         {
+          "suggest": "vars",
           "kind": "variable",
           "label": "Int Variable"
         },
@@ -1825,6 +1828,7 @@
           "label": "Label"
         },
         {
+          "suggest": "vars",
           "kind": "variable",
           "label": "Float Variable"
         },

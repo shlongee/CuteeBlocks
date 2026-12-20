@@ -89,6 +89,7 @@ struct BlockTemplate
 	std::string packId;
 	std::string category;
 	std::string codeFormat;
+	std::string cppFormat; // Optional multi-line C++ emit template (uses codeFormat when empty)
 	std::vector<std::string> defaultArguments;
 	std::vector<FieldSpec> fields;
 	std::string info;

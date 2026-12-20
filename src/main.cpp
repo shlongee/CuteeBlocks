@@ -20,6 +20,7 @@
 #include "EditorUI.h"
 #include "ProjectIO.h"
 #include "Settings.h"
+#include <algorithm>
 #include <cstddef>
 #include <cstring>
 #include <string>
@@ -61,6 +62,52 @@ static ImFont* addEmbeddedImGuiFont(ImGuiIO& io, const unsigned char* data, std:
     cfg.FontDataOwnedByAtlas = true;
     cfg.RasterizerMultiply = 1.25f;
     return io.Fonts->AddFontFromMemoryTTF(copy, int(size), pxSize, &cfg);
+}
+
+// Makes sure a saved window rectangle still appears on a connected monitor (e.g. if an external screen was unplugged)
+static bool isWindowRectVisibleOnAnyDisplay(int x, int y, int w, int h)
+{
+    int count = 0;
+    SDL_DisplayID* displays = SDL_GetDisplays(&count);
+    if (!displays)
+        return false;
+
+    bool visible = false;
+    for (int i = 0; i < count; i++)
+    {
+        SDL_Rect bounds{};
+        if (SDL_GetDisplayBounds(displays[i], &bounds))
+        {
+            int ix0 = std::max(x, bounds.x);
+            int iy0 = std::max(y, bounds.y);
+            int ix1 = std::min(x + w, bounds.x + bounds.w);
+            int iy1 = std::min(y + h, bounds.y + bounds.h);
+            if (ix1 - ix0 >= 60 && iy1 - iy0 >= 40)
+            {
+                visible = true;
+                break;
+            }
+        }
+    }
+    SDL_free(displays);
+    return visible;
+}
+
+static void trackWindowPlacement(EditorState& state)
+{
+    if (!state.mainWindow)
+        return;
+
+    SDL_WindowFlags flags = SDL_GetWindowFlags(state.mainWindow);
+    state.savedWindowMaximized = (flags & SDL_WINDOW_MAXIMIZED) != 0;
+
+    // Only overwrite saved non-maximized coordinates when window is in normal restored state
+    if (!(flags & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED)))
+    {
+        SDL_GetWindowPosition(state.mainWindow, &state.savedWindowX, &state.savedWindowY);
+        SDL_GetWindowSize(state.mainWindow, &state.savedWindowW, &state.savedWindowH);
+        state.hasSavedWindowPlacement = true;
+    }
 }
 
 #pragma endregion
@@ -105,16 +152,39 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[])
     if (dpiScale <= 0.0f)
         dpiScale = 1.0f;
 
+    loadAppSettings(app->state);
+
+    int initW = app->state.hasSavedWindowPlacement ? app->state.savedWindowW : int(1280 * dpiScale);
+    int initH = app->state.hasSavedWindowPlacement ? app->state.savedWindowH : int(720 * dpiScale);
+    bool startMaximized = !app->state.hasSavedWindowPlacement || app->state.savedWindowMaximized;
+
     SDL_WindowFlags winFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-    app->window = SDL_CreateWindow("CuteeBlocks!", int(1280 * dpiScale), int(720 * dpiScale), winFlags);
+    if (startMaximized)
+        winFlags |= SDL_WINDOW_MAXIMIZED;
+
+    app->window = SDL_CreateWindow("CuteeBlocks!", initW, initH, winFlags);
     if (!app->window)
     {
         SDL_Log("Window creation failed: %s", SDL_GetError());
         return SDL_APP_FAILURE;
     }
-    else
+    app->state.mainWindow = app->window;
+
+    if (app->state.hasSavedWindowPlacement &&
+        isWindowRectVisibleOnAnyDisplay(app->state.savedWindowX, app->state.savedWindowY, initW, initH))
     {
-        app->state.mainWindow = app->window;
+        SDL_SetWindowPosition(app->window, app->state.savedWindowX, app->state.savedWindowY);
+    }
+    if (startMaximized)
+        SDL_MaximizeWindow(app->window);
+
+    if (!app->state.hasSavedWindowPlacement)
+    {
+        app->state.savedWindowW = initW;
+        app->state.savedWindowH = initH;
+        app->state.savedWindowX = 80;
+        app->state.savedWindowY = 60;
+        app->state.hasSavedWindowPlacement = true;
     }
 
     app->glContext = SDL_GL_CreateContext(app->window);
@@ -135,13 +205,12 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[])
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.IniFilename = nullptr;
 
-    loadAppSettings(app->state);
     applyCuteeTheme(app->state, dpiScale);
 
     // First font added becomes ImGui's default UI font
-    app->state.uiFont = addEmbeddedImGuiFont(io, kUiFontTtf, kUiFontTtfSize, 16.0f);
-    app->state.blockFont = addEmbeddedImGuiFont(io, kNunitoTtf, kNunitoTtfSize, 16.0f);
-    app->state.codeFont = addEmbeddedImGuiFont(io, kJetBrainsMonoTtf, kJetBrainsMonoTtfSize, 15.0f);
+    app->state.uiFont    = addEmbeddedImGuiFont(io, kUiFontTtf,        kUiFontTtfSize,        16.0f);
+    app->state.blockFont = addEmbeddedImGuiFont(io, kNunitoTtf,        kNunitoTtfSize,        16.0f);
+    app->state.codeFont  = addEmbeddedImGuiFont(io, kJetBrainsMonoTtf, kJetBrainsMonoTtfSize, 15.0f);
 
     if (!ImGui_ImplSDL3_InitForOpenGL(app->window, app->glContext))
     {
@@ -162,7 +231,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[])
     std::string packWarning = loadBlockPacks(app->state.packs, app->state.blockTemplates);
     if (!packWarning.empty())
     {
-        app->state.buildStatusText = packWarning;
+        app->state.buildStatusText  = packWarning;
         app->state.buildStatusError = true;
     }
 
@@ -205,6 +274,8 @@ SDL_AppResult SDL_AppIterate(void* appstate)
 
     if (app->state.quitConfirmed)
         return SDL_APP_SUCCESS;
+
+    trackWindowPlacement(app->state);
 
     updateSetupPlaque(app->state);
 

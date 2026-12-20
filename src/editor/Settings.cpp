@@ -1,4 +1,4 @@
-// Settings.cpp : Persistent settings.json and shareable theme .json import/export via SDL3 file dialogs
+// Settings.cpp : Persistent settings.json (window placement, preferences, themes) and shareable theme .json dialogs
 
 #include "Settings.h"
 #include "CuteeTheme.h"
@@ -64,13 +64,29 @@ static void applyColorsFromJsonObject(const json& obj, CuteeColors& target)
 void loadAppSettings(EditorState& state)
 {
     // Always initialize clean defaults first
-    state.mouseInputsEnabled = true;
-    state.maxBlockUndoSteps = 100;
-    state.maxTextUndoSteps = 50;
-    state.showCanvasGrid = true;
-    state.templateScale = 1.0f;
-    state.codeFontSize = 18.0f;
+    state.mouseInputsEnabled      = true;
+    state.maxBlockUndoSteps       = 100;
+    state.maxTextUndoSteps        = 50;
+    state.showCanvasGrid          = true;
+    state.templateScale           = 1.0f;
+    state.codeFontSize            = 18.0f;
+    state.tutorialCompleted       = false;
     state.lastProjectPath.clear();
+
+    state.hasSavedWindowPlacement = false;
+    state.savedWindowX            = 0;
+    state.savedWindowY            = 0;
+    state.savedWindowW            = 1280;
+    state.savedWindowH            = 720;
+    state.savedWindowMaximized    = true;
+
+    state.hasSavedSettingsWindow  = false;
+    state.settingsWinPos          = {};
+    state.settingsWinSize         = {};
+    state.settingsActiveTab       = 0;
+    state.settingsGeneralScrollY  = 0.0f;
+    state.settingsColorsScrollY   = 0.0f;
+
     state.theme.preset = ThemePreset::TwilightDark;
     state.theme.colors = makeTwilightDarkColors();
 
@@ -92,12 +108,35 @@ void loadAppSettings(EditorState& state)
             return;
 
         state.mouseInputsEnabled = doc.value("mouseInputsEnabled", state.mouseInputsEnabled);
-        state.maxBlockUndoSteps = std::clamp(doc.value("maxBlockUndoSteps", state.maxBlockUndoSteps), 10, 500);
-        state.maxTextUndoSteps = std::clamp(doc.value("maxTextUndoSteps", state.maxTextUndoSteps), 10, 200);
-        state.showCanvasGrid = doc.value("showCanvasGrid", state.showCanvasGrid);
-        state.templateScale = std::clamp(doc.value("templateScale", state.templateScale), 0.6f, 2.0f);
-        state.codeFontSize = std::clamp(doc.value("codeFontSize", state.codeFontSize), 10.0f, 36.0f);
-        state.lastProjectPath = doc.value("lastProjectPath", std::string(""));
+        state.maxBlockUndoSteps  = std::clamp(doc.value("maxBlockUndoSteps", state.maxBlockUndoSteps), 10, 500);
+        state.maxTextUndoSteps   = std::clamp(doc.value("maxTextUndoSteps",  state.maxTextUndoSteps),  10, 200);
+        state.showCanvasGrid     = doc.value("showCanvasGrid", state.showCanvasGrid);
+        state.templateScale      = std::clamp(doc.value("templateScale", state.templateScale), 0.6f, 2.0f);
+        state.codeFontSize       = std::clamp(doc.value("codeFontSize",  state.codeFontSize),  10.0f, 36.0f);
+        state.tutorialCompleted  = doc.value("tutorialCompleted", state.tutorialCompleted);
+        state.lastProjectPath    = doc.value("lastProjectPath", std::string(""));
+
+        if (doc.contains("windowW") && doc.contains("windowH"))
+        {
+            state.savedWindowX            = doc.value("windowX", 0);
+            state.savedWindowY            = doc.value("windowY", 0);
+            state.savedWindowW            = std::max(640, doc.value("windowW", 1280));
+            state.savedWindowH            = std::max(420, doc.value("windowH", 720));
+            state.savedWindowMaximized    = doc.value("windowMaximized", true);
+            state.hasSavedWindowPlacement = true;
+        }
+
+        if (doc.contains("settingsWinW") && doc.contains("settingsWinH"))
+        {
+            state.settingsWinPos.x       = doc.value("settingsWinX", 0.0f);
+            state.settingsWinPos.y       = doc.value("settingsWinY", 0.0f);
+            state.settingsWinSize.x      = std::max(320.0f, doc.value("settingsWinW", 580.0f));
+            state.settingsWinSize.y      = std::max(260.0f, doc.value("settingsWinH", 520.0f));
+            state.hasSavedSettingsWindow = true;
+        }
+        state.settingsActiveTab      = std::clamp(doc.value("settingsActiveTab", 0), 0, 1);
+        state.settingsGeneralScrollY = std::max(0.0f, doc.value("settingsGeneralScrollY", 0.0f));
+        state.settingsColorsScrollY  = std::max(0.0f, doc.value("settingsColorsScrollY",  0.0f));
 
         if (doc.contains("themePreset") && doc["themePreset"].is_string())
             state.theme.preset = stringToPreset(doc["themePreset"].get<std::string>());
@@ -122,13 +161,34 @@ bool saveAppSettings(const EditorState& state)
 
     json doc = json::object();
     doc["mouseInputsEnabled"] = state.mouseInputsEnabled;
-    doc["maxBlockUndoSteps"] = state.maxBlockUndoSteps;
-    doc["maxTextUndoSteps"] = state.maxTextUndoSteps;
-    doc["showCanvasGrid"] = state.showCanvasGrid;
-    doc["templateScale"] = state.templateScale;
-    doc["codeFontSize"] = state.codeFontSize;
-    doc["lastProjectPath"] = state.lastProjectPath;
-    doc["themePreset"] = presetToString(state.theme.preset);
+    doc["maxBlockUndoSteps"]  = state.maxBlockUndoSteps;
+    doc["maxTextUndoSteps"]   = state.maxTextUndoSteps;
+    doc["showCanvasGrid"]     = state.showCanvasGrid;
+    doc["templateScale"]      = state.templateScale;
+    doc["codeFontSize"]       = state.codeFontSize;
+    doc["tutorialCompleted"]  = state.tutorialCompleted;
+    doc["lastProjectPath"]    = state.lastProjectPath;
+    doc["themePreset"]        = presetToString(state.theme.preset);
+
+    if (state.hasSavedWindowPlacement)
+    {
+        doc["windowX"]         = state.savedWindowX;
+        doc["windowY"]         = state.savedWindowY;
+        doc["windowW"]         = state.savedWindowW;
+        doc["windowH"]         = state.savedWindowH;
+        doc["windowMaximized"] = state.savedWindowMaximized;
+    }
+
+    if (state.hasSavedSettingsWindow)
+    {
+        doc["settingsWinX"] = state.settingsWinPos.x;
+        doc["settingsWinY"] = state.settingsWinPos.y;
+        doc["settingsWinW"] = state.settingsWinSize.x;
+        doc["settingsWinH"] = state.settingsWinSize.y;
+    }
+    doc["settingsActiveTab"]      = state.settingsActiveTab;
+    doc["settingsGeneralScrollY"] = state.settingsGeneralScrollY;
+    doc["settingsColorsScrollY"]  = state.settingsColorsScrollY;
 
     if (state.theme.preset == ThemePreset::Custom)
         doc["colors"] = serializeColorsObject(state.theme.colors);
@@ -153,8 +213,8 @@ bool exportThemeToFile(const EditorState& state, const std::string& filePath, st
 
     json doc = json::object();
     doc["cuteeThemeVersion"] = 1;
-    doc["basePreset"] = presetToString(state.theme.preset);
-    doc["colors"] = serializeColorsObject(state.theme.colors);
+    doc["basePreset"]        = presetToString(state.theme.preset);
+    doc["colors"]            = serializeColorsObject(state.theme.colors);
 
     std::ofstream out(outPath, std::ios::binary);
     if (!out)
@@ -188,7 +248,6 @@ bool importThemeFromFile(EditorState& state, const std::string& filePath, std::s
             return false;
         }
 
-        // Start from Twilight Dark or basePreset so older partial themes still have clean fallbacks
         std::string baseStr = doc.value("basePreset", std::string("twilight_dark"));
         CuteeColors loaded = (baseStr == "cutee_light") ? makeCuteeLightColors() : makeTwilightDarkColors();
         applyColorsFromJsonObject(doc["colors"], loaded);
@@ -217,7 +276,6 @@ static filesystem::path getThemesDefaultDir()
     return themesDir;
 }
 
-// SDL3 may call this from a background dialog thread, so store the chosen path under a mutex
 static void SDLCALL onThemeImportDialogDone(void* userdata, const char* const* filelist, int)
 {
     EditorState* state = static_cast<EditorState*>(userdata);
@@ -226,7 +284,7 @@ static void SDLCALL onThemeImportDialogDone(void* userdata, const char* const* f
 
     SDL_LockMutex(state->themeDialogMutex);
     state->pendingThemeAction = EditorState::PendingThemeDialog::Import;
-    state->pendingThemePath = filelist[0];
+    state->pendingThemePath   = filelist[0];
     SDL_UnlockMutex(state->themeDialogMutex);
 }
 
@@ -238,7 +296,7 @@ static void SDLCALL onThemeExportDialogDone(void* userdata, const char* const* f
 
     SDL_LockMutex(state->themeDialogMutex);
     state->pendingThemeAction = EditorState::PendingThemeDialog::Export;
-    state->pendingThemePath = filelist[0];
+    state->pendingThemePath   = filelist[0];
     SDL_UnlockMutex(state->themeDialogMutex);
 }
 
@@ -249,7 +307,7 @@ void openThemeImportDialog(EditorState& state)
 
     std::string defLoc = toUtf8(getThemesDefaultDir() / "");
     SDL_ShowOpenFileDialog(onThemeImportDialogDone, &state, state.mainWindow,
-        kThemeFileFilters, 2, defLoc.c_str(), false);
+                           kThemeFileFilters, 2, defLoc.c_str(), false);
 }
 
 void openThemeExportDialog(EditorState& state)
@@ -259,7 +317,7 @@ void openThemeExportDialog(EditorState& state)
 
     std::string defLoc = toUtf8(getThemesDefaultDir() / "my_theme.json");
     SDL_ShowSaveFileDialog(onThemeExportDialogDone, &state, state.mainWindow,
-        kThemeFileFilters, 2, defLoc.c_str());
+                           kThemeFileFilters, 2, defLoc.c_str());
 }
 
 void pollThemeDialogs(EditorState& state)
@@ -274,7 +332,7 @@ void pollThemeDialogs(EditorState& state)
     if (state.pendingThemeAction != EditorState::PendingThemeDialog::None)
     {
         action = state.pendingThemeAction;
-        path = std::move(state.pendingThemePath);
+        path   = std::move(state.pendingThemePath);
         state.pendingThemeAction = EditorState::PendingThemeDialog::None;
         state.pendingThemePath.clear();
     }
@@ -287,14 +345,14 @@ void pollThemeDialogs(EditorState& state)
         {
             applyCuteeTheme(state);
             saveAppSettings(state);
-            state.buildStatusText = "Loaded custom theme! :D";
-            state.buildStatusError = false;
+            state.buildStatusText      = "Loaded custom theme! :D";
+            state.buildStatusError     = false;
             state.buildStatusTimestamp = SDL_GetTicks();
         }
         else
         {
-            state.buildStatusText = err;
-            state.buildStatusError = true;
+            state.buildStatusText      = err;
+            state.buildStatusError     = true;
             state.buildStatusTimestamp = SDL_GetTicks();
         }
     }
@@ -303,14 +361,14 @@ void pollThemeDialogs(EditorState& state)
         std::string err;
         if (exportThemeToFile(state, path, err))
         {
-            state.buildStatusText = "Exported theme! :D";
-            state.buildStatusError = false;
+            state.buildStatusText      = "Exported theme! :D";
+            state.buildStatusError     = false;
             state.buildStatusTimestamp = SDL_GetTicks();
         }
         else
         {
-            state.buildStatusText = err;
-            state.buildStatusError = true;
+            state.buildStatusText      = err;
+            state.buildStatusError     = true;
             state.buildStatusTimestamp = SDL_GetTicks();
         }
     }

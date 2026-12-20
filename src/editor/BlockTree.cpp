@@ -858,9 +858,6 @@ void measureBlockParts(const EditorState& state, Block& b, ImFont* blockFont)
     b.partsNeedToUpdate = false;
 }
 
-enum class SymbolKind { Variable, Function, Type };
-
-// Extract `Type` and `Name` from a simple C++ parameter like "const Player& player" or "float dt"
 static void parseSingleParam(std::string param, std::string& outType, std::string& outName)
 {
     outType.clear();
@@ -887,7 +884,6 @@ static void parseSingleParam(std::string param, std::string& outType, std::strin
     outType = param.substr(0, nameStart);
 }
 
-// Strip pointers, references, `const`, and spaces so "const Player& " -> "Player"
 static std::string cleanTypeName(std::string rawType)
 {
     size_t constPos = rawType.find("const");
@@ -907,93 +903,120 @@ static std::string cleanTypeName(std::string rawType)
     return cleaned;
 }
 
-static std::vector<std::string> collectDeclaredSymbols(const EditorState& state, SymbolKind kind)
+static bool isOpaqueResourceType(const std::string& typeName)
 {
-    std::vector<std::string> out;
-    auto pushUniqueSymbol = [&](const std::string& sym) {
-        if (!sym.empty() && std::find(out.begin(), out.end(), sym) == out.end())
-            out.push_back(sym);
-        };
+    return typeName == "Texture2D" || typeName == "Font"  || typeName == "Sound" ||
+           typeName == "Music"     || typeName == "Model" || typeName == "Camera2D" ||
+           typeName == "Camera3D";
+}
 
-    if (kind != SymbolKind::Variable)
-    {
-        for (int id : state.zOrder)
-        {
-            const Block* b = findBlock(state, id);
-            if (!b) continue;
-            const BlockTemplate* tmplt = findTemplateById(state.blockTemplates, b->templateId);
-            if (!tmplt) continue;
+struct CollectedSymbols
+{
+    std::vector<std::string> assignScalars; // Assignable scalar variables & struct scalar fields
+    std::vector<std::string> enumConstants; // Read-only EnumName::Value entries
+    std::vector<std::string> lists;         // std::vector<...> variables
+    std::vector<std::string> structs;       // Struct object instances (player, b)
+    std::vector<std::string> colors;        // Color variables & struct Color fields
+    std::vector<std::string> funcs;         // Custom functions
+    std::vector<std::string> types;         // Custom Struct/Enum types + primitives
+};
 
-            for (int i = 0; i < int(tmplt->fields.size()) && i < int(b->arguments.size()); i++)
-            {
-                const FieldSpec& fs = tmplt->fields[i];
-                bool matches = (kind == SymbolKind::Function && fs.declaresFunc)
-                    || (kind == SymbolKind::Type && fs.declaresType);
-                if (matches)
-                    pushUniqueSymbol(b->arguments[i]);
-            }
-        }
-        if (kind == SymbolKind::Type)
-        {
-            pushUniqueSymbol("int");
-            pushUniqueSymbol("float");
-            pushUniqueSymbol("bool");
-            pushUniqueSymbol("std::string");
-        }
-        return out;
-    }
+static CollectedSymbols gatherAllSymbols(const EditorState& state)
+{
+    CollectedSymbols sym;
+    auto pushUnique = [](std::vector<std::string>& vec, const std::string& val) {
+        if (!val.empty() && std::find(vec.begin(), vec.end(), val) == vec.end())
+            vec.push_back(val);
+    };
 
-    // 1. Collect all Struct definitions and their member field names (e.g. "Player" -> { "posX", "posY", ... })
-    std::unordered_map<std::string, std::vector<std::string>> structFields;
+    // 1. Collect Struct definitions + typed members, Functions, and declared Types
+    struct StructMember { std::string name; std::string type; };
+    std::unordered_map<std::string, std::vector<StructMember>> structMembers;
+    std::unordered_map<std::string, std::string> listElemTypes;
     int maxSteps = int(state.blocks.size()) + 1;
 
     for (int id : state.zOrder)
     {
         const Block* b = findBlock(state, id);
-        if (!b || b->templateId != "cpp.struct" || b->arguments.empty() || b->arguments[0].empty())
-            continue;
+        if (!b) continue;
+        const BlockTemplate* tmplt = findTemplateById(state.blockTemplates, b->templateId);
+        if (!tmplt) continue;
 
-        std::vector<std::string>& fields = structFields[b->arguments[0]];
-        int childId = b->firstChildId;
-        for (int step = 0; childId != -1 && step < maxSteps; step++)
+        for (int i = 0; i < int(tmplt->fields.size()) && i < int(b->arguments.size()); i++)
         {
-            const Block* cb = findBlock(state, childId);
-            if (!cb) break;
+            if (tmplt->fields[i].declaresFunc) pushUnique(sym.funcs, b->arguments[i]);
+            if (tmplt->fields[i].declaresType) pushUnique(sym.types, b->arguments[i]);
+        }
 
-            if ((cb->templateId == "cpp.struct_field" || cb->templateId == "cpp.struct_field_custom") &&
-                cb->arguments.size() >= 2 && !cb->arguments[1].empty())
+        if (b->templateId == "cpp.struct" && !b->arguments.empty() && !b->arguments[0].empty())
+        {
+            std::vector<StructMember>& members = structMembers[b->arguments[0]];
+            int childId = b->firstChildId;
+            for (int step = 0; childId != -1 && step < maxSteps; step++)
             {
-                fields.push_back(cb->arguments[1]);
-            }
-            else if (const BlockTemplate* cTmplt = findTemplateById(state.blockTemplates, cb->templateId))
-            {
-                for (int fi = 0; fi < int(cTmplt->fields.size()) && fi < int(cb->arguments.size()); fi++)
+                const Block* cb = findBlock(state, childId);
+                if (!cb) break;
+
+                if ((cb->templateId == "cpp.struct_field" || cb->templateId == "cpp.struct_field_custom") &&
+                    cb->arguments.size() >= 2 && !cb->arguments[1].empty())
                 {
-                    if (cTmplt->fields[fi].declaresVar && !cb->arguments[fi].empty())
-                        fields.push_back(cb->arguments[fi]);
+                    members.push_back({ cb->arguments[1], cleanTypeName(cb->arguments[0]) });
                 }
+                else if (cb->templateId == "raylib.color_hsv" || cb->templateId == "raylib.color_fade")
+                {
+                    if (!cb->arguments.empty() && !cb->arguments[0].empty())
+                        members.push_back({ cb->arguments[0], "Color" });
+                }
+                else if (const BlockTemplate* cTmplt = findTemplateById(state.blockTemplates, cb->templateId))
+                {
+                    for (int fi = 0; fi < int(cTmplt->fields.size()) && fi < int(cb->arguments.size()); fi++)
+                    {
+                        if (cTmplt->fields[fi].declaresVar && !cb->arguments[fi].empty())
+                            members.push_back({ cb->arguments[fi], "" });
+                    }
+                }
+                childId = cb->nextId;
             }
-            childId = cb->nextId;
         }
     }
 
-    auto addVarAndStructMembers = [&](const std::string& rawType, const std::string& varName) {
+    pushUnique(sym.types, "int");
+    pushUnique(sym.types, "float");
+    pushUnique(sym.types, "bool");
+    pushUnique(sym.types, "std::string");
+
+    auto classifyAndAddVar = [&](const std::string& rawType, const std::string& varName) {
         if (varName.empty())
             return;
-        pushUniqueSymbol(varName);
 
         std::string typeName = cleanTypeName(rawType);
-        auto it = structFields.find(typeName);
-        if (it != structFields.end())
+        if (typeName == "Color")
         {
-            for (const std::string& member : it->second)
-                pushUniqueSymbol(varName + "." + member);
+            pushUnique(sym.colors, varName);
+            return;
         }
+        if (isOpaqueResourceType(typeName))
+            return;
+
+        auto itStruct = structMembers.find(typeName);
+        if (itStruct != structMembers.end())
+        {
+            pushUnique(sym.structs, varName);
+            for (const StructMember& m : itStruct->second)
+            {
+                std::string fullMember = varName + "." + m.name;
+                if (m.type == "Color")
+                    pushUnique(sym.colors, fullMember);
+                else if (!isOpaqueResourceType(m.type))
+                    pushUnique(sym.assignScalars, fullMember);
+            }
+            return;
+        }
+
+        pushUnique(sym.assignScalars, varName);
     };
 
-    std::unordered_map<std::string, std::string> listElementTypes;
-
-    // 2. Collect variables & enum values across blocks (expanding struct members automatically)
+    // 2. Collect variables, lists, colors, and enum values across blocks
     for (int id : state.zOrder)
     {
         const Block* b = findBlock(state, id);
@@ -1001,27 +1024,15 @@ static std::vector<std::string> collectDeclaredSymbols(const EditorState& state,
 
         const Block* parent = (b->parentId != -1) ? findBlock(state, b->parentId) : nullptr;
         if (parent && parent->templateId == "cpp.struct")
-            continue; // Struct members belong to struct instances (player.posX), not standalone globals
+            continue;
 
         if (parent && parent->templateId == "cpp.enum" && b->templateId == "cpp.enum_value")
         {
             if (!parent->arguments.empty() && !parent->arguments[0].empty() &&
                 !b->arguments.empty() && !b->arguments[0].empty())
             {
-                pushUniqueSymbol(parent->arguments[0] + "::" + b->arguments[0]);
+                pushUnique(sym.enumConstants, parent->arguments[0] + "::" + b->arguments[0]);
             }
-            continue;
-        }
-
-        const BlockTemplate* tmplt = findTemplateById(state.blockTemplates, b->templateId);
-        if (!tmplt) continue;
-
-        if ((b->templateId == "cpp.var_of_type" || b->templateId == "cpp.global_struct_var" ||
-            b->templateId == "cpp.var_typed" || b->templateId == "cpp.global_var" ||
-            b->templateId == "cpp.struct_field_custom") &&
-            b->arguments.size() >= 2)
-        {
-            addVarAndStructMembers(b->arguments[0], b->arguments[1]);
             continue;
         }
 
@@ -1031,35 +1042,79 @@ static std::vector<std::string> collectDeclaredSymbols(const EditorState& state,
             std::string listName = b->arguments[1];
             if (!listName.empty())
             {
-                pushUniqueSymbol(listName);
+                pushUnique(sym.lists, listName);
                 if (!elemType.empty())
-                    listElementTypes[listName] = elemType;
+                    listElemTypes[listName] = elemType;
             }
             continue;
         }
 
-        if (b->templateId == "cpp.list_foreach" && b->arguments.size() >= 2)
+        if (b->templateId == "cpp.list_foreach" || b->templateId == "cpp.for_repeat")
+            continue;
+
+        if (b->templateId == "raylib.color_hsv" || b->templateId == "raylib.color_fade")
         {
-            std::string itemVar = b->arguments[0];
-            std::string listName = b->arguments[1];
-            auto itElem = listElementTypes.find(listName);
-            addVarAndStructMembers((itElem != listElementTypes.end()) ? itElem->second : "", itemVar);
+            if (!b->arguments.empty())
+                classifyAndAddVar("Color", b->arguments[0]);
             continue;
         }
+
+        if (b->templateId == "raylib.load_texture" || b->templateId == "raylib.load_font" ||
+            b->templateId == "raylib.load_sound"   || b->templateId == "raylib.load_music" ||
+            b->templateId == "raylib.load_model"   || b->templateId == "raylib.camera_2d" ||
+            b->templateId == "raylib.camera_3d")
+            continue;
+
+        if ((b->templateId == "cpp.var_of_type" || b->templateId == "cpp.global_struct_var" ||
+             b->templateId == "cpp.var_typed"   || b->templateId == "cpp.global_var" ||
+             b->templateId == "cpp.struct_field_custom") &&
+            b->arguments.size() >= 2)
+        {
+            classifyAndAddVar(b->arguments[0], b->arguments[1]);
+            continue;
+        }
+
+        const BlockTemplate* tmplt = findTemplateById(state.blockTemplates, b->templateId);
+        if (!tmplt) continue;
 
         for (int i = 0; i < int(tmplt->fields.size()) && i < int(b->arguments.size()); i++)
         {
             if (tmplt->fields[i].declaresVar && !b->arguments[i].empty())
-                addVarAndStructMembers("", b->arguments[i]);
+                classifyAndAddVar("", b->arguments[i]);
         }
     }
 
-    // 3. If currently editing inside a Function, include its parameters (e.g. "Player& player, float dt")
+    // 3. Scope-aware symbols for the enclosing Function and Reverse Loop(s)
     if (state.editingBlockId != -1)
     {
         const Block* cur = findBlock(state, state.editingBlockId);
         for (int step = 0; cur && step < maxSteps; step++)
         {
+            if (cur->templateId == "cpp.list_reverse_for" && !cur->arguments.empty())
+            {
+                pushUnique(sym.assignScalars, "i");
+                auto itElem = listElemTypes.find(cur->arguments[0]);
+                if (itElem != listElemTypes.end())
+                    classifyAndAddVar(itElem->second, cur->arguments[0] + "[i]");
+            }
+
+            if (cur->templateId == "cpp.list_foreach" && cur->arguments.size() >= 2)
+            {
+                auto itElem = listElemTypes.find(cur->arguments[1]);
+                classifyAndAddVar((itElem != listElemTypes.end()) ? itElem->second : "", cur->arguments[0]);
+            }
+
+            if (cur->templateId == "cpp.for_repeat" && !cur->arguments.empty())
+                pushUnique(sym.assignScalars, cur->arguments[0]);
+
+            if (cur->templateId == "cpp.list_reverse_for" && !cur->arguments.empty())
+            {
+                pushUnique(sym.assignScalars, "i");
+                auto itElem = listElemTypes.find(cur->arguments[0]);
+                if (itElem != listElemTypes.end())
+                    classifyAndAddVar(itElem->second, cur->arguments[0] + "[i]");
+            }
+
             if (cur->isFunction)
             {
                 std::string paramsStr;
@@ -1078,7 +1133,7 @@ static std::vector<std::string> collectDeclaredSymbols(const EditorState& state,
 
                     std::string pType, pName;
                     parseSingleParam(oneParam, pType, pName);
-                    addVarAndStructMembers(pType, pName);
+                    classifyAndAddVar(pType, pName);
 
                     if (comma == std::string::npos)
                         break;
@@ -1086,29 +1141,50 @@ static std::vector<std::string> collectDeclaredSymbols(const EditorState& state,
                 }
                 break;
             }
-            if (cur->templateId == "cpp.list_reverse_for")
-                pushUniqueSymbol("i");
-
             cur = (cur->parentId != -1) ? findBlock(state, cur->parentId) : nullptr;
         }
     }
 
-    return out;
+    return sym;
 }
 
 std::vector<std::string> collectDeclaredVariables(const EditorState& state)
 {
-    return collectDeclaredSymbols(state, SymbolKind::Variable);
+    CollectedSymbols sym = gatherAllSymbols(state);
+    std::vector<std::string> out = sym.assignScalars;
+    for (const std::string& ec : sym.enumConstants)
+        out.push_back(ec);
+    return out;
 }
 
 std::vector<std::string> collectDeclaredFunctions(const EditorState& state)
 {
-    return collectDeclaredSymbols(state, SymbolKind::Function);
+    return gatherAllSymbols(state).funcs;
 }
 
 std::vector<std::string> collectDeclaredTypes(const EditorState& state)
 {
-    return collectDeclaredSymbols(state, SymbolKind::Type);
+    return gatherAllSymbols(state).types;
+}
+
+std::vector<std::string> collectSuggestionsForField(const EditorState& state, const FieldSpec& field)
+{
+    if (field.declaresVar || field.declaresFunc || field.declaresType || field.suggest == "none")
+        return {};
+
+    CollectedSymbols sym = gatherAllSymbols(state);
+
+    if (field.suggest == "funcs")       return sym.funcs;
+    if (field.suggest == "types")       return sym.types;
+    if (field.suggest == "lists")       return sym.lists;
+    if (field.suggest == "structs")     return sym.structs;
+    if (field.suggest == "colors")      return sym.colors;
+    if (field.suggest == "assign_vars") return sym.assignScalars;
+
+    std::vector<std::string> out = sym.assignScalars;
+    for (const std::string& ec : sym.enumConstants)
+        out.push_back(ec);
+    return out;
 }
 
 #pragma endregion
@@ -1553,6 +1629,7 @@ int spawnBlock(EditorState& state, const BlockTemplate& tmplt, float x, float y)
     b.packId = tmplt.packId;
     b.color = tmplt.color;
     b.codeFormat = tmplt.codeFormat;
+    b.cppFormat = tmplt.cppFormat;
     b.arguments = tmplt.defaultArguments;
     b.label = buildBlockCode(tmplt.codeFormat, tmplt.defaultArguments);
     b.info = tmplt.info;

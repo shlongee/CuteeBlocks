@@ -1,6 +1,7 @@
 // ProjectIO.cpp : Project .json serialization, SDL3 file dialogs, unsaved guards, and window title updates
 
 #include "ProjectIO.h"
+#include "Tutorial.h"
 #include "BlockCanvas.h"
 #include "BlockTree.h"
 #include "CodeGenerator.h"
@@ -39,6 +40,7 @@ static void resetEditorForProjectSwitch(EditorState& state)
     state.activeTabId = 0;
     state.nextTabId = 1;
     state.renamingTabId = -1;
+    state.tutorial.active = false;
 
     state.blockUndoStack.clear();
     state.blockRedoStack.clear();
@@ -311,6 +313,7 @@ bool loadProjectFromFile(EditorState& state, const std::string& filePath)
             b.packId 		   = tmplt->packId;
             b.color 		   = tmplt->color;
             b.codeFormat 	   = tmplt->codeFormat;
+            b.cppFormat        = tmplt->cppFormat;
             b.info 			   = tmplt->info;
             b.docUrl 		   = tmplt->docUrl;
             b.kind 			   = tmplt->kind;
@@ -460,6 +463,9 @@ void executeUnsavedActionNow(EditorState& state, PendingUnsavedAction action)
         break;
     case PendingUnsavedAction::LoadStarter:
         loadStarterMiniGameProject(state);
+        break;
+    case PendingUnsavedAction::StartTutorial:
+        startInteractiveTutorial(state);
         break;
     case PendingUnsavedAction::QuitApp:
         state.quitConfirmed = true;

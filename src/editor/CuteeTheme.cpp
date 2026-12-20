@@ -29,6 +29,7 @@ CuteeColors makeTwilightDarkColors()
     c.buttonBg 			  = hexVec4(0x002060);
     c.buttonHovered 	  = hexVec4(0x004080);
     c.buttonActive 		  = hexVec4(0x0080FF);
+    c.iconDisabled        = hexVec4(0x525C8E);
     c.tabBg 			  = hexVec4(0x000040);
     c.tabHovered 		  = hexVec4(0x004080);
     c.tabSelected 		  = hexVec4(0x002060);
@@ -119,6 +120,7 @@ CuteeColors makeCuteeLightColors()
     c.buttonBg 			  = hexVec4(0xDCE3F4);
     c.buttonHovered 	  = hexVec4(0xC7D3EE);
     c.buttonActive 		  = hexVec4(0x8FB3EC);
+    c.iconDisabled        = hexVec4(0x9BA6C4);
     c.tabBg 			  = hexVec4(0xE8EDF8);
     c.tabHovered 		  = hexVec4(0xCFD9F0);
     c.tabSelected 		  = hexVec4(0xB9C9ED);
@@ -340,6 +342,7 @@ std::vector<ThemeColorSlot> getThemeColorSlots(CuteeColors& c)
         { "buttonBg",             "Buttons & Controls", "Button",                  &c.buttonBg },
         { "buttonHovered",        "Buttons & Controls", "Button Hover",            &c.buttonHovered },
         { "buttonActive",         "Buttons & Controls", "Button Press",            &c.buttonActive },
+        { "iconDisabled",         "Buttons & Controls", "Disabled Icon",           &c.iconDisabled },
         { "tabBg",                "Buttons & Controls", "Tab",                     &c.tabBg },
         { "tabHovered",           "Buttons & Controls", "Tab Hover",               &c.tabHovered },
         { "tabSelected",          "Buttons & Controls", "Active Tab",              &c.tabSelected },

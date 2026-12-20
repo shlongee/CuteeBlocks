@@ -43,14 +43,15 @@ endfunction()
 
 # List of assets baked straight into the .exe (if you add a new default pack later, add a line here!)
 set(EMBEDDED_ASSETS "")
-embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/assets/JetBrainsMono-Regular.ttf" kJetBrainsMonoTtf        EmbeddedJetBrainsMono)
-embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/assets/Nunito-SemiBold.ttf"       kNunitoTtf               EmbeddedNunito)
-embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/assets/Fredoka-Medium.ttf"        kUiFontTtf               EmbeddedUiFont)
-embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/cpp_core.pack.json"         kDefaultCppPackJson      EmbeddedCppPack)
-embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/raylib.pack.json"           kDefaultRaylibPackJson   EmbeddedRaylibPack)
-embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/scratch.pack.json"          kDefaultScratchPackJson  EmbeddedScratchPack)
-embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/block_sdf.vert"           kBlockSdfVertSource      EmbeddedBlockSdfVert)
-embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/block_sdf.frag"           kBlockSdfFragSource      EmbeddedBlockSdfFrag)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/assets/JetBrainsMono-Regular.ttf" kJetBrainsMonoTtf          EmbeddedJetBrainsMono)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/assets/Nunito-SemiBold.ttf"       kNunitoTtf                 EmbeddedNunito)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/assets/Fredoka-Medium.ttf"        kUiFontTtf                 EmbeddedUiFont)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/cpp_core.pack.json"         kDefaultCppPackJson        EmbeddedCppPack)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/raylib.pack.json"           kDefaultRaylibPackJson     EmbeddedRaylibPack)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/easy_raylib.pack.json"	   kDefaultEasyRaylibPackJson EmbeddedEasyRaylibPack)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/scratch.pack.json"          kDefaultScratchPackJson    EmbeddedScratchPack)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/block_sdf.vert"           kBlockSdfVertSource        EmbeddedBlockSdfVert)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/block_sdf.frag"           kBlockSdfFragSource        EmbeddedBlockSdfFrag)
 
 # 3. Auto-download third-party libraries (SDL3, JSON parser, Dear ImGui, C++ Syntax Text Editor) :D
 include (FetchContent)
@@ -147,6 +148,8 @@ add_executable (CuteeBlocks
 	"src/editor/EditorUI.h"
 	"src/editor/StarterGame.cpp"
 	"src/editor/StarterGame.h"
+	"src/editor/Tutorial.cpp"
+	"src/editor/Tutorial.h"
 	"src/editor/VirtualInputs.cpp"
 	"src/editor/VirtualInputs.h"
 	"src/editor/BlockCanvasRenderer.cpp"

@@ -39,6 +39,7 @@ struct CuteeColors
     ImVec4 buttonBg{};
     ImVec4 buttonHovered{};
     ImVec4 buttonActive{};
+    ImVec4 iconDisabled{};
     ImVec4 tabBg{};
     ImVec4 tabHovered{};
     ImVec4 tabSelected{};

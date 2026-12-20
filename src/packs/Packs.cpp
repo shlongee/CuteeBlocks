@@ -18,6 +18,9 @@ extern const std::size_t kDefaultCppPackJsonSize;
 extern const unsigned char kDefaultRaylibPackJson[];
 extern const std::size_t kDefaultRaylibPackJsonSize;
 
+extern const unsigned char kDefaultEasyRaylibPackJson[];
+extern const std::size_t kDefaultEasyRaylibPackJsonSize;
+
 extern const unsigned char kDefaultScratchPackJson[];
 extern const std::size_t kDefaultScratchPackJsonSize;
 
@@ -115,6 +118,7 @@ static filesystem::path preparePacksDir()
 				};
 			writeDefault("cpp_core.pack.json", kDefaultCppPackJson, kDefaultCppPackJsonSize);
 			writeDefault("raylib.pack.json", kDefaultRaylibPackJson, kDefaultRaylibPackJsonSize);
+			writeDefault("easy_raylib.pack.json", kDefaultEasyRaylibPackJson, kDefaultEasyRaylibPackJsonSize);
 			writeDefault("scratch.pack.json", kDefaultScratchPackJson, kDefaultScratchPackJsonSize);
 		}
 	}
@@ -356,6 +360,7 @@ static bool parsePackFromJsonText(const std::string& jsonText, const std::string
 				tmplt.packId = item.value("packId", outPack.id);
 				tmplt.category = item.value("category", "General");
 				tmplt.codeFormat = item.value("codeFormat", "");
+				tmplt.cppFormat = item.value("cppFormat", "");
 				tmplt.defaultArguments = parseStringArray(item, "defaultArguments");
 				tmplt.info = item.value("info", "");
 				tmplt.docUrl = item.value("docUrl", "");
@@ -373,10 +378,19 @@ static bool parsePackFromJsonText(const std::string& jsonText, const std::string
 						spec.kind         = parseFieldKind(f.value("kind", "text"));
 						spec.label        = f.value("label", "Value");
 						spec.preset       = f.value("preset", "");
-						spec.suggest      = f.value("suggest", (spec.kind == FieldKind::Number || spec.kind == FieldKind::Variable || spec.kind == FieldKind::Code) ? "vars" : "none");
 						spec.declaresVar  = f.value("declaresVar", false);
 						spec.declaresFunc = f.value("declaresFunc", false);
 						spec.declaresType = f.value("declaresType", false);
+
+						std::string defaultSuggest = "vars";
+						if (spec.declaresVar || spec.declaresFunc || spec.declaresType)
+							defaultSuggest = "none";
+						else if (spec.preset == "raylib.colors")
+							defaultSuggest = "colors";
+						else if (spec.kind == FieldKind::Text)
+							defaultSuggest = "none";
+
+						spec.suggest = f.value("suggest", defaultSuggest);
 
 						if (f.contains("options"))
 							spec.options = parseOptionsArray(f["options"]);
@@ -498,6 +512,7 @@ std::string loadBlockPacks(std::vector<BlockPack>& outPacks, std::vector<BlockTe
 
 		loadEmbedded("embedded:cpp_core", kDefaultCppPackJson, kDefaultCppPackJsonSize);
 		loadEmbedded("embedded:raylib", kDefaultRaylibPackJson, kDefaultRaylibPackJsonSize);
+		loadEmbedded("embedded:easy_raylib", kDefaultEasyRaylibPackJson, kDefaultEasyRaylibPackJsonSize);
 		loadEmbedded("embedded:scratch", kDefaultScratchPackJson, kDefaultScratchPackJsonSize);
 	}
 

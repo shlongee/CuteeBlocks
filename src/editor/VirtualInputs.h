@@ -36,6 +36,7 @@ struct ReadoutStyle
 	const char* emptyPlaceholder = "";
 	bool boldText = false;
 	bool centerWhenFits = false; // Centers text inside canvas pills when there's extra room
+	bool showCaret = true;
 };
 
 // Holds shared caret, selection, undo history, and keyboard/dropdown state for the active pill
@@ -53,6 +54,7 @@ struct FieldPopupState
 
 	int cursorPos = -1; // Byte offset of caret inside active text (-1 = initialize to end)
 	int selAnchor = -1; // Selection start byte offset (== cursorPos when nothing is selected)
+	int filterTokenStart = -1; // Start byte index of token being typed for autocomplete (-1 = inactive)
 	float readoutScrollX = 0.0f;
 	float pillScrollX = 0.0f; // Separate scroll offset for the canvas pill so different box widths don't fight
 	double lastEditTime = 0.0;  // Keeps the blinking caret solid immediately after typing or moving

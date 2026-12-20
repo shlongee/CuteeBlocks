@@ -97,6 +97,111 @@ static std::string codepointToUtf8(unsigned int cp)
     return out;
 }
 
+static bool isTokenDelimiter(char ch)
+{
+    switch (ch)
+    {
+    case ' ': case '\t':
+    case '+': case '-': case '*': case '/': case '%':
+    case '(': case ')': case '[': case ']': case '{': case '}':
+    case ',': case '=': case '<': case '>': case '!':
+    case '&': case '|': case '?': case '^': case '~': case ';':
+        return true;
+    default:
+        return false;
+    }
+}
+
+static void updateFilterTokenAnchor(FieldPopupState& popup, const std::string& value)
+{
+    popup.cursorPos = clampToUtf8Boundary(value, popup.cursorPos);
+    popup.selAnchor = clampToUtf8Boundary(value, popup.selAnchor);
+
+    if (popup.cursorPos != popup.selAnchor)
+    {
+        popup.filterTokenStart = std::min(popup.cursorPos, popup.selAnchor);
+        return;
+    }
+
+    if (value.empty())
+    {
+        popup.filterTokenStart = 0;
+        return;
+    }
+
+    if (popup.cursorPos > 0 && isTokenDelimiter(value[popup.cursorPos - 1]))
+    {
+        popup.filterTokenStart = popup.cursorPos;
+        return;
+    }
+
+    if (popup.filterTokenStart >= 0)
+    {
+        if (popup.cursorPos < popup.filterTokenStart)
+        {
+            popup.filterTokenStart = -1;
+            return;
+        }
+        for (int i = popup.filterTokenStart; i < popup.cursorPos; i++)
+        {
+            if (isTokenDelimiter(value[i]))
+            {
+                popup.filterTokenStart = -1;
+                return;
+            }
+        }
+    }
+}
+
+static std::string getActiveAutocompleteQuery(const FieldPopupState& popup, const std::string& value)
+{
+    if (popup.cursorPos != popup.selAnchor || popup.filterTokenStart < 0 ||
+        popup.cursorPos <= popup.filterTokenStart || popup.cursorPos > int(value.size()))
+        return {};
+
+    std::string query = value.substr(popup.filterTokenStart, popup.cursorPos - popup.filterTokenStart);
+
+    // Don't filter chips away when entering plain numbers on the keypad
+    bool allDigits = !query.empty() && std::all_of(query.begin(), query.end(),
+        [](unsigned char ch) { return std::isdigit(ch) != 0; });
+    return allDigits ? std::string{} : query;
+}
+
+static std::vector<std::string> filterChipsForQuery(const std::vector<std::string>& chips, const std::string& query)
+{
+    if (query.empty())
+        return chips;
+
+    std::vector<std::string> prefixMatches;
+    std::vector<std::string> substringMatches;
+
+    for (const std::string& chip : chips)
+    {
+        if (!containsIgnoreCase(chip, query))
+            continue;
+
+        bool startsWithQuery = chip.size() >= query.size() &&
+            containsIgnoreCase(chip.substr(0, query.size()), query);
+        if (startsWithQuery)
+            prefixMatches.push_back(chip);
+        else
+            substringMatches.push_back(chip);
+    }
+
+    prefixMatches.insert(prefixMatches.end(), substringMatches.begin(), substringMatches.end());
+    return prefixMatches;
+}
+
+static const char* getChipHeaderLabel(const FieldSpec& field)
+{
+    if (field.suggest == "funcs")   return "Funcs:";
+    if (field.suggest == "types")   return "Types:";
+    if (field.suggest == "lists")   return "Lists:";
+    if (field.suggest == "structs") return "Structs:";
+    if (field.suggest == "colors")  return "Colors:";
+    return "Vars:";
+}
+
 static void pushTextUndoSnapshot(FieldPopupState& popup, const std::string& value, int maxUndoSteps)
 {
     int limit = std::max(1, maxUndoSteps);
@@ -129,6 +234,8 @@ static bool performTextUndo(FieldPopupState& popup, std::string& value)
     value = std::move(prev.text);
     popup.cursorPos = clampToUtf8Boundary(value, prev.cursorPos);
     popup.selAnchor = clampToUtf8Boundary(value, prev.selAnchor);
+    popup.filterTokenStart = -1;
+    updateFilterTokenAnchor(popup, value);
     popup.lastEditTime = ImGui::GetTime();
     return true;
 }
@@ -145,6 +252,8 @@ static bool performTextRedo(FieldPopupState& popup, std::string& value)
     value = std::move(next.text);
     popup.cursorPos = clampToUtf8Boundary(value, next.cursorPos);
     popup.selAnchor = clampToUtf8Boundary(value, next.selAnchor);
+    popup.filterTokenStart = -1;
+    updateFilterTokenAnchor(popup, value);
     popup.lastEditTime = ImGui::GetTime();
     return true;
 }
@@ -161,11 +270,42 @@ static void insertOrReplaceSelection(FieldPopupState& popup, std::string& value,
     int selMin = std::min(popup.cursorPos, popup.selAnchor);
     int selMax = std::max(popup.cursorPos, popup.selAnchor);
 
+    // Replacing a selection arms token autocomplete starting right where new typing begins
+    if (selMin != selMax)
+        popup.filterTokenStart = selMin;
+
     value.replace(selMin, selMax - selMin, chunk);
     popup.cursorPos = selMin + int(chunk.size());
     popup.selAnchor = popup.cursorPos;
+    updateFilterTokenAnchor(popup, value);
     popup.lastEditTime = ImGui::GetTime();
     outValueEdited = true;
+}
+
+static void applyChipAutocomplete(FieldPopupState& popup, std::string& value, const std::string& chip,
+    int maxUndoSteps, bool& outValueEdited)
+{
+    popup.cursorPos = clampToUtf8Boundary(value, popup.cursorPos);
+    popup.selAnchor = clampToUtf8Boundary(value, popup.selAnchor);
+
+    if (popup.cursorPos == popup.selAnchor &&
+        popup.filterTokenStart >= 0 &&
+        popup.cursorPos > popup.filterTokenStart &&
+        popup.cursorPos <= int(value.size()))
+    {
+        pushTextUndoSnapshot(popup, value, maxUndoSteps);
+        value.replace(popup.filterTokenStart, popup.cursorPos - popup.filterTokenStart, chip);
+        popup.cursorPos = popup.filterTokenStart + int(chip.size());
+        popup.selAnchor = popup.cursorPos;
+        popup.filterTokenStart = -1;
+        popup.lastEditTime = ImGui::GetTime();
+        outValueEdited = true;
+    }
+    else
+    {
+        insertOrReplaceSelection(popup, value, chip, maxUndoSteps, outValueEdited);
+        popup.filterTokenStart = -1;
+    }
 }
 
 static void replaceAllText(FieldPopupState& popup, std::string& value, const std::string& newValue,
@@ -178,6 +318,7 @@ static void replaceAllText(FieldPopupState& popup, std::string& value, const std
     value = newValue;
     popup.cursorPos = int(value.size());
     popup.selAnchor = popup.cursorPos;
+    popup.filterTokenStart = value.empty() ? 0 : -1;
     popup.lastEditTime = ImGui::GetTime();
     outValueEdited = true;
 }
@@ -196,6 +337,7 @@ static void deleteSelectionOrBackspace(FieldPopupState& popup, std::string& valu
         value.erase(selMin, selMax - selMin);
         popup.cursorPos = selMin;
         popup.selAnchor = selMin;
+        updateFilterTokenAnchor(popup, value);
         popup.lastEditTime = ImGui::GetTime();
         outValueEdited = true;
         return;
@@ -209,6 +351,7 @@ static void deleteSelectionOrBackspace(FieldPopupState& popup, std::string& valu
     value.erase(prev, popup.cursorPos - prev);
     popup.cursorPos = prev;
     popup.selAnchor = prev;
+    updateFilterTokenAnchor(popup, value);
     popup.lastEditTime = ImGui::GetTime();
     outValueEdited = true;
 }
@@ -231,6 +374,7 @@ static void deleteSelectionOrForwardDelete(FieldPopupState& popup, std::string& 
     pushTextUndoSnapshot(popup, value, maxUndoSteps);
     int next = wholeWord ? nextWordIndex(value, popup.cursorPos) : nextUtf8Index(value, popup.cursorPos);
     value.erase(popup.cursorPos, next - popup.cursorPos);
+    updateFilterTokenAnchor(popup, value);
     popup.lastEditTime = ImGui::GetTime();
     outValueEdited = true;
 }
@@ -352,12 +496,16 @@ void drawInteractiveReadout(FieldPopupState& popup, const char* id, ImVec2 boxSi
             popup.selAnchor = idx;
         }
         popup.lastEditTime = ImGui::GetTime();
+        popup.filterTokenStart = -1;
+        updateFilterTokenAnchor(popup, value);
     }
     else if (outActive && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0.0f))
     {
         float relX = ImGui::GetIO().MousePos.x - (pMin.x + padX + centerOffset) + scrollX;
         popup.cursorPos = findCharIndexAtX(font, fontSize, value, relX);
         popup.lastEditTime = ImGui::GetTime();
+        popup.filterTokenStart = -1;
+        updateFilterTokenAnchor(popup, value);
     }
 
     ImU32 bgCol = style.bgColor ? style.bgColor : hexU32(0x000040);
@@ -398,7 +546,7 @@ void drawInteractiveReadout(FieldPopupState& popup, const char* id, ImVec2 boxSi
             value.c_str(), value.c_str() + value.size(), style.boldText);
 
     // Blinking caret (stays solid for 0.5s right after any edit or cursor move)
-    if (int((ImGui::GetTime() - popup.lastEditTime) * 2.0) % 2 == 0)
+    if (style.showCaret && int((ImGui::GetTime() - popup.lastEditTime) * 2.0) % 2 == 0)
     {
         float cx = textX + measurePrefix(popup.cursorPos);
         dl->AddLine(ImVec2(cx, pMin.y + 4.0f), ImVec2(cx, pMax.y - 4.0f), caretCol, 2.0f);
@@ -462,6 +610,7 @@ void handleActivePillKeyboardInput(FieldPopupState& popup, std::string& value, i
         popup.selAnchor = 0;
         popup.cursorPos = int(value.size());
         popup.lastEditTime = ImGui::GetTime();
+        updateFilterTokenAnchor(popup, value);
     }
     if (ctrl && (ImGui::IsKeyPressed(ImGuiKey_C, false) || ImGui::IsKeyPressed(ImGuiKey_X, false)))
     {
@@ -502,6 +651,8 @@ void handleActivePillKeyboardInput(FieldPopupState& popup, std::string& value, i
         if (!shift)
             popup.selAnchor = popup.cursorPos;
         popup.lastEditTime = ImGui::GetTime();
+        popup.filterTokenStart = -1; 
+        updateFilterTokenAnchor(popup, value);
     }
     if (ImGui::IsKeyPressed(ImGuiKey_RightArrow, true))
     {
@@ -513,6 +664,8 @@ void handleActivePillKeyboardInput(FieldPopupState& popup, std::string& value, i
         if (!shift)
             popup.selAnchor = popup.cursorPos;
         popup.lastEditTime = ImGui::GetTime();
+        popup.filterTokenStart = -1; 
+        updateFilterTokenAnchor(popup, value);
     }
     if (ImGui::IsKeyPressed(ImGuiKey_Home, false))
     {
@@ -520,6 +673,8 @@ void handleActivePillKeyboardInput(FieldPopupState& popup, std::string& value, i
         if (!shift)
             popup.selAnchor = 0;
         popup.lastEditTime = ImGui::GetTime();
+        popup.filterTokenStart = -1; 
+        updateFilterTokenAnchor(popup, value);
     }
     if (ImGui::IsKeyPressed(ImGuiKey_End, false))
     {
@@ -527,6 +682,8 @@ void handleActivePillKeyboardInput(FieldPopupState& popup, std::string& value, i
         if (!shift)
             popup.selAnchor = popup.cursorPos;
         popup.lastEditTime = ImGui::GetTime();
+        popup.filterTokenStart = -1; 
+        updateFilterTokenAnchor(popup, value);
     }
 
     // 5. Backspace & Delete
@@ -859,27 +1016,36 @@ static bool drawCalculatorKeypad(FieldPopupState& popup, const FieldSpec& field,
     }
     ImGui::EndGroup();
 
-    // Quick variable chips next to keypad (inserts at cursor and keeps keypad open for building expressions)
+    // Quick variable chips next to keypad (width stays stable; chips filter live as you type a token)
     if (!declaredVars.empty())
     {
+        std::string filterQuery = getActiveAutocompleteQuery(popup, value);
+        std::vector<std::string> visibleChips = filterChipsForQuery(declaredVars, filterQuery);
+
         ImGui::SameLine();
         ImGui::BeginChild("##CalcVarsList", ImVec2(varsPaneW, keyH * 4.0f + ImGui::GetStyle().ItemSpacing.y * 3.0f), false);
-        const char* chipsTitle = (field.suggest == "funcs") ? "Funcs:" : ((field.suggest == "types") ? "Types:" : "Vars:");
-        ImGui::TextColored(colors.varChipText, "%s", chipsTitle);
+        ImGui::TextColored(colors.varChipText, "%s", getChipHeaderLabel(field));
 
-        ImGui::PushID("CalcVars");
-        for (int vi = 0; vi < int(declaredVars.size()); vi++)
+        if (visibleChips.empty())
         {
-            const std::string& varName = declaredVars[vi];
-            ImGui::PushID(vi);
-            ImGui::PushStyleColor(ImGuiCol_Button, colors.varChipBg);
-            ImGui::PushStyleColor(ImGuiCol_Text,   colors.varChipText);
-            if (ImGui::Button(varName.c_str(), ImVec2(-1.0f, 26.0f * s)))
-                insertOrReplaceSelection(popup, value, varName, maxUndoSteps, outValueEdited);
-            ImGui::PopStyleColor(2);
+            ImGui::TextDisabled("(no match)");
+        }
+        else
+        {
+            ImGui::PushID("CalcVars");
+            for (int vi = 0; vi < int(visibleChips.size()); vi++)
+            {
+                const std::string& varName = visibleChips[vi];
+                ImGui::PushID(vi);
+                ImGui::PushStyleColor(ImGuiCol_Button, colors.varChipBg);
+                ImGui::PushStyleColor(ImGuiCol_Text,   colors.varChipText);
+                if (ImGui::Button(varName.c_str(), ImVec2(-1.0f, 26.0f * s)))
+                    applyChipAutocomplete(popup, value, varName, maxUndoSteps, outValueEdited);
+                ImGui::PopStyleColor(2);
+                ImGui::PopID();
+            }
             ImGui::PopID();
         }
-        ImGui::PopID();
 
         ImGui::EndChild();
     }
@@ -921,44 +1087,50 @@ static bool drawCuteKeyboard(FieldPopupState& popup, const FieldSpec& field, std
         popup.readoutScrollX, kbReadoutStyle, roHovered, roActive);
     popup.draggingSelection = roActive;
 
-    // Quick Variable / Function / Type Chips row
-    if (!declaredVars.empty() && field.suggest != "none" &&
-        (field.kind == FieldKind::Variable || field.kind == FieldKind::Code ||
-         field.kind == FieldKind::Number   || field.kind == FieldKind::Dropdown ||
-         field.suggest == "funcs" || field.suggest == "types"))
+    // Quick Variable / Function / Type / Color / List / Struct Chips row (filtered live as you type)
+    if (!declaredVars.empty() && field.suggest != "none")
     {
-        float xCursor = 0.0f;
-        ImGui::PushID("KbVars");
-        for (int i = 0; i < int(declaredVars.size()); i++)
-        {
-            ImGui::PushID(i);
-            const std::string& v = declaredVars[i];
-            float chipW = ImGui::CalcTextSize(v.c_str()).x + 18.0f * s;
-            if (i > 0 && xCursor + chipW < 390.0f * s)
-                ImGui::SameLine();
-            else
-                xCursor = 0.0f;
+        std::string filterQuery = getActiveAutocompleteQuery(popup, value);
+        std::vector<std::string> visibleChips = filterChipsForQuery(declaredVars, filterQuery);
 
-            ImGui::PushStyleColor(ImGuiCol_Button, colors.varChipBg);
-            ImGui::PushStyleColor(ImGuiCol_Text,   colors.varChipText);
-            if (ImGui::Button(v.c_str(), ImVec2(chipW, 25.0f * s)))
+        if (visibleChips.empty())
+        {
+            ImGui::Dummy(ImVec2(1.0f, 25.0f * s)); // Keeps keyboard height stable when filtering
+        }
+        else
+        {
+            float xCursor = 0.0f;
+            ImGui::PushID("KbVars");
+            for (int i = 0; i < int(visibleChips.size()); i++)
             {
-                if (field.kind == FieldKind::Variable)
-                {
-                    replaceAllText(popup, value, v, maxUndoSteps, outValueEdited);
-                    if (!field.declaresVar && !field.declaresFunc && !field.declaresType)
-                        keepOpen = false;
-                }
+                ImGui::PushID(i);
+                const std::string& v = visibleChips[i];
+                float chipW = ImGui::CalcTextSize(v.c_str()).x + 18.0f * s;
+                if (i > 0 && xCursor + chipW < 390.0f * s)
+                    ImGui::SameLine();
                 else
+                    xCursor = 0.0f;
+
+                ImGui::PushStyleColor(ImGuiCol_Button, colors.varChipBg);
+                ImGui::PushStyleColor(ImGuiCol_Text,   colors.varChipText);
+                if (ImGui::Button(v.c_str(), ImVec2(chipW, 25.0f * s)))
                 {
-                    insertOrReplaceSelection(popup, value, v, maxUndoSteps, outValueEdited);
+                    if (field.kind == FieldKind::Variable)
+                    {
+                        replaceAllText(popup, value, v, maxUndoSteps, outValueEdited);
+                        keepOpen = false;
+                    }
+                    else
+                    {
+                        applyChipAutocomplete(popup, value, v, maxUndoSteps, outValueEdited);
+                    }
                 }
+                ImGui::PopStyleColor(2);
+                xCursor += chipW + 6.0f * s;
+                ImGui::PopID();
             }
-            ImGui::PopStyleColor(2);
-            xCursor += chipW + 6.0f * s;
             ImGui::PopID();
         }
-        ImGui::PopID();
     }
 
     float keyW = 33.0f * s;

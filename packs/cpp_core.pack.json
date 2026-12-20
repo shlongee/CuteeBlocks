@@ -298,6 +298,7 @@
       "defaultArguments": [ "x", "400" ],
       "fields": [
         {
+          "suggest": "assign_vars",
           "kind": "variable",
           "label": "Target Variable"
         },
@@ -319,6 +320,7 @@
       "defaultArguments": [ "x", "5" ],
       "fields": [
         {
+          "suggest": "assign_vars",
           "kind": "variable",
           "label": "Target Variable"
         },
@@ -340,6 +342,7 @@
       "defaultArguments": [ "x", "+=", "5" ],
       "fields": [
         {
+          "suggest": "assign_vars",
           "kind": "variable",
           "label": "Target Variable"
         },
@@ -366,6 +369,7 @@
       "defaultArguments": [ "player", "x", "+=", "5" ],
       "fields": [
         {
+          "suggest": "structs",
           "kind": "variable",
           "label": "Struct Object"
         },
@@ -396,6 +400,7 @@
       "defaultArguments": [ "x", "x", "+", "10" ],
       "fields": [
         {
+          "suggest": "assign_vars",
           "kind": "variable",
           "label": "Result Variable"
         },
@@ -547,6 +552,7 @@
       "defaultArguments": [ "state" ],
       "fields": [
         {
+          "suggest": "assign_vars",
           "kind": "variable",
           "label": "Switch Variable"
         }
@@ -942,6 +948,7 @@
       "defaultArguments": [ "items", "0" ],
       "fields": [
         {
+          "suggest": "lists",
           "kind": "variable",
           "label": "Target List"
         },
@@ -962,10 +969,12 @@
       "defaultArguments": [ "items", "items", "i" ],
       "fields": [
         {
+          "suggest": "lists",
           "kind": "variable",
           "label": "Target List"
         },
         {
+          "suggest": "lists",
           "kind": "variable",
           "label": "Same List"
         },
@@ -986,6 +995,7 @@
       "defaultArguments": [ "items" ],
       "fields": [
         {
+          "suggest": "lists",
           "kind": "variable",
           "label": "Target List"
         }
@@ -1007,6 +1017,7 @@
           "declaresVar": true
         },
         {
+          "suggest": "lists",
           "kind": "variable",
           "label": "Target List"
         }
@@ -1023,10 +1034,12 @@
       "defaultArguments": [ "val", "items", "0" ],
       "fields": [
         {
+          "suggest": "assign_vars",
           "kind": "variable",
           "label": "Destination Variable"
         },
         {
+          "suggest": "lists",
           "kind": "variable",
           "label": "Target List"
         },
@@ -1047,6 +1060,7 @@
       "defaultArguments": [ "items", "0", "42" ],
       "fields": [
         {
+          "suggest": "lists",
           "kind": "variable",
           "label": "Target List"
         },
@@ -1071,6 +1085,7 @@
       "defaultArguments": [ "bullets", "i", "x", "+=", "5" ],
       "fields": [
         {
+          "suggest": "lists",
           "kind": "variable",
           "label": "Target List"
         },
@@ -1109,6 +1124,7 @@
           "declaresVar": true
         },
         {
+          "suggest": "lists",
           "kind": "variable",
           "label": "List Name"
         }
@@ -1125,6 +1141,7 @@
       "defaultArguments": [ "bullets" ],
       "fields": [
         {
+          "suggest": "lists",
           "kind": "variable",
           "label": "List Name"
         }

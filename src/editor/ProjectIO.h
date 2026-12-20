@@ -12,6 +12,7 @@ enum class PendingUnsavedAction
     NewProject,
     OpenProject,
     LoadStarter,
+    StartTutorial,
     QuitApp
 };
 
