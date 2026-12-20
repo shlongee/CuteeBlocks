@@ -12,6 +12,7 @@
 // Unscaled (zoom = 1.0) world dimensions of blocks on the canvas
 inline constexpr float BLOCK_HEIGHT = 44.0f;
 inline constexpr float HAT_HEIGHT = 48.0f;
+inline constexpr float REPORTER_HEIGHT = 30.0f;
 inline constexpr float BLOCK_CORNER_RADIUS = 6.0f;
 inline constexpr float CONTAINER_HEADER_H = 44.0f;
 inline constexpr float CONTAINER_SPINE_W = 24.0f;
@@ -22,12 +23,11 @@ inline constexpr float CONTAINER_MIN_INNER_H = 40.0f;
 
 #pragma region Data Types
 
-// Describes the closest valid snap magnet spot while dragging a block
 struct SnapTarget
 {
     bool valid = false;
     int targetId = -1;
-    bool insideContainer = false; // true = snap inside Container's {...}; false = snap directly below
+    bool insideContainer = false;
     float previewX = 0.0f;
     float previewY = 0.0f;
     float previewW = 160.0f;
@@ -44,6 +44,10 @@ Block* findBlock(EditorState& state, int id);
 const Block* findBlock(const EditorState& state, int id);
 
 const FieldSpec* getBlockFieldSpec(const EditorState& state, const Block& b, int argIndex);
+const std::string& getBlockDisplayFormat(const EditorState& state, const Block& b);
+std::string getSlotPreviewText(const EditorState& state, const Block& b, int slotIndex);
+std::vector<std::string> collectSlotTexts(const EditorState& state, const std::vector<ArgSlot>& slots);
+void refreshAllBlocksForMode(EditorState& state);
 void markCodeNeedToUpdate(EditorState& state);
 
 #pragma endregion
@@ -74,7 +78,6 @@ void measureBlockParts(const EditorState& state, Block& b, ImFont* blockFont);
 std::vector<std::string> collectDeclaredVariables(const EditorState& state);
 std::vector<std::string> collectDeclaredFunctions(const EditorState& state);
 std::vector<std::string> collectDeclaredTypes(const EditorState& state);
-// Collect only context-suitable chips for `field` (vars, assign_vars, lists, structs, colors, funcs, types, or none)
 std::vector<std::string> collectSuggestionsForField(const EditorState& state, const FieldSpec& field);
 
 #pragma endregion
@@ -84,7 +87,6 @@ std::vector<std::string> collectSuggestionsForField(const EditorState& state, co
 ScriptTab* findTabById(EditorState& state, int tabId);
 const ScriptTab* findTabById(const EditorState& state, int tabId);
 
-// Keeps state.tabs[active] camera synced with state.camX/camY/zoom
 void syncActiveTabCamera(EditorState& state);
 
 void switchActiveTab(EditorState& state, int newTabId);
@@ -95,7 +97,6 @@ void moveScriptTab(EditorState& state, int tabId, int delta);
 void deleteScriptTab(EditorState& state, int tabId);
 void moveStackToTab(EditorState& state, int blockId, int targetTabId);
 void moveSelectedToTab(EditorState& state, int targetTabId);
-// Transfers all currently dragged root stacks to `targetTabId` and keeps them glued under the cursor
 void transferDraggedStacksToTab(EditorState& state, int targetTabId, ImVec2 mouseWorldInNewTab);
 
 #pragma endregion
@@ -104,6 +105,7 @@ void transferDraggedStacksToTab(EditorState& state, int targetTabId, ImVec2 mous
 
 int spawnBlock(EditorState& state, const BlockTemplate& tmplt, float x, float y);
 void setBlockArguments(EditorState& state, int blockId, std::vector<std::string> newArguments);
+void setBlockSlotLiteral(EditorState& state, int blockId, int slotIndex, const std::string& value);
 void spawnTemplateInCenter(EditorState& state, const BlockTemplate& tmplt, ImVec2 worldCenter);
 
 void bringStackToFront(EditorState& state, int rootId);
@@ -116,7 +118,6 @@ void pullOutSingleBlock(EditorState& state, int blockId);
 void pullOutSelectedBlocks(EditorState& state);
 void splitStackAbove(EditorState& state, int blockId);
 
-// Starts dragging either 1 block/stack or all currently selected stacks together
 void beginDraggingBlock(EditorState& state, int clickedId, ImVec2 worldClickPos, bool singleBlockOnly);
 void beginDraggingSelection(EditorState& state, int primaryId, ImVec2 worldClickPos, bool singleBlocksOnly);
 void snapDraggedBlock(EditorState& state);

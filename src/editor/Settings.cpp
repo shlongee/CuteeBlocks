@@ -79,6 +79,7 @@ void loadAppSettings(EditorState& state)
     state.savedWindowW            = 1280;
     state.savedWindowH            = 720;
     state.savedWindowMaximized    = true;
+    state.editorMode              = EditorMode::Real;
 
     state.hasSavedSettingsWindow  = false;
     state.settingsWinPos          = {};
@@ -111,6 +112,9 @@ void loadAppSettings(EditorState& state)
         state.maxBlockUndoSteps  = std::clamp(doc.value("maxBlockUndoSteps", state.maxBlockUndoSteps), 10, 500);
         state.maxTextUndoSteps   = std::clamp(doc.value("maxTextUndoSteps",  state.maxTextUndoSteps),  10, 200);
         state.showCanvasGrid     = doc.value("showCanvasGrid", state.showCanvasGrid);
+        state.editorMode         = (doc.value("editorMode", std::string("real")) == "easy")
+                                    ? EditorMode::Easy
+                                    : EditorMode::Real;
         state.templateScale      = std::clamp(doc.value("templateScale", state.templateScale), 0.6f, 2.0f);
         state.codeFontSize       = std::clamp(doc.value("codeFontSize",  state.codeFontSize),  10.0f, 36.0f);
         state.tutorialCompleted  = doc.value("tutorialCompleted", state.tutorialCompleted);
@@ -164,6 +168,7 @@ bool saveAppSettings(const EditorState& state)
     doc["maxBlockUndoSteps"]  = state.maxBlockUndoSteps;
     doc["maxTextUndoSteps"]   = state.maxTextUndoSteps;
     doc["showCanvasGrid"]     = state.showCanvasGrid;
+    doc["editorMode"]         = (state.editorMode == EditorMode::Easy) ? "easy" : "real";
     doc["templateScale"]      = state.templateScale;
     doc["codeFontSize"]       = state.codeFontSize;
     doc["tutorialCompleted"]  = state.tutorialCompleted;

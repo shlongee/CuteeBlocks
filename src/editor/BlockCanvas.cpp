@@ -38,8 +38,8 @@ ImVec2 worldToScreen(float worldX, float worldY, const EditorState& state)
 static void initPopupSelectionForActiveArg(EditorState& state, int blockId, int argumentIndex)
 {
     const Block* b = findBlock(state, blockId);
-    int len = (b && argumentIndex >= 0 && argumentIndex < int(b->arguments.size()))
-        ? int(b->arguments[argumentIndex].size())
+    int len = (b && argumentIndex >= 0 && argumentIndex < int(b->slots.size()))
+        ? int(b->slots[argumentIndex].literal.size())
         : 0;
 
     if (state.mouseInputsEnabled)
@@ -181,9 +181,9 @@ static void drawSdfBlockAndOverlay(ImDrawList* drawList, EditorState& state, Blo
 
     if (b.kind == BlockKind::Container)
     {
-        float headerH = CONTAINER_HEADER_H * ez;
-        float spineW = CONTAINER_SPINE_W * ez;
-        float innerH = b.innerHeight * ez;
+        float headerH = b.headerHeight * ez;
+        float spineW  = CONTAINER_SPINE_W * ez;
+        float innerH  = (b.branches.empty() ? CONTAINER_MIN_INNER_H : b.branches[0].innerHeight) * ez;
         float footerH = CONTAINER_FOOTER_H * ez;
 
         it.headerRect = ImVec4(screenPos.x, screenPos.y, screenPos.x + w, screenPos.y + headerH);
@@ -208,9 +208,9 @@ static void drawSdfBlockAndOverlay(ImDrawList* drawList, EditorState& state, Blo
                 vec4ToU32(tc.blockText), b.staticParts[i]);
     }
 
-    for (int i = 0; i < int(b.argumentLocalRects.size()); i++)
+    for (int i = 0; i < int(b.slotLocalRects.size()); i++)
     {
-        const SDL_FRect& localPill = b.argumentLocalRects[i];
+        const SDL_FRect& localPill = b.slotLocalRects[i];
         ImVec2 pillMin(screenPos.x + localPill.x * ez, screenPos.y + localPill.y * ez);
         ImVec2 pillMax(pillMin.x + localPill.w * ez, pillMin.y + localPill.h * ez);
         float pillW = pillMax.x - pillMin.x;
@@ -238,7 +238,7 @@ static void drawSdfBlockAndOverlay(ImDrawList* drawList, EditorState& state, Blo
         {
             for (const DropdownOption& opt : field->options)
             {
-                if (opt.value == b.arguments[i] && opt.hasSwatch)
+                if (opt.value == b.slots[i].literal && opt.hasSwatch)
                 {
                     float dotR = 5.5f * ez;
                     ImVec2 dotC(pillMin.x + 11.0f * ez, pillMin.y + pillH * 0.5f);
@@ -250,7 +250,7 @@ static void drawSdfBlockAndOverlay(ImDrawList* drawList, EditorState& state, Blo
             }
         }
 
-        const std::string& arg = b.arguments[i];
+        const std::string& arg = b.slots[i].literal;
         float argW = (state.blockFont && !arg.empty())
             ? state.blockFont->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, arg.c_str(), arg.c_str() + arg.size()).x + 0.7f
             : 0.0f;
@@ -335,12 +335,12 @@ static void drawMarqueeSelectionBox(ImDrawList* drawList, const EditorState& sta
 static void openBlockPillForEdit(EditorState& state, int blockId, int argIndex)
 {
     const Block* b = findBlock(state, blockId);
-    if (!b || argIndex < 0 || argIndex >= int(b->argumentLocalRects.size()))
+    if (!b || argIndex < 0 || argIndex >= int(b->slotLocalRects.size()))
         return;
 
     float ez = effectiveZoom(state);
     ImVec2 blockScreen = worldToScreen(b->rect.x, b->rect.y, state);
-    const SDL_FRect& lp = b->argumentLocalRects[argIndex];
+    const SDL_FRect& lp = b->slotLocalRects[argIndex];
     ImVec2 pillMin(blockScreen.x + lp.x * ez, blockScreen.y + lp.y * ez);
     ImVec2 pillMax(pillMin.x + lp.w * ez, pillMin.y + lp.h * ez);
 
@@ -366,7 +366,7 @@ static void drawCanvasContextMenu(EditorState& state)
             return;
         }
 
-        if (!b->arguments.empty())
+        if (!b->slots.empty())
         {
             if (ImGui::MenuItem("Edit Value..."))
                 openBlockPillForEdit(state, b->id, 0);
@@ -547,10 +547,10 @@ static bool isMouseOverOpenPillOrPopup(const EditorState& state, ImVec2 mousePos
     const Block* editBlock = findBlock(state, state.editingBlockId);
     if (editBlock &&
         state.editingArgumentIndex >= 0 &&
-        state.editingArgumentIndex < int(editBlock->argumentLocalRects.size()))
+        state.editingArgumentIndex < int(editBlock->slotLocalRects.size()))
     {
         float ez = effectiveZoom(state);
-        const SDL_FRect& lp = editBlock->argumentLocalRects[state.editingArgumentIndex];
+        const SDL_FRect& lp = editBlock->slotLocalRects[state.editingArgumentIndex];
         ImVec2 blockScreen = worldToScreen(editBlock->rect.x, editBlock->rect.y, state);
         ImVec2 pMin(blockScreen.x + lp.x * ez, blockScreen.y + lp.y * ez);
         ImVec2 pMax(pMin.x + lp.w * ez, pMin.y + lp.h * ez);
@@ -633,7 +633,7 @@ static void handleCanvasInteractions(EditorState& state)
             state.pendingTemplateIndex = -1;
 
             beginDragUndoTracking(state);
-            int newId = spawnBlock(state, tmplt, worldMouse.x - 60.0f, worldMouse.y - (BLOCK_HEIGHT * 0.5f));
+            int newId = spawnBlock(state, tmplt, worldMouse.x - 60.0f, worldMouse.y - (getBlockHeaderHeight(tmplt.kind) * 0.5f));
             if (Block* nb = findBlock(state, newId))
                 measureBlockParts(state, *nb, state.blockFont);
             layoutAllBlocks(state);
@@ -641,7 +641,7 @@ static void handleCanvasInteractions(EditorState& state)
 
             selectSingleBlock(state, newId);
 
-            state.grabOffset = { 60.0f, BLOCK_HEIGHT * 0.5f };
+            state.grabOffset = { 60.0f, getBlockHeaderHeight(tmplt.kind) * 0.5f };
             state.draggedRoots = { { newId, state.grabOffset } };
             state.draggedId = newId;
             state.draggedSnapBlockId = newId;
@@ -669,9 +669,9 @@ static void handleCanvasInteractions(EditorState& state)
             {
                 bool clickedPill = false;
                 SDL_FPoint localClick = { worldMouse.x - hitBlock->rect.x, worldMouse.y - hitBlock->rect.y };
-                for (int i = 0; i < int(hitBlock->argumentLocalRects.size()); i++)
+                for (int i = 0; i < int(hitBlock->slotLocalRects.size()); i++)
                 {
-                    if (SDL_PointInRectFloat(&localClick, &hitBlock->argumentLocalRects[i]))
+                    if (SDL_PointInRectFloat(&localClick, &hitBlock->slotLocalRects[i]))
                     {
                         state.pendingCollapseSelectId = -1;
                         openBlockPillForEdit(state, hitId, i);
@@ -1357,9 +1357,9 @@ void drawBlockCanvasWindow(EditorState& state)
             bool isUnifiedTextPill = (activeField.kind != FieldKind::Dropdown || state.fieldPopup.forceKeyboard);
             if (isUnifiedTextPill &&
                 state.editingArgumentIndex >= 0 &&
-                state.editingArgumentIndex < int(editBlock->argumentLocalRects.size()))
+                state.editingArgumentIndex < int(editBlock->slotLocalRects.size()))
             {
-                std::string& arg = editBlock->arguments[state.editingArgumentIndex];
+                std::string& arg = editBlock->slots[state.editingArgumentIndex].literal;
 
                 bool kbEdited = false;
                 bool closeRequested = false;
@@ -1379,13 +1379,14 @@ void drawBlockCanvasWindow(EditorState& state)
 
                 if (kbEdited)
                 {
-                    editBlock->label = buildBlockCode(editBlock->codeFormat, editBlock->arguments);
+                    editBlock->slots[state.editingArgumentIndex].shadowLiteral = arg;
+                    editBlock->label = buildBlockCode(getBlockDisplayFormat(state, *editBlock), collectSlotTexts(state, editBlock->slots));
                     editBlock->partsNeedToUpdate = true;
                     markCodeNeedToUpdate(state);
                 }
 
                 float ez = effectiveZoom(state);
-                const SDL_FRect& localPill = editBlock->argumentLocalRects[state.editingArgumentIndex];
+                const SDL_FRect& localPill = editBlock->slotLocalRects[state.editingArgumentIndex];
                 ImVec2 blockScreen = worldToScreen(editBlock->rect.x, editBlock->rect.y, state);
                 ImVec2 pillPos(blockScreen.x + localPill.x * ez, blockScreen.y + localPill.y * ez);
                 ImVec2 pillSize(localPill.w * ez, localPill.h * ez);
@@ -1421,9 +1422,9 @@ void drawBlockCanvasWindow(EditorState& state)
                 ImGui::PopID();
                 ImGui::PopID();
 
-                if (tabDir != 0 && !editBlock->arguments.empty())
+                if (tabDir != 0 && !editBlock->slots.empty())
                 {
-                    int count = int(editBlock->arguments.size());
+                    int count = int(editBlock->slots.size());
                     int nextArg = (state.editingArgumentIndex + tabDir + count) % count;
                     openBlockPillForEdit(state, editBlock->id, nextArg);
                 }

@@ -19,59 +19,125 @@
 
 #pragma region Data Types
 
-// Stores one spawned Block's position, text, editable pills, and tree connections
+// One argument slot inside a Block header or Container branch: holds either a literal OR a nested Reporter Block
+struct ArgSlot
+{
+    std::string literal;                    // Current text when no reporter is nested inside
+    std::string shadowLiteral;              // Fallback literal restored when a nested reporter is pulled out
+    int reporterBlockId = -1;               // -1 = using literal; >= 0 = nested BlockKind::Reporter ID
+    ValueType expectedType = ValueType::Any;
+    NumericKind numericKind = NumericKind::None;
+    std::string expectedTypeName;
+    bool acceptsReporter = true;
+};
+
+enum class BranchKind
+{
+    Main,
+    ElseIf,
+    Else,
+    Case,
+    Default
+};
+
+// One mouth inside a Container block (normal Containers have 1 Main branch; mutator if/switch have multiple!)
+struct BlockBranch
+{
+    BranchKind kind = BranchKind::Main;
+    std::string codeFormat;
+    std::string easyFormat;
+    std::string cppFormat;
+    std::string blockOpen = " {";
+    std::string blockClose = "}";
+
+    std::vector<ArgSlot> slots;
+    std::vector<std::string> staticParts;
+    std::vector<float> staticLocalX;
+    std::vector<SDL_FRect> slotLocalRects;
+
+    float headerHeight = 0.0f;  // 0 for Main branch (uses Block's own header); >0 for ElseIf/Else/Case dividers
+    float localOffsetY = 0.0f;  // Mouth Y offset from Block top
+    int firstChildId = -1;
+    float innerHeight = 40.0f;
+};
+
+// Stores one spawned Block's position, text, editable slots, and tree connections
 struct Block
 {
     SDL_FRect rect{};
     SDL_Color color{};
-    std::string label;      // Combined C++ line (synced for Code Pane & Compiler)
+    std::string label;      // Rendered display text summary
     std::string info;
     std::string docUrl;
-    std::string templateId; // e.g. "raylib.draw_circle"
-    std::string packId;     // e.g. "raylib" (tracks required #includes & linker libs)
+    std::string templateId;
+    std::string packId;
     int id = 0;
-    int tabId = 0;          // Which script tab this block belongs to
+    int tabId = 0;
     bool selected = false;
     bool isEntry = false;
     bool isTopLevel = false;
     bool isFunction = false;
     int topLevelPriority = 20;
     bool emitsCode = true;
-    std::string blockOpen  = " {";
+    std::string blockOpen = " {";
     std::string blockClose = "}";
 
-    // --- Editable arguments & cached text layout ---
-    std::string codeFormat;                    // Format string with "{}" slots, e.g. "DrawCircle({}, {}, {}, {});"
-    std::string cppFormat;                     // Optional C++ code template (uses codeFormat when empty)
-    std::vector<std::string> arguments;        // Current text inside each "{}" slot
-    std::vector<std::string> staticParts;      // Fixed text pieces around "{}" (always arguments.size() + 1)
-    std::vector<float> staticLocalX;           // X offset for each static text piece (at zoom = 1.0)
-    std::vector<SDL_FRect> argumentLocalRects; // Pill hitboxes relative to block top-left (at zoom = 1.0)
-    bool partsNeedToUpdate = true;             // Set true whenever arguments change so widths get re-measured
+    // --- Editable slots & cached text layout ---
+    std::string codeFormat;
+    std::string easyFormat;
+    std::string cppFormat;
+    std::vector<std::string> cppHeaderLines;
+    std::vector<std::string> cppFooterLines;
+
+    std::vector<ArgSlot> slots;
+    std::vector<std::string> staticParts;
+    std::vector<float> staticLocalX;
+    std::vector<SDL_FRect> slotLocalRects;
+    float headerHeight = 44.0f;
+    bool partsNeedToUpdate = true;
+
+    // --- Type & mutator metadata ---
+    ValueType returnType = ValueType::Any;
+    NumericKind returnNumericKind = NumericKind::None;
+    std::string returnTypeName;
+    bool needsParentheses = false;
+    std::string mutatorKind = "none";
 
     // --- Tree / Snapping links (-1 means nothing connected) ---
-    // link:HOW_IT_WORKS.md:How%20Blocks%20Form%20a%20Tree
     BlockKind kind = BlockKind::Statement;
-    int nextId = -1;            // Block snapped directly below
-    int prevId = -1;            // Block directly above in the same stack
-    int parentId = -1;          // Parent Container block ID when inside its {...}
-    int firstChildId = -1;      // Container only: top block inside {...}
-    float innerHeight = 40.0f;  // Inner gap height for Container blocks
+    int nextId = -1;
+    int prevId = -1;
+    int parentId = -1;
+    int parentBranchIndex = 0;  // Which branch inside parentId owns this child
+    int parentSlotIndex = -1;   // >= 0 when this Reporter is snapped inside parent's ArgSlot
+    std::vector<BlockBranch> branches;
 };
 
-// One block snapshot inside the copy/paste clipboard
-// Uses vector indices (0, 1, 2...) instead of real Block IDs so pasting creates fresh IDs safely
+struct CopiedBranch
+{
+    BranchKind kind = BranchKind::Main;
+    std::string codeFormat;
+    std::string easyFormat;
+    std::string cppFormat;
+    std::string blockOpen = " {";
+    std::string blockClose = "}";
+    std::vector<ArgSlot> slots;
+    int firstChildIdx = -1;
+};
+
 struct CopiedBlock
 {
     std::string templateId;
-    std::vector<std::string> arguments;
-    float offsetX = 0.0f; // Position relative to the copied group's anchor
+    std::vector<ArgSlot> slots;
+    std::vector<CopiedBranch> branches;
+    float offsetX = 0.0f;
     float offsetY = 0.0f;
 
     int nextIdx = -1;
     int prevIdx = -1;
     int parentIdx = -1;
-    int firstChildIdx = -1;
+    int parentBranchIndex = 0;
+    int parentSlotIndex = -1;
 };
 
 struct BlockClipboard
@@ -80,8 +146,6 @@ struct BlockClipboard
     bool empty() const { return items.empty(); }
 };
 
-
-// One script tab inside the Canvas (each tab keeps its own camera view)
 struct ScriptTab
 {
     int id = 0;
@@ -91,7 +155,6 @@ struct ScriptTab
     float zoom = 1.0f;
 };
 
-// Tracks which text target currently owns the unified text caret & floating keyboard
 enum class ActiveTextTarget
 {
     None,
@@ -99,7 +162,6 @@ enum class ActiveTextTarget
     TemplateSearch
 };
 
-// One full-canvas snapshot for Undo / Redo (keeps blocks, draw order, and ID counter 100% in sync)
 struct BlockHistoryEntry
 {
     std::unordered_map<int, Block> blocks;
@@ -111,20 +173,18 @@ struct BlockHistoryEntry
     int selectedIdLast = -1;
 };
 
-// Tracks one root stack being moved during single or multi-block dragging
 struct DraggedStackRoot
 {
     int rootId = -1;
-    ImVec2 grabOffset{}; // World-space offset from this root's top-left corner to the cursor
+    ImVec2 grabOffset{};
 };
 
-// Cached C++ source & line-to-block mapping (only rebuilt when blocks actually change)
 struct GeneratedCodeCache
 {
     bool needToUpdate = true;
-    std::vector<std::string> displayLines; // Every line shown in the Code Pane (1:1 with main.cpp)
-    std::vector<int> lineBlockIds;         // Matching Block ID for each line (-1 for boilerplate lines)
-    std::string fullSource;                // Ready-to-compile C++ file text
+    std::vector<std::string> displayLines;
+    std::vector<int> lineBlockIds;
+    std::string fullSource;
 };
 
 #pragma endregion
@@ -251,6 +311,7 @@ struct EditorState
     int  savedWindowW = 1280;
     int  savedWindowH = 720;
     bool savedWindowMaximized = true; // First-ever launch starts maximized
+    EditorMode editorMode = EditorMode::Real;
 
     CuteeThemeState theme;
     bool showCanvasGrid = true;

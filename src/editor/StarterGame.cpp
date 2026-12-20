@@ -59,8 +59,11 @@ static void connectInside(EditorState& state, int containerId, int childId)
     if (!state.blocks.contains(containerId) || !state.blocks.contains(childId))
         return;
 
-    state.blocks[containerId].firstChildId = childId;
+    if (state.blocks[containerId].branches.empty())
+        state.blocks[containerId].branches.resize(1);
+    state.blocks[containerId].branches[0].firstChildId = childId;
     state.blocks[childId].parentId = containerId;
+    state.blocks[childId].parentBranchIndex = 0;
     state.blocks[childId].prevId = -1; // First inside a container has no block above it!
 }
 

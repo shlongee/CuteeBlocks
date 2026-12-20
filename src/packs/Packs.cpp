@@ -57,6 +57,93 @@ std::string buildBlockCode(const std::string& format, const std::vector<std::str
 	return result;
 }
 
+std::string escapeCppStringLiteral(const std::string& raw)
+{
+	std::string out;
+	out.reserve(raw.size() + 4);
+	for (char ch : raw)
+	{
+		switch (ch)
+		{
+		case '\\': out += "\\\\"; break;
+		case '"':  out += "\\\""; break;
+		case '\n': out += "\\n";  break;
+		case '\r': out += "\\r";  break;
+		case '\t': out += "\\t";  break;
+		default:   out.push_back(ch); break;
+		}
+	}
+	return out;
+}
+
+static bool countUnescapedQuotesParity(const std::string& text, bool currentlyInString)
+{
+	bool escaped = false;
+	for (char ch : text)
+	{
+		if (escaped)
+		{
+			escaped = false;
+			continue;
+		}
+		if (ch == '\\')
+			escaped = true;
+		else if (ch == '"')
+			currentlyInString = !currentlyInString;
+	}
+	return currentlyInString;
+}
+
+std::string buildBlockCodeForCpp(const std::string& format, const std::vector<std::string>& arguments)
+{
+	std::vector<std::string> parts;
+	splitFormatParts(format, parts);
+
+	std::string result = parts[0];
+	bool inStringLiteral = countUnescapedQuotesParity(parts[0], false);
+
+	for (int i = 0; i < int(arguments.size()) && (i + 1) < int(parts.size()); i++)
+	{
+		result += inStringLiteral ? escapeCppStringLiteral(arguments[i]) : arguments[i];
+		result += parts[i + 1];
+		inStringLiteral = countUnescapedQuotesParity(parts[i + 1], inStringLiteral);
+	}
+	return result;
+}
+
+bool areValueTypesCompatible(ValueType slotType, const std::string& slotTypeName,
+	ValueType reporterType, const std::string& reporterTypeName)
+{
+	if (slotType == ValueType::Any || reporterType == ValueType::Any)
+		return true;
+
+	if (slotType == ValueType::Comparable)
+	{
+		return reporterType == ValueType::Number ||
+			reporterType == ValueType::Bool ||
+			reporterType == ValueType::String ||
+			reporterType == ValueType::Color ||
+			reporterType == ValueType::Struct;
+	}
+
+	if (slotType != reporterType)
+		return false;
+
+	if ((slotType == ValueType::Struct || slotType == ValueType::Resource || slotType == ValueType::List) &&
+		!slotTypeName.empty() && !reporterTypeName.empty())
+	{
+		return slotTypeName == reporterTypeName;
+	}
+	return true;
+}
+
+const std::string& getTemplateDisplayFormat(const BlockTemplate& tmplt, EditorMode mode)
+{
+	if (mode == EditorMode::Easy && !tmplt.easyFormat.empty())
+		return tmplt.easyFormat;
+	return tmplt.codeFormat;
+}
+
 static void pushUnique(std::vector<std::string>& list, const std::string& value)
 {
 	if (!value.empty() && std::find(list.begin(), list.end(), value) == list.end())
@@ -204,6 +291,31 @@ static FieldKind parseFieldKind(const std::string& kindStr)
 	if (kindStr == "dropdown") return FieldKind::Dropdown;
 	if (kindStr == "code")     return FieldKind::Code;
 	return FieldKind::Text;
+}
+
+static ValueType parseValueType(const std::string& str, ValueType fallback = ValueType::Any)
+{
+	if (str == "number")     return ValueType::Number;
+	if (str == "bool")       return ValueType::Bool;
+	if (str == "string")     return ValueType::String;
+	if (str == "color")      return ValueType::Color;
+	if (str == "vec2")       return ValueType::Vector2;
+	if (str == "vec3")       return ValueType::Vector3;
+	if (str == "rect")       return ValueType::Rect;
+	if (str == "struct")     return ValueType::Struct;
+	if (str == "resource")   return ValueType::Resource;
+	if (str == "list")       return ValueType::List;
+	if (str == "comparable") return ValueType::Comparable;
+	if (str == "any")        return ValueType::Any;
+	return fallback;
+}
+
+static NumericKind parseNumericKind(const std::string& str, NumericKind fallback = NumericKind::None)
+{
+	if (str == "int")    return NumericKind::Int;
+	if (str == "float")  return NumericKind::Float;
+	if (str == "double") return NumericKind::Double;
+	return fallback;
 }
 
 static std::vector<DropdownOption> parseOptionsArray(const json& arr)
@@ -360,12 +472,21 @@ static bool parsePackFromJsonText(const std::string& jsonText, const std::string
 				tmplt.packId = item.value("packId", outPack.id);
 				tmplt.category = item.value("category", "General");
 				tmplt.codeFormat = item.value("codeFormat", "");
+				tmplt.easyFormat = item.value("easyFormat", "");
 				tmplt.cppFormat = item.value("cppFormat", "");
+				tmplt.cppHeaderLines = parseStringArray(item, "cppHeaderLines");
+				tmplt.cppFooterLines = parseStringArray(item, "cppFooterLines");
 				tmplt.defaultArguments = parseStringArray(item, "defaultArguments");
 				tmplt.info = item.value("info", "");
 				tmplt.docUrl = item.value("docUrl", "");
 				tmplt.color = parseColor(item, "color", { 0x00, 0x20, 0x60, 0xFF });
 				tmplt.order = item.value("order", 100);
+				tmplt.returnType = parseValueType(item.value("returnType", "any"));
+				tmplt.returnNumericKind = parseNumericKind(item.value("returnNumericKind", ""));
+				tmplt.returnTypeName = item.value("returnTypeName", "");
+				tmplt.needsParentheses = item.value("needsParentheses", false);
+				tmplt.mutatorKind = item.value("mutatorKind", std::string("none"));
+				tmplt.easyHidden = item.value("easyHidden", false);
 
 				if (item.contains("fields") && item["fields"].is_array())
 				{
@@ -375,10 +496,10 @@ static bool parsePackFromJsonText(const std::string& jsonText, const std::string
 							continue;
 
 						FieldSpec spec;
-						spec.kind         = parseFieldKind(f.value("kind", "text"));
-						spec.label        = f.value("label", "Value");
-						spec.preset       = f.value("preset", "");
-						spec.declaresVar  = f.value("declaresVar", false);
+						spec.kind = parseFieldKind(f.value("kind", "text"));
+						spec.label = f.value("label", "Value");
+						spec.preset = f.value("preset", "");
+						spec.declaresVar = f.value("declaresVar", false);
 						spec.declaresFunc = f.value("declaresFunc", false);
 						spec.declaresType = f.value("declaresType", false);
 
@@ -392,6 +513,21 @@ static bool parsePackFromJsonText(const std::string& jsonText, const std::string
 
 						spec.suggest = f.value("suggest", defaultSuggest);
 
+						ValueType inferredType = ValueType::Any;
+						if (spec.kind == FieldKind::Number)           inferredType = ValueType::Number;
+						else if (spec.kind == FieldKind::Text)        inferredType = ValueType::String;
+						else if (spec.preset == "raylib.colors")      inferredType = ValueType::Color;
+						else if (spec.suggest == "lists")             inferredType = ValueType::List;
+						else if (spec.suggest == "structs")           inferredType = ValueType::Struct;
+
+						spec.valueType = parseValueType(f.value("valueType", ""), inferredType);
+						spec.numericKind = parseNumericKind(f.value("numericKind", ""));
+						spec.typeName = f.value("typeName", "");
+
+						bool defaultAcceptsRep = !(spec.declaresVar || spec.declaresFunc || spec.declaresType) &&
+							(spec.kind != FieldKind::Dropdown || spec.preset == "raylib.colors");
+						spec.acceptsReporter = f.value("acceptsReporter", defaultAcceptsRep);
+
 						if (f.contains("options"))
 							spec.options = parseOptionsArray(f["options"]);
 						else if (!spec.preset.empty())
@@ -404,19 +540,28 @@ static bool parsePackFromJsonText(const std::string& jsonText, const std::string
 					}
 				}
 				while (tmplt.fields.size() < tmplt.defaultArguments.size())
-					tmplt.fields.push_back({ FieldKind::Text, "Value", "", "none", false, false, false,{} });
+				{
+					FieldSpec fallback;
+					fallback.kind = FieldKind::Text;
+					fallback.label = "Value";
+					fallback.suggest = "none";
+					fallback.valueType = ValueType::String;
+					tmplt.fields.push_back(std::move(fallback));
+				}
 
-				tmplt.isEntry		   = item.value("isEntry", false);
-				tmplt.isTopLevel       = item.value("isTopLevel", false);
-				tmplt.isFunction       = item.value("isFunction", false);
+				tmplt.isEntry = item.value("isEntry", false);
+				tmplt.isTopLevel = item.value("isTopLevel", false);
+				tmplt.isFunction = item.value("isFunction", false);
 				tmplt.topLevelPriority = item.value("topLevelPriority", 20);
-				tmplt.emitsCode        = item.value("emitsCode", true);
-				tmplt.blockOpen        = item.value("blockOpen",  std::string(" {"));
-				tmplt.blockClose       = item.value("blockClose", std::string("}"));
+				tmplt.emitsCode = item.value("emitsCode", true);
+				tmplt.blockOpen = item.value("blockOpen", std::string(" {"));
+				tmplt.blockClose = item.value("blockClose", std::string("}"));
 
 				std::string kindStr = item.value("kind", "statement");
 				if (kindStr == "hat")            tmplt.kind = BlockKind::Hat;
 				else if (kindStr == "container") tmplt.kind = BlockKind::Container;
+				else if (kindStr == "cap")       tmplt.kind = BlockKind::Cap;
+				else if (kindStr == "reporter")  tmplt.kind = BlockKind::Reporter;
 				else                             tmplt.kind = BlockKind::Statement;
 
 				if (tmplt.id.empty() || tmplt.codeFormat.empty())

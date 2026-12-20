@@ -1,4 +1,4 @@
-// Tutorial.h : Manual 17-step interactive "Build Your First Game" spotlight tour for CuteeBlocks!
+// Tutorial.h : Manual 19-step interactive "Build Your First Game" spotlight tour for CuteeBlocks!
 #pragma once
 
 #include <imgui.h>
@@ -24,7 +24,7 @@ struct TutorialState
 
 #pragma region Public Functions
 
-// Resets the canvas to a fresh "On launch" project and starts Step 1/17 of the guided tour
+// Resets the canvas to a fresh "On launch" project and starts Step 1/19 of the guided tour
 void startInteractiveTutorial(EditorState& state);
 
 // Stops the tutorial cleanly without erasing any blocks you built

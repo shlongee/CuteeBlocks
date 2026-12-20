@@ -140,18 +140,54 @@ bool saveProjectToFile(EditorState& state, const std::string& filePath)
         if (!b)
             continue;
 
-        blocksArr.push_back({
-            { "id",           b->id },
-            { "tabId",        b->tabId },
-            { "templateId",   b->templateId },
-            { "x",            b->rect.x },
-            { "y",            b->rect.y },
-            { "arguments",    b->arguments },
-            { "nextId",       b->nextId },
-            { "prevId",       b->prevId },
-            { "parentId",     b->parentId },
-            { "firstChildId", b->firstChildId }
+json slotsArr = json::array();
+        for (const ArgSlot& slot : b->slots)
+        {
+            slotsArr.push_back({
+                { "literal",         slot.literal },
+                { "shadowLiteral",   slot.shadowLiteral },
+                { "reporterBlockId", slot.reporterBlockId }
             });
+        }
+
+        json branchesArr = json::array();
+        for (const BlockBranch& br : b->branches)
+        {
+            json brSlots = json::array();
+            for (const ArgSlot& s : br.slots)
+            {
+                brSlots.push_back({
+                    { "literal",         s.literal },
+                    { "shadowLiteral",   s.shadowLiteral },
+                    { "reporterBlockId", s.reporterBlockId }
+                });
+            }
+            branchesArr.push_back({
+                { "kind",         int(br.kind) },
+                { "codeFormat",   br.codeFormat },
+                { "easyFormat",   br.easyFormat },
+                { "cppFormat",    br.cppFormat },
+                { "blockOpen",    br.blockOpen },
+                { "blockClose",   br.blockClose },
+                { "firstChildId", br.firstChildId },
+                { "slots",        std::move(brSlots) }
+            });
+        }
+
+        blocksArr.push_back({
+            { "id",                b->id },
+            { "tabId",             b->tabId },
+            { "templateId",        b->templateId },
+            { "x",                 b->rect.x },
+            { "y",                 b->rect.y },
+            { "slots",             std::move(slotsArr) },
+            { "branches",          std::move(branchesArr) },
+            { "nextId",            b->nextId },
+            { "prevId",            b->prevId },
+            { "parentId",          b->parentId },
+            { "parentBranchIndex", b->parentBranchIndex },
+            { "parentSlotIndex",   b->parentSlotIndex }
+        });
     }
     doc["blocks"] = std::move(blocksArr);
 
@@ -267,20 +303,6 @@ bool loadProjectFromFile(EditorState& state, const std::string& filePath)
             state.zoom = 1.0f;
         }
 
-        if (doc.contains("camera") && doc["camera"].is_object())
-        {
-            const json& cam = doc["camera"];
-            state.camX = cam.value("x", 0.0f);
-            state.camY = cam.value("y", 0.0f);
-            state.zoom = std::clamp(cam.value("zoom", 1.0f), 0.35f, 2.5f);
-        }
-        else
-        {
-            state.camX = 0.0f;
-            state.camY = 0.0f;
-            state.zoom = 1.0f;
-        }
-
         int maxBlockId = -1;
         int missingTemplates = 0;
 
@@ -309,46 +331,122 @@ bool loadProjectFromFile(EditorState& state, const std::string& filePath)
             b.id = savedId;
             int savedTabId = item.value("tabId", state.tabs[0].id);
             b.tabId = findTabById(state, savedTabId) ? savedTabId : state.tabs[0].id;
-            b.templateId 	   = tmplt->id;
-            b.packId 		   = tmplt->packId;
-            b.color 		   = tmplt->color;
-            b.codeFormat 	   = tmplt->codeFormat;
-            b.cppFormat        = tmplt->cppFormat;
-            b.info 			   = tmplt->info;
-            b.docUrl 		   = tmplt->docUrl;
-            b.kind 			   = tmplt->kind;
-            b.isEntry          = tmplt->isEntry;
-            b.isTopLevel       = tmplt->isTopLevel;
-            b.isFunction       = tmplt->isFunction;
-            b.topLevelPriority = tmplt->topLevelPriority;
-            b.emitsCode        = tmplt->emitsCode;
-            b.blockOpen        = tmplt->blockOpen;
-            b.blockClose       = tmplt->blockClose;
+            b.templateId        = tmplt->id;
+            b.packId            = tmplt->packId;
+            b.color             = tmplt->color;
+            b.codeFormat        = tmplt->codeFormat;
+            b.easyFormat        = tmplt->easyFormat;
+            b.cppFormat         = tmplt->cppFormat;
+            b.cppHeaderLines    = tmplt->cppHeaderLines;
+            b.cppFooterLines    = tmplt->cppFooterLines;
+            b.returnType        = tmplt->returnType;
+            b.returnNumericKind = tmplt->returnNumericKind;
+            b.returnTypeName    = tmplt->returnTypeName;
+            b.needsParentheses  = tmplt->needsParentheses;
+            b.mutatorKind       = tmplt->mutatorKind;
+            b.info              = tmplt->info;
+            b.docUrl            = tmplt->docUrl;
+            b.kind              = tmplt->kind;
+            b.isEntry           = tmplt->isEntry;
+            b.isTopLevel        = tmplt->isTopLevel;
+            b.isFunction        = tmplt->isFunction;
+            b.topLevelPriority  = tmplt->topLevelPriority;
+            b.emitsCode         = tmplt->emitsCode;
+            b.blockOpen         = tmplt->blockOpen;
+            b.blockClose        = tmplt->blockClose;
 
-            b.arguments = tmplt->defaultArguments;
-            if (item.contains("arguments") && item["arguments"].is_array())
+            b.slots.resize(tmplt->defaultArguments.size());
+            for (size_t i = 0; i < tmplt->defaultArguments.size(); i++)
             {
-                const json& savedArgs = item["arguments"];
-                for (int i = 0; i < int(b.arguments.size()) && i < int(savedArgs.size()); i++)
+                ArgSlot& slot = b.slots[i];
+                slot.literal = tmplt->defaultArguments[i];
+                slot.shadowLiteral = slot.literal;
+                if (i < tmplt->fields.size())
                 {
-                    if (savedArgs[i].is_string())
-                        b.arguments[i] = savedArgs[i].get<std::string>();
+                    slot.expectedType = tmplt->fields[i].valueType;
+                    slot.numericKind = tmplt->fields[i].numericKind;
+                    slot.expectedTypeName = tmplt->fields[i].typeName;
+                    slot.acceptsReporter = tmplt->fields[i].acceptsReporter;
                 }
             }
 
-            b.label = buildBlockCode(b.codeFormat, b.arguments);
+            if (item.contains("slots") && item["slots"].is_array())
+            {
+                const json& savedSlots = item["slots"];
+                for (int i = 0; i < int(b.slots.size()) && i < int(savedSlots.size()); i++)
+                {
+                    if (!savedSlots[i].is_object()) continue;
+                    b.slots[i].literal         = savedSlots[i].value("literal", b.slots[i].literal);
+                    b.slots[i].shadowLiteral   = savedSlots[i].value("shadowLiteral", b.slots[i].literal);
+                    b.slots[i].reporterBlockId = savedSlots[i].value("reporterBlockId", -1);
+                }
+            }
+            else if (item.contains("arguments") && item["arguments"].is_array())
+            {
+                const json& savedArgs = item["arguments"];
+                for (int i = 0; i < int(b.slots.size()) && i < int(savedArgs.size()); i++)
+                {
+                    if (savedArgs[i].is_string())
+                    {
+                        b.slots[i].literal = savedArgs[i].get<std::string>();
+                        b.slots[i].shadowLiteral = b.slots[i].literal;
+                    }
+                }
+            }
+
+            if (tmplt->kind == BlockKind::Container)
+            {
+                if (item.contains("branches") && item["branches"].is_array() && !item["branches"].empty())
+                {
+                    for (const json& jBr : item["branches"])
+                    {
+                        if (!jBr.is_object()) continue;
+                        BlockBranch br;
+                        br.kind         = static_cast<BranchKind>(std::clamp(jBr.value("kind", 0), 0, 4));
+                        br.codeFormat   = jBr.value("codeFormat", "");
+                        br.easyFormat   = jBr.value("easyFormat", "");
+                        br.cppFormat    = jBr.value("cppFormat", "");
+                        br.blockOpen    = jBr.value("blockOpen", std::string(" {"));
+                        br.blockClose   = jBr.value("blockClose", std::string("}"));
+                        br.firstChildId = jBr.value("firstChildId", -1);
+                        if (jBr.contains("slots") && jBr["slots"].is_array())
+                        {
+                            for (const json& js : jBr["slots"])
+                            {
+                                ArgSlot s;
+                                s.literal         = js.value("literal", "");
+                                s.shadowLiteral   = js.value("shadowLiteral", s.literal);
+                                s.reporterBlockId = js.value("reporterBlockId", -1);
+                                br.slots.push_back(std::move(s));
+                            }
+                        }
+                        b.branches.push_back(std::move(br));
+                    }
+                }
+                if (b.branches.empty())
+                {
+                    BlockBranch mainBr;
+                    mainBr.kind = BranchKind::Main;
+                    mainBr.firstChildId = item.value("firstChildId", -1);
+                    b.branches.push_back(std::move(mainBr));
+                }
+            }
+
+            b.headerHeight = getBlockHeaderHeight(tmplt->kind);
+            b.label = buildBlockCode(getBlockDisplayFormat(state, b), collectSlotTexts(state, b.slots));
             b.partsNeedToUpdate = true;
             b.rect = {
                 x,
                 y,
                 std::max(72.0f, float(b.label.size()) * 8.0f + 28.0f),
-                (tmplt->kind == BlockKind::Container) ? (CONTAINER_HEADER_H + CONTAINER_MIN_INNER_H + CONTAINER_FOOTER_H) : getBlockHeaderHeight(tmplt->kind)
+                (tmplt->kind == BlockKind::Container) ? (b.headerHeight + CONTAINER_MIN_INNER_H + CONTAINER_FOOTER_H) : b.headerHeight
             };
 
-            b.nextId = item.value("nextId", -1);
-            b.prevId = item.value("prevId", -1);
-            b.parentId = item.value("parentId", -1);
-            b.firstChildId = item.value("firstChildId", -1);
+            b.nextId            = item.value("nextId", -1);
+            b.prevId            = item.value("prevId", -1);
+            b.parentId          = item.value("parentId", -1);
+            b.parentBranchIndex = item.value("parentBranchIndex", 0);
+            b.parentSlotIndex   = item.value("parentSlotIndex", -1);
 
             state.zOrder.push_back(savedId);
             maxBlockId = std::max(maxBlockId, savedId);
@@ -359,10 +457,30 @@ bool loadProjectFromFile(EditorState& state, const std::string& filePath)
         // Clean any links pointing to missing blocks so the tree always stays valid
         for (auto& [id, b] : state.blocks)
         {
-            if (b.nextId != -1 && !state.blocks.contains(b.nextId))       b.nextId = -1;
-            if (b.prevId != -1 && !state.blocks.contains(b.prevId))       b.prevId = -1;
-            if (b.parentId != -1 && !state.blocks.contains(b.parentId))     b.parentId = -1;
-            if (b.firstChildId != -1 && !state.blocks.contains(b.firstChildId)) b.firstChildId = -1;
+            if (b.nextId != -1 && !state.blocks.contains(b.nextId))     b.nextId = -1;
+            if (b.prevId != -1 && !state.blocks.contains(b.prevId))     b.prevId = -1;
+            if (b.parentId != -1 && !state.blocks.contains(b.parentId)) b.parentId = -1;
+            for (ArgSlot& s : b.slots)
+            {
+                if (s.reporterBlockId != -1 && !state.blocks.contains(s.reporterBlockId))
+                {
+                    s.reporterBlockId = -1;
+                    s.literal = s.shadowLiteral;
+                }
+            }
+            for (BlockBranch& br : b.branches)
+            {
+                if (br.firstChildId != -1 && !state.blocks.contains(br.firstChildId))
+                    br.firstChildId = -1;
+                for (ArgSlot& s : br.slots)
+                {
+                    if (s.reporterBlockId != -1 && !state.blocks.contains(s.reporterBlockId))
+                    {
+                        s.reporterBlockId = -1;
+                        s.literal = s.shadowLiteral;
+                    }
+                }
+            }
         }
 
         layoutAllBlocks(state);

@@ -184,6 +184,27 @@ static void drawTopToolbar(EditorState& state)
     if (redoHov)
         showCuteTooltip("Redo (Ctrl+Shift+Z / Ctrl+Y)");
 
+    ImGui::SameLine(0.0f, 16.0f * s);
+    bool isEasy = (state.editorMode == EditorMode::Easy);
+    const char* modeLbl = isEasy ? "Mode: Easy" : "Mode: Real";
+    float modeBtnW = ImGui::CalcTextSize("Mode: Easy").x + padX;
+    if (isEasy)
+    {
+        ImGui::PushStyleColor(ImGuiCol_Button,        tc.toggleActiveBg);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, tc.toggleActiveHovered);
+    }
+    if (ImGui::Button(modeLbl, ImVec2(modeBtnW, btnH)))
+    {
+        stopEditingArgument(state);
+        state.editorMode = isEasy ? EditorMode::Real : EditorMode::Easy;
+        refreshAllBlocksForMode(state);
+        saveAppSettings(state);
+    }
+    if (isEasy)
+        ImGui::PopStyleColor(2);
+    if (ImGui::IsItemHovered())
+        showCuteTooltip("Switch between Easy Blocks and Real C++ Blocks");
+
     // Right side (fixed max widths so nothing shifts): [100%]  [Gear]  [Play]
     float zoomW       = ImGui::CalcTextSize("250%").x;
     float groupGap    = 16.0f * s;
@@ -331,6 +352,12 @@ static void drawBottomStatusBar(EditorState& state, float statusH)
     else if (descBlock)
     {
         ImGui::TextColored(tc.statusText, "%s", descBlock->info.c_str());
+        std::string cppPreview = getBlockCppPreview(state, *descBlock);
+        if (!cppPreview.empty() && cppPreview != descBlock->label)
+        {
+            ImGui::SameLine();
+            ImGui::TextDisabled(" |  C++: %s", cppPreview.c_str());
+        }
         if (!descBlock->docUrl.empty())
         {
             ImGui::SameLine();
@@ -563,6 +590,9 @@ static void drawTemplateSidebar(EditorState& state)
     for (int i = 0; i < int(state.blockTemplates.size()); i++)
     {
         const BlockTemplate& tmplt = state.blockTemplates[i];
+        if (state.editorMode == EditorMode::Easy && tmplt.easyHidden)
+            continue;
+        std::string displayPreview = buildBlockCode(getTemplateDisplayFormat(tmplt, state.editorMode), tmplt.defaultArguments);
         if (!state.activePackFilter.empty() && tmplt.packId != state.activePackFilter)
             continue;
         if (!containsIgnoreCase(tmplt.previewLabel, state.templateSearch) &&
@@ -592,7 +622,7 @@ static void drawTemplateSidebar(EditorState& state)
         ImVec2 cardPos = ImGui::GetCursorScreenPos();
 
         ImVec2 textSz = state.blockFont
-            ? state.blockFont->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, tmplt.previewLabel.c_str(), tmplt.previewLabel.c_str() + tmplt.previewLabel.size())
+            ? state.blockFont->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, displayPreview.c_str(), displayPreview.c_str() + displayPreview.size())
             : ImVec2(100.0f * scale, fontSize);
 
         float cardW = std::max(72.0f * scale, textSz.x + padX * 2.0f);
@@ -609,7 +639,7 @@ static void drawTemplateSidebar(EditorState& state)
             drawList->AddRect(cardPos, cardMax, vec4ToU32(tc.accent), 4.0f * scale, 0, 1.5f);
 
         ImVec2 textPos(cardPos.x + padX, cardPos.y + (cardH - textSz.y) * 0.5f);
-        drawBoldText(drawList, state.blockFont, fontSize, textPos, vec4ToU32(tc.blockText), tmplt.previewLabel);
+        drawBoldText(drawList, state.blockFont, fontSize, textPos, vec4ToU32(tc.blockText), displayPreview);
 
         if (hovered)
         {
@@ -621,6 +651,8 @@ static void drawTemplateSidebar(EditorState& state)
             {
                 ImGui::PushTextWrapPos(340.0f * s);
                 ImGui::TextUnformatted(tmplt.info.c_str());
+                if (displayPreview != tmplt.previewLabel)
+                    ImGui::TextDisabled("C++: %s", tmplt.previewLabel.c_str());
                 ImGui::TextDisabled("Drag onto Canvas, or Double-click to spawn :3");
                 ImGui::PopTextWrapPos();
                 ImGui::EndTooltip();
@@ -1410,7 +1442,7 @@ void renderEditorUI(EditorState& state)
     if (state.activeTextTarget == ActiveTextTarget::BlockPill)
     {
         if (Block* editBlock = findBlock(state, state.editingBlockId);
-            editBlock && state.editingArgumentIndex >= 0 && state.editingArgumentIndex < int(editBlock->arguments.size()))
+            editBlock && state.editingArgumentIndex >= 0 && state.editingArgumentIndex < int(editBlock->slots.size()))
         {
             const FieldSpec* fieldSpec = getBlockFieldSpec(state, *editBlock, state.editingArgumentIndex);
             FieldSpec fallbackField{ FieldKind::Text, "Value" };
@@ -1421,14 +1453,15 @@ void renderEditorUI(EditorState& state)
             bool virtualEdited = false;
             bool keepOpen = drawFloatingFieldPopup(
                 state.fieldPopup, activeField,
-                editBlock->arguments[state.editingArgumentIndex],
+                editBlock->slots[state.editingArgumentIndex].literal,
                 state.theme.colors,
                 state.mouseInputsEnabled, state.maxTextUndoSteps, quickChips, virtualEdited
             );
 
             if (virtualEdited)
             {
-                editBlock->label = buildBlockCode(editBlock->codeFormat, editBlock->arguments);
+                editBlock->slots[state.editingArgumentIndex].shadowLiteral = editBlock->slots[state.editingArgumentIndex].literal;
+                editBlock->label = buildBlockCode(getBlockDisplayFormat(state, *editBlock), collectSlotTexts(state, editBlock->slots));
                 editBlock->partsNeedToUpdate = true;
                 markCodeNeedToUpdate(state);
             }

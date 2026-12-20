@@ -1,4 +1,4 @@
-// Tutorial.cpp : Manual 17-step interactive tutorial guiding new users through building a WASD Raylib game
+// Tutorial.cpp : Manual 19-step interactive tutorial guiding new users through building a WASD Raylib game
 
 #include "Tutorial.h"
 #include "Editor.h"

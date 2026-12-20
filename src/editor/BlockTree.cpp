@@ -17,6 +17,7 @@ float getBlockHeaderHeight(BlockKind kind)
 {
     if (kind == BlockKind::Hat)       return HAT_HEIGHT;
     if (kind == BlockKind::Container) return CONTAINER_HEADER_H;
+    if (kind == BlockKind::Reporter)  return REPORTER_HEIGHT;
     return BLOCK_HEIGHT;
 }
 
@@ -54,6 +55,55 @@ void markCodeNeedToUpdate(EditorState& state)
     markProjectDirty(state);
 }
 
+const std::string& getBlockDisplayFormat(const EditorState& state, const Block& b)
+{
+    if (state.editorMode == EditorMode::Easy && !b.easyFormat.empty())
+        return b.easyFormat;
+    return b.codeFormat;
+}
+
+std::string getSlotPreviewText(const EditorState& state, const Block& b, int slotIndex)
+{
+    if (slotIndex < 0 || slotIndex >= int(b.slots.size()))
+        return "";
+    const ArgSlot& slot = b.slots[slotIndex];
+    if (slot.reporterBlockId != -1)
+    {
+        if (const Block* rep = findBlock(state, slot.reporterBlockId))
+            return rep->label;
+    }
+    return slot.literal;
+}
+
+std::vector<std::string> collectSlotTexts(const EditorState& state, const std::vector<ArgSlot>& slots)
+{
+    std::vector<std::string> out;
+    out.reserve(slots.size());
+    for (const ArgSlot& slot : slots)
+    {
+        if (slot.reporterBlockId != -1)
+        {
+            if (const Block* rep = findBlock(state, slot.reporterBlockId))
+            {
+                out.push_back(rep->label);
+                continue;
+            }
+        }
+        out.push_back(slot.literal);
+    }
+    return out;
+}
+
+void refreshAllBlocksForMode(EditorState& state)
+{
+    for (auto& [id, b] : state.blocks)
+    {
+        b.label = buildBlockCode(getBlockDisplayFormat(state, b), collectSlotTexts(state, b.slots));
+        b.partsNeedToUpdate = true;
+    }
+    layoutAllBlocks(state);
+}
+
 #pragma endregion
 
 #pragma region Internal History Snapshot Helpers
@@ -69,6 +119,18 @@ static BlockHistoryEntry captureHistorySnapshot(const EditorState& state)
     entry.nextTabId = state.nextTabId;
     entry.selectedIdLast = state.selectedIdLast;
     return entry;
+}
+
+static bool areSlotVectorsEqual(const std::vector<ArgSlot>& a, const std::vector<ArgSlot>& b)
+{
+    if (a.size() != b.size())
+        return false;
+    for (size_t i = 0; i < a.size(); i++)
+    {
+        if (a[i].literal != b[i].literal || a[i].reporterBlockId != b[i].reporterBlockId)
+            return false;
+    }
+    return true;
 }
 
 static bool areHistorySnapshotsEqual(const BlockHistoryEntry& a, const BlockHistoryEntry& b)
@@ -95,10 +157,23 @@ static bool areHistorySnapshotsEqual(const BlockHistoryEntry& a, const BlockHist
             blockA.nextId != blockB.nextId ||
             blockA.prevId != blockB.prevId ||
             blockA.parentId != blockB.parentId ||
-            blockA.firstChildId != blockB.firstChildId ||
-            blockA.arguments != blockB.arguments)
+            blockA.parentBranchIndex != blockB.parentBranchIndex ||
+            blockA.parentSlotIndex != blockB.parentSlotIndex ||
+            blockA.branches.size() != blockB.branches.size() ||
+            !areSlotVectorsEqual(blockA.slots, blockB.slots))
         {
             return false;
+        }
+
+        for (size_t bi = 0; bi < blockA.branches.size(); bi++)
+        {
+            const BlockBranch& brA = blockA.branches[bi];
+            const BlockBranch& brB = blockB.branches[bi];
+            if (brA.kind != brB.kind || brA.firstChildId != brB.firstChildId ||
+                !areSlotVectorsEqual(brA.slots, brB.slots))
+            {
+                return false;
+            }
         }
     }
     return true;
@@ -209,9 +284,25 @@ static bool isInSubtreeDepth(const EditorState& state, int rootId, int searchId,
         if (!block)
             break;
 
-        if (block->firstChildId != -1 &&
-            isInSubtreeDepth(state, block->firstChildId, searchId, depth + 1, maxDepth))
-            return true;
+        for (const ArgSlot& slot : block->slots)
+        {
+            if (slot.reporterBlockId != -1 &&
+                isInSubtreeDepth(state, slot.reporterBlockId, searchId, depth + 1, maxDepth))
+                return true;
+        }
+
+        for (const BlockBranch& br : block->branches)
+        {
+            for (const ArgSlot& slot : br.slots)
+            {
+                if (slot.reporterBlockId != -1 &&
+                    isInSubtreeDepth(state, slot.reporterBlockId, searchId, depth + 1, maxDepth))
+                    return true;
+            }
+            if (br.firstChildId != -1 &&
+                isInSubtreeDepth(state, br.firstChildId, searchId, depth + 1, maxDepth))
+                return true;
+        }
 
         loopedId = block->nextId;
     }
@@ -273,12 +364,13 @@ int findLowestInChainId(const EditorState& state, int blockId)
 bool hitTestBlock(const Block& b, ImVec2 worldPos)
 {
     SDL_FPoint pt = { worldPos.x, worldPos.y };
-    if (b.kind == BlockKind::Statement || b.kind == BlockKind::Hat)
+    if (b.kind != BlockKind::Container)
         return SDL_PointInRectFloat(&pt, &b.rect);
 
-    SDL_FRect header = { b.rect.x, b.rect.y, b.rect.w, CONTAINER_HEADER_H };
-    SDL_FRect spine = { b.rect.x, b.rect.y + CONTAINER_HEADER_H, CONTAINER_SPINE_W, b.innerHeight };
-    SDL_FRect footer = { b.rect.x, b.rect.y + CONTAINER_HEADER_H + b.innerHeight, b.rect.w, CONTAINER_FOOTER_H };
+    float innerH = b.branches.empty() ? CONTAINER_MIN_INNER_H : b.branches[0].innerHeight;
+    SDL_FRect header = { b.rect.x, b.rect.y, b.rect.w, b.headerHeight };
+    SDL_FRect spine = { b.rect.x, b.rect.y + b.headerHeight, CONTAINER_SPINE_W, innerH };
+    SDL_FRect footer = { b.rect.x, b.rect.y + b.headerHeight + innerH, b.rect.w, CONTAINER_FOOTER_H };
 
     return SDL_PointInRectFloat(&pt, &header)
         || SDL_PointInRectFloat(&pt, &spine)
@@ -287,13 +379,13 @@ bool hitTestBlock(const Block& b, ImVec2 worldPos)
 
 bool hitTestBlockBox(const Block& b, const SDL_FRect& worldBox)
 {
-    if (b.kind == BlockKind::Statement || b.kind == BlockKind::Hat)
+    if (b.kind != BlockKind::Container)
         return SDL_HasRectIntersectionFloat(&b.rect, &worldBox);
 
-    // For Containers, test Header, Spine, and Footer so boxing inside the empty middle selects inner blocks only
-    SDL_FRect header = { b.rect.x, b.rect.y, b.rect.w, CONTAINER_HEADER_H };
-    SDL_FRect spine = { b.rect.x, b.rect.y + CONTAINER_HEADER_H, CONTAINER_SPINE_W, b.innerHeight };
-    SDL_FRect footer = { b.rect.x, b.rect.y + CONTAINER_HEADER_H + b.innerHeight, b.rect.w, CONTAINER_FOOTER_H };
+    float innerH = b.branches.empty() ? CONTAINER_MIN_INNER_H : b.branches[0].innerHeight;
+    SDL_FRect header = { b.rect.x, b.rect.y, b.rect.w, b.headerHeight };
+    SDL_FRect spine = { b.rect.x, b.rect.y + b.headerHeight, CONTAINER_SPINE_W, innerH };
+    SDL_FRect footer = { b.rect.x, b.rect.y + b.headerHeight + innerH, b.rect.w, CONTAINER_FOOTER_H };
 
     return SDL_HasRectIntersectionFloat(&header, &worldBox)
         || SDL_HasRectIntersectionFloat(&spine, &worldBox)
@@ -319,8 +411,8 @@ SnapTarget findSnapTarget(const EditorState& state, int draggedId)
     if (!dragged)
         return best;
 
-    if (dragged->kind == BlockKind::Hat)
-        return best; // Entry Hat blocks always start stacks and never snap below/inside other blocks
+    if (dragged->kind == BlockKind::Hat || dragged->kind == BlockKind::Reporter)
+        return best;
 
     for (int targetId : state.zOrder)
     {
@@ -331,11 +423,10 @@ SnapTarget findSnapTarget(const EditorState& state, int draggedId)
         if (!target || target->tabId != dragged->tabId)
             continue;
 
-        // 1. Check snapping INSIDE a Container's {...} (top-level declarations never nest inside containers)
         if (target->kind == BlockKind::Container && !dragged->isTopLevel)
         {
             float snapX = target->rect.x + CONTAINER_SPINE_W;
-            float snapY = target->rect.y + CONTAINER_HEADER_H;
+            float snapY = target->rect.y + target->headerHeight;
             float dx = std::abs(dragged->rect.x - snapX);
             float dy = std::abs(dragged->rect.y - snapY);
 
@@ -343,10 +434,10 @@ SnapTarget findSnapTarget(const EditorState& state, int draggedId)
                 best = { true, targetId, true, snapX, snapY, std::max(50.0f, target->rect.w - CONTAINER_SPINE_W), dx + dy };
         }
 
-        // 2. Check snapping BELOW any block (top-level blocks only stack with other root-level top-level blocks)
-        bool canSnapBelow = dragged->isTopLevel
+        bool targetAcceptsBelow = (target->kind != BlockKind::Cap && target->kind != BlockKind::Reporter);
+        bool canSnapBelow = targetAcceptsBelow && (dragged->isTopLevel
             ? (target->isTopLevel && target->parentId == -1)
-            : !target->isTopLevel;
+            : !target->isTopLevel);
         if (canSnapBelow)
         {
             float snapX = target->rect.x;
@@ -366,7 +457,7 @@ SnapTarget findSnapTarget(const EditorState& state, int draggedId)
 
 #pragma region Internal Tree Link Helpers
 
-static void setParentForChain(EditorState& state, int startId, int newParentId)
+static void setParentForChain(EditorState& state, int startId, int newParentId, int newBranchIndex = 0)
 {
     int loopedId = startId;
     int maxSteps = int(state.blocks.size()) + 1;
@@ -378,6 +469,7 @@ static void setParentForChain(EditorState& state, int startId, int newParentId)
             break;
 
         b->parentId = newParentId;
+        b->parentBranchIndex = newBranchIndex;
         loopedId = b->nextId;
     }
 }
@@ -390,6 +482,29 @@ static void detachFromAbove(EditorState& state, int blockId)
 
     int prevId = b->prevId;
     int parentId = b->parentId;
+    int branchIdx = b->parentBranchIndex;
+
+    if (b->parentSlotIndex >= 0 && parentId != -1)
+    {
+        if (Block* parent = findBlock(state, parentId))
+        {
+            std::vector<ArgSlot>& targetSlots = (branchIdx > 0 && branchIdx < int(parent->branches.size()))
+                ? parent->branches[branchIdx].slots
+                : parent->slots;
+            if (b->parentSlotIndex < int(targetSlots.size()) &&
+                targetSlots[b->parentSlotIndex].reporterBlockId == blockId)
+            {
+                ArgSlot& slot = targetSlots[b->parentSlotIndex];
+                slot.reporterBlockId = -1;
+                slot.literal = slot.shadowLiteral;
+                parent->partsNeedToUpdate = true;
+            }
+        }
+        b->parentId = -1;
+        b->parentSlotIndex = -1;
+        b->parentBranchIndex = 0;
+        return;
+    }
 
     if (prevId != -1)
     {
@@ -398,12 +513,16 @@ static void detachFromAbove(EditorState& state, int blockId)
     }
     else if (parentId != -1)
     {
-        if (Block* parent = findBlock(state, parentId); parent && parent->firstChildId == blockId)
-            parent->firstChildId = -1;
+        if (Block* parent = findBlock(state, parentId);
+            parent && branchIdx >= 0 && branchIdx < int(parent->branches.size()) &&
+            parent->branches[branchIdx].firstChildId == blockId)
+        {
+            parent->branches[branchIdx].firstChildId = -1;
+        }
     }
 
     b->prevId = -1;
-    setParentForChain(state, blockId, -1);
+    setParentForChain(state, blockId, -1, 0);
 }
 
 static void removeBlockAndSpliceItsStack(EditorState& state, int blockId, bool keepInnerChildren)
@@ -414,8 +533,9 @@ static void removeBlockAndSpliceItsStack(EditorState& state, int blockId, bool k
 
     int prevId = b->prevId;
     int parentId = b->parentId;
+    int branchIdx = b->parentBranchIndex;
     int nextId = b->nextId;
-    int childId = b->firstChildId;
+    int childId = b->branches.empty() ? -1 : b->branches[0].firstChildId;
 
     if (keepInnerChildren && childId != -1)
     {
@@ -423,7 +543,7 @@ static void removeBlockAndSpliceItsStack(EditorState& state, int blockId, bool k
         int lowestBlockId = findLowestInChainId(state, childId);
         Block* lowestBlock = findBlock(state, lowestBlockId);
 
-        setParentForChain(state, childId, parentId);
+        setParentForChain(state, childId, parentId, branchIdx);
 
         if (child)
             child->prevId = prevId;
@@ -435,8 +555,12 @@ static void removeBlockAndSpliceItsStack(EditorState& state, int blockId, bool k
         }
         else if (parentId != -1)
         {
-            if (Block* parent = findBlock(state, parentId); parent && parent->firstChildId == blockId)
-                parent->firstChildId = childId;
+            if (Block* parent = findBlock(state, parentId);
+                parent && branchIdx >= 0 && branchIdx < int(parent->branches.size()) &&
+                parent->branches[branchIdx].firstChildId == blockId)
+            {
+                parent->branches[branchIdx].firstChildId = childId;
+            }
         }
 
         if (lowestBlock)
@@ -448,7 +572,7 @@ static void removeBlockAndSpliceItsStack(EditorState& state, int blockId, bool k
                 next->prevId = lowestBlockId;
         }
 
-        b->firstChildId = -1;
+        b->branches[0].firstChildId = -1;
     }
     else
     {
@@ -465,14 +589,19 @@ static void removeBlockAndSpliceItsStack(EditorState& state, int blockId, bool k
         }
         else if (parentId != -1)
         {
-            if (Block* parent = findBlock(state, parentId); parent && parent->firstChildId == blockId)
-                parent->firstChildId = nextId;
+            if (Block* parent = findBlock(state, parentId);
+                parent && branchIdx >= 0 && branchIdx < int(parent->branches.size()) &&
+                parent->branches[branchIdx].firstChildId == blockId)
+            {
+                parent->branches[branchIdx].firstChildId = nextId;
+            }
         }
     }
 
     b->prevId = -1;
     b->nextId = -1;
     b->parentId = -1;
+    b->parentBranchIndex = 0;
 }
 
 static void unlinkBlockCompletely(EditorState& state, int blockId)
@@ -484,23 +613,25 @@ static void unlinkBlockCompletely(EditorState& state, int blockId)
         return;
 
     int nextId = b->nextId;
-    int childId = b->firstChildId;
-
     b->nextId = -1;
-    b->firstChildId = -1;
 
     if (nextId != -1)
     {
         if (Block* next = findBlock(state, nextId))
             next->prevId = -1;
-        setParentForChain(state, nextId, -1);
+        setParentForChain(state, nextId, -1, 0);
     }
 
-    if (childId != -1)
+    for (BlockBranch& br : b->branches)
     {
-        if (Block* child = findBlock(state, childId))
-            child->prevId = -1;
-        setParentForChain(state, childId, -1);
+        int childId = br.firstChildId;
+        br.firstChildId = -1;
+        if (childId != -1)
+        {
+            if (Block* child = findBlock(state, childId))
+                child->prevId = -1;
+            setParentForChain(state, childId, -1, 0);
+        }
     }
 }
 
@@ -516,8 +647,22 @@ static void collectStackIdsDepth(const EditorState& state, int startId, std::vec
         if (!b)
             break;
 
-        if (b->firstChildId != -1)
-            collectStackIdsDepth(state, b->firstChildId, outIds, depth + 1, maxDepth);
+        for (const ArgSlot& slot : b->slots)
+        {
+            if (slot.reporterBlockId != -1)
+                collectStackIdsDepth(state, slot.reporterBlockId, outIds, depth + 1, maxDepth);
+        }
+
+        for (const BlockBranch& br : b->branches)
+        {
+            for (const ArgSlot& slot : br.slots)
+            {
+                if (slot.reporterBlockId != -1)
+                    collectStackIdsDepth(state, slot.reporterBlockId, outIds, depth + 1, maxDepth);
+            }
+            if (br.firstChildId != -1)
+                collectStackIdsDepth(state, br.firstChildId, outIds, depth + 1, maxDepth);
+        }
 
         loopedId = b->nextId;
     }
@@ -546,25 +691,38 @@ static float layoutChainDepth(EditorState& state, int startId, float x, float y,
 
         if (b->kind == BlockKind::Container)
         {
-            float innerH = 0.0f;
-            if (b->firstChildId != -1)
-                innerH = layoutChainDepth(
-                    state,
-                    b->firstChildId,
-                    x + CONTAINER_SPINE_W,
-                    y + totalH + CONTAINER_HEADER_H,
-                    depth + 1,
-                    maxDepth
-                );
+            if (b->branches.empty())
+                b->branches.resize(1);
 
-            innerH = std::max(CONTAINER_MIN_INNER_H, innerH);
-            b->innerHeight = innerH;
-            b->rect.h = CONTAINER_HEADER_H + innerH + CONTAINER_FOOTER_H;
+            float totalContainerH = b->headerHeight;
+            for (size_t bi = 0; bi < b->branches.size(); bi++)
+            {
+                BlockBranch& br = b->branches[bi];
+                if (bi > 0)
+                    totalContainerH += br.headerHeight;
+                br.localOffsetY = totalContainerH;
+
+                float innerH = 0.0f;
+                if (br.firstChildId != -1)
+                    innerH = layoutChainDepth(
+                        state,
+                        br.firstChildId,
+                        x + CONTAINER_SPINE_W,
+                        y + totalH + totalContainerH,
+                        depth + 1,
+                        maxDepth
+                    );
+
+                innerH = std::max(CONTAINER_MIN_INNER_H, innerH);
+                br.innerHeight = innerH;
+                totalContainerH += innerH;
+            }
+            b->rect.h = totalContainerH + CONTAINER_FOOTER_H;
         }
-        else if (b->kind == BlockKind::Hat)
-            b->rect.h = HAT_HEIGHT;
         else
-            b->rect.h = BLOCK_HEIGHT;
+        {
+            b->rect.h = b->headerHeight;
+        }
 
         totalH += b->rect.h;
         loopedId = b->nextId;
@@ -649,9 +807,13 @@ static std::vector<int> extractSelectedSubtrees(EditorState& state, bool singleB
                     }
                     else
                     {
-                        if (Block* parent = findBlock(state, aboveParent); parent && parent->firstChildId == ch.headId)
-                            parent->firstChildId = belowNext;
-                        setParentForChain(state, belowNext, aboveParent);
+                        if (Block* parent = findBlock(state, aboveParent);
+                            parent && head->parentBranchIndex >= 0 && head->parentBranchIndex < int(parent->branches.size()) &&
+                            parent->branches[head->parentBranchIndex].firstChildId == ch.headId)
+                        {
+                            parent->branches[head->parentBranchIndex].firstChildId = belowNext;
+                        }
+                        setParentForChain(state, belowNext, aboveParent, head->parentBranchIndex);
                     }
                 }
                 else
@@ -661,9 +823,11 @@ static std::vector<int> extractSelectedSubtrees(EditorState& state, bool singleB
                         if (Block* prev = findBlock(state, abovePrev))
                             prev->nextId = -1;
                     }
-                    else if (Block* parent = findBlock(state, aboveParent); parent && parent->firstChildId == ch.headId)
+                    else if (Block* parent = findBlock(state, aboveParent); 
+                        parent && head->parentBranchIndex >= 0 && head->parentBranchIndex < int(parent->branches.size()) &&
+                        parent->branches[head->parentBranchIndex].firstChildId == ch.headId)
                     {
-                        parent->firstChildId = -1;
+                        parent->branches[head->parentBranchIndex].firstChildId = -1;
                     }
                 }
 
@@ -809,37 +973,41 @@ int countSelectedBlocks(const EditorState& state)
 
 void measureBlockParts(const EditorState& state, Block& b, ImFont* blockFont)
 {
-    splitFormatParts(b.codeFormat, b.staticParts);
+    const std::string& activeFmt = getBlockDisplayFormat(state, b);
+    splitFormatParts(activeFmt, b.staticParts);
     b.staticLocalX.resize(b.staticParts.size());
-    b.argumentLocalRects.resize(b.arguments.size());
+    b.slotLocalRects.resize(b.slots.size());
+    b.label = buildBlockCode(activeFmt, collectSlotTexts(state, b.slots));
 
     auto measureWidth = [&](const std::string& text) -> float {
         if (text.empty() || !blockFont)
             return 0.0f;
         return blockFont->CalcTextSizeA(16.0f, FLT_MAX, 0.0f, text.c_str(), text.c_str() + text.size()).x + 2.0f;
-        };
+    };
 
     float headerH = getBlockHeaderHeight(b.kind);
-    float pillH = 24.0f;
+    b.headerHeight = headerH;
+    float pillH = (b.kind == BlockKind::Reporter) ? 22.0f : 24.0f;
     float pillY = (headerH - pillH) * 0.5f;
-    float currentX = 14.0f;
+    float currentX = (b.kind == BlockKind::Reporter) ? 10.0f : 14.0f;
 
     for (int i = 0; i < int(b.staticParts.size()); i++)
     {
         b.staticLocalX[i] = currentX;
         currentX += measureWidth(b.staticParts[i]);
 
-        if (i < int(b.arguments.size()))
+        if (i < int(b.slots.size()))
         {
             currentX += 4.0f;
+            std::string slotText = getSlotPreviewText(state, b, i);
             const FieldSpec* field = getBlockFieldSpec(state, b, i);
-            bool isDropdown = (field && field->kind == FieldKind::Dropdown);
+            bool isDropdown = (field && field->kind == FieldKind::Dropdown && b.slots[i].reporterBlockId == -1);
             bool hasSwatch = false;
             if (isDropdown)
             {
                 for (const DropdownOption& opt : field->options)
                 {
-                    if (opt.value == b.arguments[i] && opt.hasSwatch)
+                    if (opt.value == slotText && opt.hasSwatch)
                     {
                         hasSwatch = true;
                         break;
@@ -848,13 +1016,16 @@ void measureBlockParts(const EditorState& state, Block& b, ImFont* blockFont)
             }
 
             float extraW = (isDropdown ? 16.0f : 0.0f) + (hasSwatch ? 14.0f : 0.0f);
-            float pillW = std::max(28.0f, measureWidth(b.arguments[i]) + 14.0f + extraW);
-            b.argumentLocalRects[i] = { currentX, pillY, pillW, pillH };
+            float pillW = std::max(28.0f, measureWidth(slotText) + 14.0f + extraW);
+            b.slotLocalRects[i] = { currentX, pillY, pillW, pillH };
             currentX += pillW + 4.0f;
         }
     }
 
-    b.rect.w = std::max(76.0f, currentX + 14.0f);
+    b.rect.w = std::max((b.kind == BlockKind::Reporter) ? 48.0f : 76.0f,
+                        currentX + ((b.kind == BlockKind::Reporter) ? 10.0f : 14.0f));
+    if (b.kind != BlockKind::Container)
+        b.rect.h = b.headerHeight;
     b.partsNeedToUpdate = false;
 }
 
@@ -942,37 +1113,37 @@ static CollectedSymbols gatherAllSymbols(const EditorState& state)
         const BlockTemplate* tmplt = findTemplateById(state.blockTemplates, b->templateId);
         if (!tmplt) continue;
 
-        for (int i = 0; i < int(tmplt->fields.size()) && i < int(b->arguments.size()); i++)
+        for (int i = 0; i < int(tmplt->fields.size()) && i < int(b->slots.size()); i++)
         {
-            if (tmplt->fields[i].declaresFunc) pushUnique(sym.funcs, b->arguments[i]);
-            if (tmplt->fields[i].declaresType) pushUnique(sym.types, b->arguments[i]);
+            if (tmplt->fields[i].declaresFunc) pushUnique(sym.funcs, b->slots[i].literal);
+            if (tmplt->fields[i].declaresType) pushUnique(sym.types, b->slots[i].literal);
         }
 
-        if (b->templateId == "cpp.struct" && !b->arguments.empty() && !b->arguments[0].empty())
+        if (b->templateId == "cpp.struct" && !b->slots.empty() && !b->slots[0].literal.empty())
         {
-            std::vector<StructMember>& members = structMembers[b->arguments[0]];
-            int childId = b->firstChildId;
+            std::vector<StructMember>& members = structMembers[b->slots[0].literal];
+            int childId = b->branches.empty() ? -1 : b->branches[0].firstChildId;
             for (int step = 0; childId != -1 && step < maxSteps; step++)
             {
                 const Block* cb = findBlock(state, childId);
                 if (!cb) break;
 
                 if ((cb->templateId == "cpp.struct_field" || cb->templateId == "cpp.struct_field_custom") &&
-                    cb->arguments.size() >= 2 && !cb->arguments[1].empty())
+                    cb->slots.size() >= 2 && !cb->slots[1].literal.empty())
                 {
-                    members.push_back({ cb->arguments[1], cleanTypeName(cb->arguments[0]) });
+                    members.push_back({ cb->slots[1].literal, cleanTypeName(cb->slots[0].literal) });
                 }
                 else if (cb->templateId == "raylib.color_hsv" || cb->templateId == "raylib.color_fade")
                 {
-                    if (!cb->arguments.empty() && !cb->arguments[0].empty())
-                        members.push_back({ cb->arguments[0], "Color" });
+                    if (!cb->slots.empty() && !cb->slots[0].literal.empty())
+                        members.push_back({ cb->slots[0].literal, "Color" });
                 }
                 else if (const BlockTemplate* cTmplt = findTemplateById(state.blockTemplates, cb->templateId))
                 {
-                    for (int fi = 0; fi < int(cTmplt->fields.size()) && fi < int(cb->arguments.size()); fi++)
+                    for (int fi = 0; fi < int(cTmplt->fields.size()) && fi < int(cb->slots.size()); fi++)
                     {
-                        if (cTmplt->fields[fi].declaresVar && !cb->arguments[fi].empty())
-                            members.push_back({ cb->arguments[fi], "" });
+                        if (cTmplt->fields[fi].declaresVar && !cb->slots[fi].literal.empty())
+                            members.push_back({ cb->slots[fi].literal, "" });
                     }
                 }
                 childId = cb->nextId;
@@ -1028,18 +1199,18 @@ static CollectedSymbols gatherAllSymbols(const EditorState& state)
 
         if (parent && parent->templateId == "cpp.enum" && b->templateId == "cpp.enum_value")
         {
-            if (!parent->arguments.empty() && !parent->arguments[0].empty() &&
-                !b->arguments.empty() && !b->arguments[0].empty())
+            if (!parent->slots.empty() && !parent->slots[0].literal.empty() &&
+                !b->slots.empty() && !b->slots[0].literal.empty())
             {
-                pushUnique(sym.enumConstants, parent->arguments[0] + "::" + b->arguments[0]);
+                pushUnique(sym.enumConstants, parent->slots[0].literal + "::" + b->slots[0].literal);
             }
             continue;
         }
 
-        if ((b->templateId == "cpp.list_create" || b->templateId == "cpp.global_list") && b->arguments.size() >= 2)
+        if ((b->templateId == "cpp.list_create" || b->templateId == "cpp.global_list") && b->slots.size() >= 2)
         {
-            std::string elemType = cleanTypeName(b->arguments[0]);
-            std::string listName = b->arguments[1];
+            std::string elemType = cleanTypeName(b->slots[0].literal);
+            std::string listName = b->slots[1].literal;
             if (!listName.empty())
             {
                 pushUnique(sym.lists, listName);
@@ -1054,8 +1225,8 @@ static CollectedSymbols gatherAllSymbols(const EditorState& state)
 
         if (b->templateId == "raylib.color_hsv" || b->templateId == "raylib.color_fade")
         {
-            if (!b->arguments.empty())
-                classifyAndAddVar("Color", b->arguments[0]);
+            if (!b->slots.empty())
+                classifyAndAddVar("Color", b->slots[0].literal);
             continue;
         }
 
@@ -1068,19 +1239,19 @@ static CollectedSymbols gatherAllSymbols(const EditorState& state)
         if ((b->templateId == "cpp.var_of_type" || b->templateId == "cpp.global_struct_var" ||
              b->templateId == "cpp.var_typed"   || b->templateId == "cpp.global_var" ||
              b->templateId == "cpp.struct_field_custom") &&
-            b->arguments.size() >= 2)
+            b->slots.size() >= 2)
         {
-            classifyAndAddVar(b->arguments[0], b->arguments[1]);
+            classifyAndAddVar(b->slots[0].literal, b->slots[1].literal);
             continue;
         }
 
         const BlockTemplate* tmplt = findTemplateById(state.blockTemplates, b->templateId);
         if (!tmplt) continue;
 
-        for (int i = 0; i < int(tmplt->fields.size()) && i < int(b->arguments.size()); i++)
+        for (int i = 0; i < int(tmplt->fields.size()) && i < int(b->slots.size()); i++)
         {
-            if (tmplt->fields[i].declaresVar && !b->arguments[i].empty())
-                classifyAndAddVar("", b->arguments[i]);
+            if (tmplt->fields[i].declaresVar && !b->slots[i].literal.empty())
+                classifyAndAddVar("", b->slots[i].literal);
         }
     }
 
@@ -1090,38 +1261,30 @@ static CollectedSymbols gatherAllSymbols(const EditorState& state)
         const Block* cur = findBlock(state, state.editingBlockId);
         for (int step = 0; cur && step < maxSteps; step++)
         {
-            if (cur->templateId == "cpp.list_reverse_for" && !cur->arguments.empty())
+            if (cur->templateId == "cpp.list_reverse_for" && !cur->slots.empty())
             {
                 pushUnique(sym.assignScalars, "i");
-                auto itElem = listElemTypes.find(cur->arguments[0]);
+                auto itElem = listElemTypes.find(cur->slots[0].literal);
                 if (itElem != listElemTypes.end())
-                    classifyAndAddVar(itElem->second, cur->arguments[0] + "[i]");
+                    classifyAndAddVar(itElem->second, cur->slots[0].literal + "[i]");
             }
 
-            if (cur->templateId == "cpp.list_foreach" && cur->arguments.size() >= 2)
+            if (cur->templateId == "cpp.list_foreach" && cur->slots.size() >= 2)
             {
-                auto itElem = listElemTypes.find(cur->arguments[1]);
-                classifyAndAddVar((itElem != listElemTypes.end()) ? itElem->second : "", cur->arguments[0]);
+                auto itElem = listElemTypes.find(cur->slots[1].literal);
+                classifyAndAddVar((itElem != listElemTypes.end()) ? itElem->second : "", cur->slots[0].literal);
             }
 
-            if (cur->templateId == "cpp.for_repeat" && !cur->arguments.empty())
-                pushUnique(sym.assignScalars, cur->arguments[0]);
-
-            if (cur->templateId == "cpp.list_reverse_for" && !cur->arguments.empty())
-            {
-                pushUnique(sym.assignScalars, "i");
-                auto itElem = listElemTypes.find(cur->arguments[0]);
-                if (itElem != listElemTypes.end())
-                    classifyAndAddVar(itElem->second, cur->arguments[0] + "[i]");
-            }
+            if (cur->templateId == "cpp.for_repeat" && !cur->slots.empty())
+                pushUnique(sym.assignScalars, cur->slots[0].literal);
 
             if (cur->isFunction)
             {
                 std::string paramsStr;
-                if (cur->templateId == "cpp.func_void" && cur->arguments.size() >= 2)
-                    paramsStr = cur->arguments[1];
-                else if (cur->templateId == "cpp.func_typed" && cur->arguments.size() >= 3)
-                    paramsStr = cur->arguments[2];
+                if (cur->templateId == "cpp.func_void" && cur->slots.size() >= 2)
+                    paramsStr = cur->slots[1].literal;
+                else if (cur->templateId == "cpp.func_typed" && cur->slots.size() >= 3)
+                    paramsStr = cur->slots[2].literal;
 
                 size_t start = 0;
                 while (start <= paramsStr.size())
@@ -1331,7 +1494,14 @@ int duplicateScriptTab(EditorState& state, int sourceTabId)
         b.nextId = remap(b.nextId);
         b.prevId = remap(b.prevId);
         b.parentId = remap(b.parentId);
-        b.firstChildId = remap(b.firstChildId);
+        for (ArgSlot& slot : b.slots)
+            slot.reporterBlockId = remap(slot.reporterBlockId);
+        for (BlockBranch& br : b.branches)
+        {
+            br.firstChildId = remap(br.firstChildId);
+            for (ArgSlot& slot : br.slots)
+                slot.reporterBlockId = remap(slot.reporterBlockId);
+        }
     }
 
     switchActiveTab(state, newTabId);
@@ -1629,18 +1799,50 @@ int spawnBlock(EditorState& state, const BlockTemplate& tmplt, float x, float y)
     b.packId = tmplt.packId;
     b.color = tmplt.color;
     b.codeFormat = tmplt.codeFormat;
+    b.easyFormat = tmplt.easyFormat;
     b.cppFormat = tmplt.cppFormat;
-    b.arguments = tmplt.defaultArguments;
-    b.label = buildBlockCode(tmplt.codeFormat, tmplt.defaultArguments);
+    b.cppHeaderLines = tmplt.cppHeaderLines;
+    b.cppFooterLines = tmplt.cppFooterLines;
+    b.returnType = tmplt.returnType;
+    b.returnNumericKind = tmplt.returnNumericKind;
+    b.returnTypeName = tmplt.returnTypeName;
+    b.needsParentheses = tmplt.needsParentheses;
+    b.mutatorKind = tmplt.mutatorKind;
     b.info = tmplt.info;
     b.docUrl = tmplt.docUrl;
     b.kind = tmplt.kind;
+
+    b.slots.resize(tmplt.defaultArguments.size());
+    for (size_t i = 0; i < tmplt.defaultArguments.size(); i++)
+    {
+        ArgSlot& slot = b.slots[i];
+        slot.literal = tmplt.defaultArguments[i];
+        slot.shadowLiteral = slot.literal;
+        if (i < tmplt.fields.size())
+        {
+            slot.expectedType = tmplt.fields[i].valueType;
+            slot.numericKind = tmplt.fields[i].numericKind;
+            slot.expectedTypeName = tmplt.fields[i].typeName;
+            slot.acceptsReporter = tmplt.fields[i].acceptsReporter;
+        }
+    }
+
+    if (tmplt.kind == BlockKind::Container)
+    {
+        BlockBranch mainBranch;
+        mainBranch.kind = BranchKind::Main;
+        mainBranch.innerHeight = CONTAINER_MIN_INNER_H;
+        b.branches.push_back(std::move(mainBranch));
+    }
+
+    b.headerHeight = getBlockHeaderHeight(tmplt.kind);
+    b.label = buildBlockCode(getBlockDisplayFormat(state, b), tmplt.defaultArguments);
     b.partsNeedToUpdate = true;
     b.rect = {
         x,
         y,
         std::max(72.0f, float(b.label.size()) * 8.0f + 28.0f),
-        (tmplt.kind == BlockKind::Container) ? (CONTAINER_HEADER_H + CONTAINER_MIN_INNER_H + CONTAINER_FOOTER_H) : getBlockHeaderHeight(tmplt.kind)
+        (tmplt.kind == BlockKind::Container) ? (b.headerHeight + CONTAINER_MIN_INNER_H + CONTAINER_FOOTER_H) : b.headerHeight
     };
     b.isEntry = tmplt.isEntry;
     b.isTopLevel = tmplt.isTopLevel;
@@ -1661,8 +1863,32 @@ void setBlockArguments(EditorState& state, int blockId, std::vector<std::string>
     if (!b)
         return;
 
-    b->arguments = std::move(newArguments);
-    b->label = buildBlockCode(b->codeFormat, b->arguments);
+    if (b->slots.size() < newArguments.size())
+        b->slots.resize(newArguments.size());
+
+    for (size_t i = 0; i < newArguments.size(); i++)
+    {
+        b->slots[i].literal = std::move(newArguments[i]);
+        if (b->slots[i].reporterBlockId == -1)
+            b->slots[i].shadowLiteral = b->slots[i].literal;
+    }
+
+    b->label = buildBlockCode(getBlockDisplayFormat(state, *b), collectSlotTexts(state, b->slots));
+    b->partsNeedToUpdate = true;
+    markCodeNeedToUpdate(state);
+}
+
+void setBlockSlotLiteral(EditorState& state, int blockId, int slotIndex, const std::string& value)
+{
+    Block* b = findBlock(state, blockId);
+    if (!b || slotIndex < 0 || slotIndex >= int(b->slots.size()))
+        return;
+
+    b->slots[slotIndex].literal = value;
+    if (b->slots[slotIndex].reporterBlockId == -1)
+        b->slots[slotIndex].shadowLiteral = value;
+
+    b->label = buildBlockCode(getBlockDisplayFormat(state, *b), collectSlotTexts(state, b->slots));
     b->partsNeedToUpdate = true;
     markCodeNeedToUpdate(state);
 }
@@ -1927,11 +2153,13 @@ void snapDraggedBlock(EditorState& state)
 
     if (snap.insideContainer)
     {
-        int oldFirstId = target->firstChildId;
+        if (target->branches.empty())
+            target->branches.resize(1);
+        int oldFirstId = target->branches[0].firstChildId;
 
-        target->firstChildId = snapSourceId;
+        target->branches[0].firstChildId = snapSourceId;
         dragged->prevId = -1;
-        setParentForChain(state, snapSourceId, snap.targetId);
+        setParentForChain(state, snapSourceId, snap.targetId, 0);
 
         if (oldFirstId != -1)
         {
@@ -1947,7 +2175,7 @@ void snapDraggedBlock(EditorState& state)
 
         target->nextId = snapSourceId;
         dragged->prevId = snap.targetId;
-        setParentForChain(state, snapSourceId, newParentId);
+        setParentForChain(state, snapSourceId, newParentId, target->parentBranchIndex);
 
         if (oldNextId != -1)
         {
@@ -1985,7 +2213,7 @@ static std::vector<CopiedBlock> snapshotBlocksToClipboardItems(
     auto mapOldId = [&](int oldId) -> int {
         auto it = oldIdToIdx.find(oldId);
         return (it != oldIdToIdx.end()) ? it->second : -1;
-        };
+    };
 
     for (const auto& [oldId, idx] : oldIdToIdx)
     {
@@ -1995,13 +2223,34 @@ static std::vector<CopiedBlock> snapshotBlocksToClipboardItems(
 
         CopiedBlock& c = items[idx];
         c.templateId = b->templateId;
-        c.arguments = b->arguments;
+        c.slots = b->slots;
+        for (ArgSlot& slot : c.slots)
+            slot.reporterBlockId = mapOldId(slot.reporterBlockId);
+
+        c.branches.reserve(b->branches.size());
+        for (const BlockBranch& br : b->branches)
+        {
+            CopiedBranch cb;
+            cb.kind = br.kind;
+            cb.codeFormat = br.codeFormat;
+            cb.easyFormat = br.easyFormat;
+            cb.cppFormat = br.cppFormat;
+            cb.blockOpen = br.blockOpen;
+            cb.blockClose = br.blockClose;
+            cb.slots = br.slots;
+            for (ArgSlot& slot : cb.slots)
+                slot.reporterBlockId = mapOldId(slot.reporterBlockId);
+            cb.firstChildIdx = mapOldId(br.firstChildId);
+            c.branches.push_back(std::move(cb));
+        }
+
         c.offsetX = b->rect.x - anchorPos.x;
         c.offsetY = b->rect.y - anchorPos.y;
         c.nextIdx = mapOldId(b->nextId);
         c.prevIdx = mapOldId(b->prevId);
         c.parentIdx = mapOldId(b->parentId);
-        c.firstChildIdx = mapOldId(b->firstChildId);
+        c.parentBranchIndex = b->parentBranchIndex;
+        c.parentSlotIndex = b->parentSlotIndex;
     }
 
     return items;
@@ -2021,13 +2270,12 @@ static void spawnClipboardItems(EditorState& state, const std::vector<CopiedBloc
             continue;
 
         int newId = spawnBlock(state, *tmplt, worldPos.x + items[i].offsetX, worldPos.y + items[i].offsetY);
-        setBlockArguments(state, newId, items[i].arguments);
         newIds[i] = newId;
     }
 
     auto mapIdx = [&](int idx) -> int {
         return (idx >= 0 && idx < int(newIds.size())) ? newIds[idx] : -1;
-        };
+    };
 
     for (int i = 0; i < int(items.size()); i++)
     {
@@ -2035,10 +2283,41 @@ static void spawnClipboardItems(EditorState& state, const std::vector<CopiedBloc
         if (!b)
             continue;
 
+        b->slots = items[i].slots;
+        for (ArgSlot& slot : b->slots)
+        {
+            slot.reporterBlockId = mapIdx(slot.reporterBlockId);
+            if (slot.reporterBlockId == -1)
+                slot.shadowLiteral = slot.literal;
+        }
+
+        if (!items[i].branches.empty())
+        {
+            b->branches.clear();
+            for (const CopiedBranch& cb : items[i].branches)
+            {
+                BlockBranch br;
+                br.kind = cb.kind;
+                br.codeFormat = cb.codeFormat;
+                br.easyFormat = cb.easyFormat;
+                br.cppFormat = cb.cppFormat;
+                br.blockOpen = cb.blockOpen;
+                br.blockClose = cb.blockClose;
+                br.slots = cb.slots;
+                for (ArgSlot& slot : br.slots)
+                    slot.reporterBlockId = mapIdx(slot.reporterBlockId);
+                br.firstChildId = mapIdx(cb.firstChildIdx);
+                b->branches.push_back(std::move(br));
+            }
+        }
+
         b->nextId = mapIdx(items[i].nextIdx);
         b->prevId = mapIdx(items[i].prevIdx);
         b->parentId = mapIdx(items[i].parentIdx);
-        b->firstChildId = mapIdx(items[i].firstChildIdx);
+        b->parentBranchIndex = items[i].parentBranchIndex;
+        b->parentSlotIndex = items[i].parentSlotIndex;
+        b->label = buildBlockCode(getBlockDisplayFormat(state, *b), collectSlotTexts(state, b->slots));
+        b->partsNeedToUpdate = true;
     }
 
     clearSelection(state);
@@ -2318,7 +2597,7 @@ void commitDragUndoTracking(EditorState& state)
 void beginPillUndoTracking(EditorState& state, int blockId, int argIndex)
 {
     const Block* b = findBlock(state, blockId);
-    if (!b || argIndex < 0 || argIndex >= int(b->arguments.size()))
+    if (!b || argIndex < 0 || argIndex >= int(b->slots.size()))
     {
         state.hasPillUndoSnapshot = false;
         state.pillEditOriginalValue.clear();
@@ -2326,7 +2605,7 @@ void beginPillUndoTracking(EditorState& state, int blockId, int argIndex)
     }
 
     state.pillUndoSnapshot = captureHistorySnapshot(state);
-    state.pillEditOriginalValue = b->arguments[argIndex];
+    state.pillEditOriginalValue = b->slots[argIndex].literal;
     state.hasPillUndoSnapshot = true;
 }
 
@@ -2336,9 +2615,9 @@ void commitPillUndoTracking(EditorState& state)
         return;
 
     const Block* b = findBlock(state, state.editingBlockId);
-    if (b && state.editingArgumentIndex >= 0 && state.editingArgumentIndex < int(b->arguments.size()))
+    if (b && state.editingArgumentIndex >= 0 && state.editingArgumentIndex < int(b->slots.size()))
     {
-        if (b->arguments[state.editingArgumentIndex] != state.pillEditOriginalValue)
+        if (b->slots[state.editingArgumentIndex].literal != state.pillEditOriginalValue)
             pushUndoSnapshotEntry(state, std::move(state.pillUndoSnapshot));
     }
 

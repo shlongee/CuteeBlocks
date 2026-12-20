@@ -79,7 +79,6 @@ static std::vector<TopLevelNodeRef> getSortedTopLevelNodes(const EditorState& st
     return nodes;
 }
 
-
 static void pushPrefixedLines(const std::string& pad, const std::string& text, int blockId,
     std::vector<std::string>& outLines, std::vector<int>& outIds)
 {
@@ -96,7 +95,47 @@ static void pushPrefixedLines(const std::string& pad, const std::string& text, i
     }
 }
 
-// Emits a single top-level declaration (or a full inner chain if followNext == true)
+static std::string emitReporterExprDepth(const EditorState& state, const Block& rep,
+    bool wrapIfBinary, int depth, int maxDepth);
+
+static std::vector<std::string> resolveSlotsForCpp(const EditorState& state,
+    const std::vector<ArgSlot>& slots, bool wrapNestedBinary, int depth, int maxDepth)
+{
+    std::vector<std::string> args;
+    args.reserve(slots.size());
+    for (const ArgSlot& slot : slots)
+    {
+        if (slot.reporterBlockId != -1)
+        {
+            if (const Block* rep = findBlock(state, slot.reporterBlockId); rep && depth < maxDepth)
+            {
+                args.push_back(emitReporterExprDepth(state, *rep, wrapNestedBinary, depth + 1, maxDepth));
+                continue;
+            }
+        }
+        args.push_back(slot.literal);
+    }
+    return args;
+}
+
+static std::string emitReporterExprDepth(const EditorState& state, const Block& rep,
+    bool wrapIfBinary, int depth, int maxDepth)
+{
+    const std::string& fmt = rep.cppFormat.empty() ? rep.codeFormat : rep.cppFormat;
+    std::vector<std::string> args = resolveSlotsForCpp(state, rep.slots, true, depth, maxDepth);
+    std::string expr = buildBlockCodeForCpp(fmt, args);
+    if (wrapIfBinary && rep.needsParentheses)
+        return "(" + expr + ")";
+    return expr;
+}
+
+static std::string buildBlockCppHeader(const EditorState& state, const Block& b, int maxDepth)
+{
+    const std::string& fmt = b.cppFormat.empty() ? b.codeFormat : b.cppFormat;
+    std::vector<std::string> args = resolveSlotsForCpp(state, b.slots, false, 0, maxDepth);
+    return buildBlockCodeForCpp(fmt, args);
+}
+
 static void collectCodeLinesDepth(const EditorState& state, int startId, int indent, bool followNext,
     std::vector<std::string>& outLines, std::vector<int>& outIds, int depth, int maxDepth)
 {
@@ -118,19 +157,50 @@ static void collectCodeLinesDepth(const EditorState& state, int startId, int ind
             continue;
         }
 
-        std::string emitSrc = b->cppFormat.empty() ? b->label : buildBlockCode(b->cppFormat, b->arguments);
         if (b->kind == BlockKind::Container)
         {
-            pushPrefixedLines(pad, emitSrc + b->blockOpen, b->id, outLines, outIds);
+            std::vector<std::string> headerArgs = resolveSlotsForCpp(state, b->slots, false, depth, maxDepth);
 
-            if (b->firstChildId != -1)
-                collectCodeLinesDepth(state, b->firstChildId, indent + 1, true, outLines, outIds, depth + 1, maxDepth);
+            if (!b->cppHeaderLines.empty())
+            {
+                for (const std::string& hLine : b->cppHeaderLines)
+                    pushPrefixedLines(pad, buildBlockCodeForCpp(hLine, headerArgs), b->id, outLines, outIds);
+            }
+            else
+            {
+                const std::string& fmt = b->cppFormat.empty() ? b->codeFormat : b->cppFormat;
+                std::string emitSrc = buildBlockCodeForCpp(fmt, headerArgs);
+                pushPrefixedLines(pad, emitSrc + b->blockOpen, b->id, outLines, outIds);
+            }
 
-            pushPrefixedLines(pad, b->blockClose, b->id, outLines, outIds);
+            if (!b->branches.empty() && b->branches[0].firstChildId != -1)
+                collectCodeLinesDepth(state, b->branches[0].firstChildId, indent + 1, true, outLines, outIds, depth + 1, maxDepth);
+
+            if (!b->cppFooterLines.empty())
+            {
+                for (const std::string& fLine : b->cppFooterLines)
+                    pushPrefixedLines(pad, fLine, b->id, outLines, outIds);
+            }
+            else
+            {
+                pushPrefixedLines(pad, b->blockClose, b->id, outLines, outIds);
+            }
+
+            // Extra branches (else if / else / case / default) for multi-branch mutator containers
+            for (size_t bi = 1; bi < b->branches.size(); bi++)
+            {
+                const BlockBranch& br = b->branches[bi];
+                std::vector<std::string> brArgs = resolveSlotsForCpp(state, br.slots, false, depth, maxDepth);
+                const std::string& brFmt = br.cppFormat.empty() ? br.codeFormat : br.cppFormat;
+                pushPrefixedLines(pad, buildBlockCodeForCpp(brFmt, brArgs) + br.blockOpen, b->id, outLines, outIds);
+                if (br.firstChildId != -1)
+                    collectCodeLinesDepth(state, br.firstChildId, indent + 1, true, outLines, outIds, depth + 1, maxDepth);
+                pushPrefixedLines(pad, br.blockClose, b->id, outLines, outIds);
+            }
         }
         else
         {
-            pushPrefixedLines(pad, emitSrc, b->id, outLines, outIds);
+            pushPrefixedLines(pad, buildBlockCppHeader(state, *b, maxDepth), b->id, outLines, outIds);
         }
 
         if (!followNext)
@@ -157,8 +227,23 @@ static void collectPacksInSubtreeDepth(const EditorState& state, int startId,
         {
             outUsed.push_back(b->packId);
         }
-        if (b->firstChildId != -1)
-            collectPacksInSubtreeDepth(state, b->firstChildId, outUsed, depth + 1, maxDepth);
+
+        for (const ArgSlot& slot : b->slots)
+        {
+            if (slot.reporterBlockId != -1)
+                collectPacksInSubtreeDepth(state, slot.reporterBlockId, outUsed, depth + 1, maxDepth);
+        }
+
+        for (const BlockBranch& br : b->branches)
+        {
+            for (const ArgSlot& slot : br.slots)
+            {
+                if (slot.reporterBlockId != -1)
+                    collectPacksInSubtreeDepth(state, slot.reporterBlockId, outUsed, depth + 1, maxDepth);
+            }
+            if (br.firstChildId != -1)
+                collectPacksInSubtreeDepth(state, br.firstChildId, outUsed, depth + 1, maxDepth);
+        }
 
         loopedId = b->nextId;
     }
@@ -188,6 +273,24 @@ static std::vector<std::string> collectUsedPackIds(const EditorState& state)
 
 #pragma region Public Functions
 
+std::string getBlockCppPreview(const EditorState& state, const Block& b)
+{
+    int maxDepth = int(state.blocks.size()) + 1;
+    if (!b.emitsCode)
+        return "int main() entry";
+
+    if (b.kind == BlockKind::Reporter)
+        return emitReporterExprDepth(state, b, false, 0, maxDepth);
+
+    if (!b.cppHeaderLines.empty())
+    {
+        std::vector<std::string> args = resolveSlotsForCpp(state, b.slots, false, 0, maxDepth);
+        return buildBlockCodeForCpp(b.cppHeaderLines[0], args) + " ...";
+    }
+
+    return buildBlockCppHeader(state, b, maxDepth);
+}
+
 void rebuildCodeCacheIfNeeded(EditorState& state)
 {
     if (!state.codeCache.needToUpdate)
@@ -201,7 +304,6 @@ void rebuildCodeCacheIfNeeded(EditorState& state)
         state.codeCache.lineBlockIds.push_back(-1);
     };
 
-    // 1. Gather #includes dynamically from whichever library packs are used on canvas
     std::vector<std::string> usedPackIds = collectUsedPackIds(state);
     PackBuildRequirements requirements = gatherPackBuildRequirements(state.packs, usedPackIds);
 
@@ -210,7 +312,6 @@ void rebuildCodeCacheIfNeeded(EditorState& state)
     if (!requirements.includes.empty())
         pushBoilerplate("");
 
-    // 2. Emit top-level Types (struct/enum), Globals, Function prototypes, and Function bodies above main()
     int maxDepth = int(state.blocks.size()) + 1;
     std::vector<TopLevelNodeRef> topNodes = getSortedTopLevelNodes(state);
 
@@ -233,13 +334,12 @@ void rebuildCodeCacheIfNeeded(EditorState& state)
     if (!typeAndGlobalIds.empty() && !functionIds.empty())
         pushBoilerplate("");
 
-    // Emit forward declarations so functions can call each other regardless of tab or canvas order
     if (!functionIds.empty())
     {
         for (int funcId : functionIds)
         {
             if (const Block* fb = findBlock(state, funcId))
-                pushBoilerplate(fb->label + ";");
+                pushBoilerplate(buildBlockCppHeader(state, *fb, maxDepth) + ";");
         }
         pushBoilerplate("");
 
@@ -250,7 +350,6 @@ void rebuildCodeCacheIfNeeded(EditorState& state)
     if (!topNodes.empty())
         pushBoilerplate("");
 
-    // 3. Emit int main() from "On launch" Hat stacks across tabs
     pushBoilerplate("int main() {");
 
     bool showTabComments = (state.tabs.size() > 1);
