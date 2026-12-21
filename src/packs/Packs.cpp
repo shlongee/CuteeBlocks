@@ -21,9 +21,6 @@ extern const std::size_t kDefaultRaylibPackJsonSize;
 extern const unsigned char kDefaultEasyRaylibPackJson[];
 extern const std::size_t kDefaultEasyRaylibPackJsonSize;
 
-extern const unsigned char kDefaultScratchPackJson[];
-extern const std::size_t kDefaultScratchPackJsonSize;
-
 #pragma region Text & Path Helpers
 
 void splitFormatParts(const std::string& format, std::vector<std::string>& outStaticParts)
@@ -121,9 +118,7 @@ bool areValueTypesCompatible(ValueType slotType, const std::string& slotTypeName
 	{
 		return reporterType == ValueType::Number ||
 			reporterType == ValueType::Bool ||
-			reporterType == ValueType::String ||
-			reporterType == ValueType::Color ||
-			reporterType == ValueType::Struct;
+			reporterType == ValueType::String;
 	}
 
 	if (slotType != reporterType)
@@ -206,7 +201,6 @@ static filesystem::path preparePacksDir()
 			writeDefault("cpp_core.pack.json", kDefaultCppPackJson, kDefaultCppPackJsonSize);
 			writeDefault("raylib.pack.json", kDefaultRaylibPackJson, kDefaultRaylibPackJsonSize);
 			writeDefault("easy_raylib.pack.json", kDefaultEasyRaylibPackJson, kDefaultEasyRaylibPackJsonSize);
-			writeDefault("scratch.pack.json", kDefaultScratchPackJson, kDefaultScratchPackJsonSize);
 		}
 	}
 #endif
@@ -658,7 +652,6 @@ std::string loadBlockPacks(std::vector<BlockPack>& outPacks, std::vector<BlockTe
 		loadEmbedded("embedded:cpp_core", kDefaultCppPackJson, kDefaultCppPackJsonSize);
 		loadEmbedded("embedded:raylib", kDefaultRaylibPackJson, kDefaultRaylibPackJsonSize);
 		loadEmbedded("embedded:easy_raylib", kDefaultEasyRaylibPackJson, kDefaultEasyRaylibPackJsonSize);
-		loadEmbedded("embedded:scratch", kDefaultScratchPackJson, kDefaultScratchPackJsonSize);
 	}
 
 	if (!findTemplateById(outTemplates, "builtin.var_get"))

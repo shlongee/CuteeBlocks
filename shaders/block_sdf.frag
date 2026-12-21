@@ -9,10 +9,13 @@ uniform vec4  uFooterRect;
 uniform vec4  uBranchBars[16];    // Divider bars for branches 1..N-1 (uBranchBars[0] unused)
 uniform vec2  uBranchMouths[16];  // x = mouthTopY, y = mouthBotY for each branch 0..N-1
 uniform int   uBranchCount;
+uniform int   uBranchInlineMask;  // Bit i = 1 when branch i is inline (right sideways tab, no mouth)
 uniform vec4  uColor;
 uniform vec4  uAccentColor;
 uniform int   uBlockKind;   // 0 = Statement, 1 = Container, 2 = Hat, 3 = Cap, 4 = Reporter
 uniform int   uValueShape;  // 0 = Capsule (Number), 1 = Hexagon (Bool), 2 = String, 3 = Color, 4 = Octagon (Vec/Struct), 5 = Tag (Resource/List)
+uniform int   uConnFlags;   // bit 0 = right tab, bit 1 = left socket, bit 2 = hide top socket, bit 3 = hide bottom tab
+uniform float uSideNotchY;  // Screen Y center for sideways tab/socket & vertical snap bar
 uniform float uRadius;
 uniform float uFillet;
 uniform float uZoom;
@@ -141,39 +144,50 @@ float sdShape(vec2 p)
         topY  = uBodyRect.y;
         botY  = uBodyRect.w;
     }
-    else if (uBlockKind == 1) // Container (supports 1..16 E-shape branches)
-    {
-        leftX = uHeaderRect.x;
-        topY  = uHeaderRect.y;
-        botY  = uFooterRect.w;
+    else if (uBlockKind == 1) // Container (supports 1..16 branches, each independently C-mouth OR inline!)
+     {
+         leftX = uHeaderRect.x;
+         topY  = uHeaderRect.y;
+         botY  = uFooterRect.w;
 
-        float spineW = uSpineRect.z - uSpineRect.x;
+         float spineW = uSpineRect.z - uSpineRect.x;
 
-        d = sdBoxRect(p, uHeaderRect, 0.0);
-        d = min(d, sdBoxRect(p, uSpineRect, 0.0));
-        d = min(d, sdBoxRect(p, uFooterRect, 0.0));
+         d = sdBoxRect(p, uHeaderRect, 0.0);
+         d = min(d, sdBoxRect(p, uSpineRect, 0.0));
+         if (uFooterRect.w > uFooterRect.y + 0.5)
+             d = min(d, sdBoxRect(p, uFooterRect, 0.0));
 
-        for (int i = 1; i < 16; i++)
-        {
-            if (i >= uBranchCount)
-                break;
-            d = min(d, sdBoxRect(p, uBranchBars[i], 0.0));
-        }
+         for (int i = 1; i < 16; i++)
+         {
+             if (i >= uBranchCount)
+                 break;
+             d = min(d, sdBoxRect(p, uBranchBars[i], 0.0));
+         }
 
-        for (int i = 0; i < 16; i++)
-        {
-            if (i >= uBranchCount)
-                break;
-            float mTop = uBranchMouths[i].x;
-            float mBot = uBranchMouths[i].y;
+         for (int i = 0; i < 16; i++)
+         {
+             if (i >= uBranchCount)
+                 break;
+             float mTop = uBranchMouths[i].x;
+             float mBot = uBranchMouths[i].y;
 
-            float dInnerTab = sdTrapezoid(p - vec2(leftX + spineW + notchX, mTop - 0.4 * uZoom), r1Tab, r2, tabHe);
-            d = opSmoothUnion(d, dInnerTab, cornerSmooth);
-
-            float dMouthSocket = sdTrapezoid(p - vec2(leftX + spineW + notchX, mBot + 2.4 * uZoom), r1Sock, r2, sockHe);
-            d = opSmoothSubtract(d, dMouthSocket, cornerSmooth);
-        }
-    }
+             if ((uBranchInlineMask & (1 << i)) != 0)
+             {
+                 // Inline branch: right sideways tab centered on its bar (mTop=barTop, mBot=barBot)
+                 float barRightX = (i == 0) ? uHeaderRect.z : uBranchBars[i].z;
+                 float barMidY   = 0.5 * (mTop + mBot);
+                 vec2 sideQ = vec2(p.y - barMidY, p.x - (barRightX - 0.4 * uZoom));
+                 float dRightTab = sdTrapezoid(sideQ, r1Tab, r2, tabHe);
+                 d = opSmoothUnion(d, dRightTab, cornerSmooth);
+             }
+             else
+             {
+                 // C-mouth branch: inner vertical top tab (flat bottom, no recessed mouth socket)
+                 float dInnerTab = sdTrapezoid(p - vec2(leftX + spineW + notchX, mTop - 0.4 * uZoom), r1Tab, r2, tabHe);
+                 d = opSmoothUnion(d, dInnerTab, cornerSmooth);
+             }
+         }
+     }
     else // Hat ("On launch" -- rounded arch top, NO top socket! :3)
     {
         leftX = uBodyRect.x;
@@ -189,25 +203,70 @@ float sdShape(vec2 p)
         d = opSmoothUnion(d, dArch, 2.0 * uZoom);
     }
 
-    // Bottom puzzle tab (Statement, Container, Hat; Caps have NO bottom tab!)
-    if (uBlockKind != 3)
-    {
-        float dBotTab = sdTrapezoid(p - vec2(leftX + notchX, botY - 0.4 * uZoom), r1Tab, r2, tabHe);
-        d = opSmoothUnion(d, dBotTab, cornerSmooth);
-    }
+    // Bottom puzzle tab (skipped on Caps or when attached inline)
+     if (uBlockKind != 3 && (uConnFlags & 8) == 0)
+     {
+         float dBotTab = sdTrapezoid(p - vec2(leftX + notchX, botY - 0.4 * uZoom), r1Tab, r2, tabHe);
+         d = opSmoothUnion(d, dBotTab, cornerSmooth);
+     }
 
-    // Top puzzle socket (Statements, Containers & Caps; Hats never snap below!)
-    if (uBlockKind != 2)
-    {
-        float dTopSocket = sdTrapezoid(p - vec2(leftX + notchX, topY + 2.4 * uZoom), r1Sock, r2, sockHe);
-        d = opSmoothSubtract(d, dTopSocket, cornerSmooth);
-    }
+     // Top puzzle socket (skipped on Hats or when attached inline)
+     if (uBlockKind != 2 && (uConnFlags & 4) == 0)
+     {
+         float dTopSocket = sdTrapezoid(p - vec2(leftX + notchX, topY + 2.4 * uZoom), r1Sock, r2, sockHe);
+         d = opSmoothSubtract(d, dTopSocket, cornerSmooth);
+     }
 
-    return d + 1.2 * uZoom;
+     // Right sideways puzzle tab (Inline container header)
+     if ((uConnFlags & 1) != 0)
+     {
+         float rightX = (uBlockKind == 1) ? uHeaderRect.z : uBodyRect.z;
+         vec2 sideQ = vec2(p.y - uSideNotchY, p.x - (rightX - 0.4 * uZoom));
+         float dRightTab = sdTrapezoid(sideQ, r1Tab, r2, tabHe);
+         d = opSmoothUnion(d, dRightTab, cornerSmooth);
+     }
+
+     // Left sideways puzzle socket (Block attached inline or hovering inline slot!)
+     if ((uConnFlags & 2) != 0)
+     {
+         vec2 sockQ = vec2(p.y - uSideNotchY, p.x - (leftX + 2.4 * uZoom));
+         float dLeftSock = sdTrapezoid(sockQ, r1Sock, r2, sockHe);
+         d = opSmoothSubtract(d, dLeftSock, cornerSmooth);
+     }
+
+     return d + 1.2 * uZoom;
 }
 
 void main()
 {
+    if (uIsSnapBar > 1.5)
+    {
+        float y0    = uBodyRect.y + 1.2 * uZoom;
+        float y1    = uBodyRect.w - 1.2 * uZoom;
+        float barX  = uBodyRect.x;
+        float notch = uSideNotchY;
+
+        vec2 p0 = vec2(barX, y0);
+        vec2 p1 = vec2(barX, max(y0, notch - 10.01 * uZoom));
+        vec2 p2 = vec2(barX + 5.8 * uZoom, clamp(notch - 6.5 * uZoom, y0, y1));
+        vec2 p3 = vec2(barX + 5.8 * uZoom, clamp(notch + 6.5 * uZoom, y0, y1));
+        vec2 p4 = vec2(barX, min(y1, notch + 10.01 * uZoom));
+        vec2 p5 = vec2(barX, y1);
+
+        float dLine = min(sdSegment(vPixelPos, p0, p1),
+                      min(sdSegment(vPixelPos, p1, p2),
+                      min(sdSegment(vPixelPos, p2, p3),
+                      min(sdSegment(vPixelPos, p3, p4),
+                          sdSegment(vPixelPos, p4, p5)))));
+
+        float dSnap  = max(dLine - 1.1 * uZoom, max(y0 - vPixelPos.y, vPixelPos.y - y1));
+        float aaSnap = max(fwidth(dSnap), 0.75);
+        float fill   = smoothstep(aaSnap, -aaSnap, dSnap);
+        if (fill < 0.004) discard;
+        fragColor = vec4(uAccentColor.rgb, fill * uAccentColor.a);
+        return;
+    }
+
     if (uIsSnapBar > 0.5)
     {
         float x0    = uBodyRect.x + 1.2 * uZoom;

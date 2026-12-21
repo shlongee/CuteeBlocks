@@ -476,16 +476,210 @@ static void drawBottomStatusBar(EditorState& state, float statusH)
 
 #pragma region Left Sidebar & Code Pane
 
+static ImVec4 blendVec4(const ImVec4& a, const ImVec4& b, float t)
+{
+    return ImVec4(
+        a.x + (b.x - a.x) * t,
+        a.y + (b.y - a.y) * t,
+        a.z + (b.z - a.z) * t,
+        1.0f
+    );
+}
+
+static void drawCategoryIcon(ImDrawList* dl, ImVec2 c, float r, ImU32 col, const std::string& category)
+{
+    float thick = std::max(1.4f, r * 0.24f);
+    auto has = [&](const char* kw) { return containsIgnoreCase(category, kw); };
+
+    if (has("My Variables")) // 4-point sparkle star
+    {
+        ImVec2 pts[8] = {
+            ImVec2(c.x, c.y - r), ImVec2(c.x + r * 0.28f, c.y - r * 0.28f),
+            ImVec2(c.x + r, c.y), ImVec2(c.x + r * 0.28f, c.y + r * 0.28f),
+            ImVec2(c.x, c.y + r), ImVec2(c.x - r * 0.28f, c.y + r * 0.28f),
+            ImVec2(c.x - r, c.y), ImVec2(c.x - r * 0.28f, c.y - r * 0.28f)
+        };
+        dl->AddPolyline(pts, 8, col, ImDrawFlags_Closed, thick);
+    }
+    else if (has("Entry")) // Play flag triangle
+    {
+        dl->AddTriangleFilled(
+            ImVec2(c.x - r * 0.55f, c.y - r * 0.72f),
+            ImVec2(c.x - r * 0.55f, c.y + r * 0.72f),
+            ImVec2(c.x + r * 0.75f, c.y), col);
+    }
+    else if (has("Control") || has("Loop")) // Curved repeat arrow
+    {
+        dl->PathClear();
+        dl->PathArcTo(c, r * 0.70f, 0.35f, 5.2f, 14);
+        dl->PathStroke(col, ImDrawFlags_None, thick);
+        dl->AddTriangleFilled(
+            ImVec2(c.x + r * 0.90f, c.y - r * 0.40f),
+            ImVec2(c.x + r * 0.15f, c.y - r * 0.85f),
+            ImVec2(c.x + r * 0.25f, c.y - r * 0.10f), col);
+    }
+    else if (has("Math")) // + / - mini grid
+    {
+        float o = r * 0.44f, s = r * 0.28f;
+        dl->AddLine(ImVec2(c.x - o - s, c.y - o), ImVec2(c.x - o + s, c.y - o), col, thick);
+        dl->AddLine(ImVec2(c.x - o, c.y - o - s), ImVec2(c.x - o, c.y - o + s), col, thick);
+        dl->AddLine(ImVec2(c.x + o - s, c.y - o), ImVec2(c.x + o + s, c.y - o), col, thick);
+        dl->AddLine(ImVec2(c.x - o - s, c.y + o - s), ImVec2(c.x - o + s, c.y + o + s), col, thick);
+        dl->AddLine(ImVec2(c.x - o + s, c.y + o - s), ImVec2(c.x - o - s, c.y + o + s), col, thick);
+        dl->AddCircleFilled(ImVec2(c.x + o, c.y + o), thick * 0.65f, col);
+    }
+    else if (has("Collisions")) // Two overlapping circles
+    {
+        dl->AddCircle(ImVec2(c.x - r * 0.32f, c.y), r * 0.56f, col, 14, thick);
+        dl->AddCircle(ImVec2(c.x + r * 0.32f, c.y), r * 0.56f, col, 14, thick);
+    }
+    else if (has("Logic")) // Pointed hexagon < >
+    {
+        ImVec2 pts[6] = {
+            ImVec2(c.x - r * 0.40f, c.y - r * 0.62f), ImVec2(c.x + r * 0.40f, c.y - r * 0.62f),
+            ImVec2(c.x + r * 0.90f, c.y),
+            ImVec2(c.x + r * 0.40f, c.y + r * 0.62f), ImVec2(c.x - r * 0.40f, c.y + r * 0.62f),
+            ImVec2(c.x - r * 0.90f, c.y)
+        };
+        dl->AddPolyline(pts, 6, col, ImDrawFlags_Closed, thick);
+    }
+    else if (has("Colors")) // Three overlapping color dots
+    {
+        dl->AddCircleFilled(ImVec2(c.x, c.y - r * 0.34f), r * 0.42f, col);
+        dl->AddCircle(ImVec2(c.x - r * 0.38f, c.y + r * 0.28f), r * 0.38f, col, 12, thick);
+        dl->AddCircle(ImVec2(c.x + r * 0.38f, c.y + r * 0.28f), r * 0.38f, col, 12, thick);
+    }
+    else if (has("Shapes") || has("Drawing")) // Paint brush / splatter circle + square
+    {
+        dl->AddCircleFilled(ImVec2(c.x - r * 0.26f, c.y - r * 0.22f), r * 0.48f, col);
+        dl->AddRect(ImVec2(c.x - r * 0.12f, c.y - r * 0.08f), ImVec2(c.x + r * 0.80f, c.y + r * 0.80f), col, 1.5f, 0, thick);
+    }
+    else if (has("Window")) // Mini window frame with titlebar
+    {
+        dl->AddRect(ImVec2(c.x - r * 0.82f, c.y - r * 0.68f), ImVec2(c.x + r * 0.82f, c.y + r * 0.68f), col, 2.0f, 0, thick);
+        dl->AddLine(ImVec2(c.x - r * 0.82f, c.y - r * 0.22f), ImVec2(c.x + r * 0.82f, c.y - r * 0.22f), col, thick);
+    }
+    else if (has("Audio")) // Speaker + wave
+    {
+        ImVec2 body[4] = {
+            ImVec2(c.x - r * 0.72f, c.y - r * 0.28f), ImVec2(c.x - r * 0.35f, c.y - r * 0.28f),
+            ImVec2(c.x + r * 0.08f, c.y - r * 0.68f), ImVec2(c.x + r * 0.08f, c.y + r * 0.68f)
+        };
+        dl->AddRectFilled(body[0], ImVec2(c.x - r * 0.32f, c.y + r * 0.28f), col);
+        dl->AddTriangleFilled(ImVec2(c.x - r * 0.40f, c.y), body[2], body[3], col);
+        dl->PathClear();
+        dl->PathArcTo(ImVec2(c.x + r * 0.05f, c.y), r * 0.48f, -0.75f, 0.75f, 8);
+        dl->PathStroke(col, ImDrawFlags_None, thick * 0.9f);
+    }
+    else if (has("Input")) // Mini D-pad cross
+    {
+        float arm = r * 0.78f, halfW = r * 0.28f;
+        dl->AddRectFilled(ImVec2(c.x - arm, c.y - halfW), ImVec2(c.x + arm, c.y + halfW), col, 1.5f);
+        dl->AddRectFilled(ImVec2(c.x - halfW, c.y - arm), ImVec2(c.x + halfW, c.y + arm), col, 1.5f);
+    }
+    else if (has("Screen") || has("Time")) // Clock face + hands
+    {
+        dl->AddCircle(c, r * 0.76f, col, 16, thick);
+        dl->AddLine(c, ImVec2(c.x, c.y - r * 0.48f), col, thick);
+        dl->AddLine(c, ImVec2(c.x + r * 0.38f, c.y + r * 0.14f), col, thick);
+    }
+    else if (has("Textures")) // Image frame with mountain peak
+    {
+        dl->AddRect(ImVec2(c.x - r * 0.80f, c.y - r * 0.66f), ImVec2(c.x + r * 0.80f, c.y + r * 0.66f), col, 1.5f, 0, thick);
+        ImVec2 peak[4] = {
+            ImVec2(c.x - r * 0.65f, c.y + r * 0.50f), ImVec2(c.x - r * 0.15f, c.y - r * 0.05f),
+            ImVec2(c.x + r * 0.20f, c.y + r * 0.28f), ImVec2(c.x + r * 0.62f, c.y - r * 0.15f)
+        };
+        dl->AddPolyline(peak, 4, col, ImDrawFlags_None, thick * 0.9f);
+        dl->AddCircleFilled(ImVec2(c.x - r * 0.36f, c.y - r * 0.28f), r * 0.16f, col);
+    }
+    else if (has("Camera") || has("3D")) // Wireframe diamond/cube
+    {
+        ImVec2 pts[6] = {
+            ImVec2(c.x, c.y - r * 0.82f), ImVec2(c.x + r * 0.72f, c.y - r * 0.40f),
+            ImVec2(c.x + r * 0.72f, c.y + r * 0.40f), ImVec2(c.x, c.y + r * 0.82f),
+            ImVec2(c.x - r * 0.72f, c.y + r * 0.40f), ImVec2(c.x - r * 0.72f, c.y - r * 0.40f)
+        };
+        dl->AddPolyline(pts, 6, col, ImDrawFlags_Closed, thick);
+        dl->AddLine(c, pts[1], col, thick * 0.8f);
+        dl->AddLine(c, pts[3], col, thick * 0.8f);
+        dl->AddLine(c, pts[5], col, thick * 0.8f);
+    }
+    else if (has("Console") || has("Notes")) // Terminal >_
+    {
+        ImVec2 chevron[3] = {
+            ImVec2(c.x - r * 0.65f, c.y - r * 0.42f),
+            ImVec2(c.x - r * 0.15f, c.y),
+            ImVec2(c.x - r * 0.65f, c.y + r * 0.42f)
+        };
+        dl->AddPolyline(chevron, 3, col, ImDrawFlags_None, thick);
+        dl->AddLine(ImVec2(c.x + r * 0.05f, c.y + r * 0.42f), ImVec2(c.x + r * 0.70f, c.y + r * 0.42f), col, thick);
+    }
+    else if (has("Text")) // Stylized letter "A"
+    {
+        dl->AddLine(ImVec2(c.x, c.y - r * 0.72f), ImVec2(c.x - r * 0.58f, c.y + r * 0.68f), col, thick);
+        dl->AddLine(ImVec2(c.x, c.y - r * 0.72f), ImVec2(c.x + r * 0.58f, c.y + r * 0.68f), col, thick);
+        dl->AddLine(ImVec2(c.x - r * 0.34f, c.y + r * 0.18f), ImVec2(c.x + r * 0.34f, c.y + r * 0.18f), col, thick);
+    }
+    else if (has("Variables")) // Rounded capsule pill
+    {
+        dl->AddRect(ImVec2(c.x - r * 0.82f, c.y - r * 0.46f), ImVec2(c.x + r * 0.82f, c.y + r * 0.46f), col, r * 0.46f, 0, thick);
+        dl->AddCircleFilled(c, r * 0.18f, col);
+    }
+    else if (has("Functions")) // Connected twin squares
+    {
+        dl->AddRectFilled(ImVec2(c.x - r * 0.74f, c.y - r * 0.66f), ImVec2(c.x - r * 0.06f, c.y + r * 0.04f), col, 2.0f);
+        dl->AddRect(ImVec2(c.x + r * 0.06f, c.y - r * 0.04f), ImVec2(c.x + r * 0.74f, c.y + r * 0.66f), col, 2.0f, 0, thick);
+    }
+    else if (has("Structs") || has("Enums")) // Beveled octagon
+    {
+        float k = r * 0.36f, a = r * 0.78f;
+        ImVec2 pts[8] = {
+            ImVec2(c.x - k, c.y - a), ImVec2(c.x + k, c.y - a),
+            ImVec2(c.x + a, c.y - k), ImVec2(c.x + a, c.y + k),
+            ImVec2(c.x + k, c.y + a), ImVec2(c.x - k, c.y + a),
+            ImVec2(c.x - a, c.y + k), ImVec2(c.x - a, c.y - k)
+        };
+        dl->AddPolyline(pts, 8, col, ImDrawFlags_Closed, thick);
+    }
+    else if (has("Lists")) // 3 stacked bullet bars
+    {
+        for (int row = -1; row <= 1; row++)
+        {
+            float y = c.y + float(row) * r * 0.50f;
+            dl->AddCircleFilled(ImVec2(c.x - r * 0.56f, y), thick * 0.65f, col);
+            dl->AddLine(ImVec2(c.x - r * 0.18f, y), ImVec2(c.x + r * 0.74f, y), col, thick);
+        }
+    }
+    else if (has("Advanced")) // Mini gear ring
+    {
+        dl->AddCircle(c, r * 0.52f, col, 12, thick);
+        for (int i = 0; i < 6; i++)
+        {
+            float ang = float(i) * 1.0471975f;
+            dl->AddLine(
+                ImVec2(c.x + std::cos(ang) * r * 0.52f, c.y + std::sin(ang) * r * 0.52f),
+                ImVec2(c.x + std::cos(ang) * r * 0.85f, c.y + std::sin(ang) * r * 0.85f),
+                col, thick);
+        }
+    }
+    else
+    {
+        dl->AddRectFilled(ImVec2(c.x - r * 0.5f, c.y - r * 0.5f), ImVec2(c.x + r * 0.5f, c.y + r * 0.5f), col, 2.0f);
+    }
+}
+
 static void drawTemplateSidebar(EditorState& state)
 {
     const CuteeColors& tc = state.theme.colors;
     float s = ImGui::GetStyle().FontScaleDpi;
+    bool isLightTheme = (tc.windowBg.x + tc.windowBg.y + tc.windowBg.z) > 1.5f;
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f * s, 8.0f * s));
     ImGui::Begin("Block Templates", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar);
     ImGui::PopStyleVar();
 
-    ImVec2 winPos  = ImGui::GetWindowPos();
+    ImVec2 winPos = ImGui::GetWindowPos();
     ImVec2 winSize = ImGui::GetWindowSize();
     state.templatePaneRect = ImVec4(winPos.x, winPos.y, winPos.x + winSize.x, winPos.y + winSize.y);
 
@@ -495,12 +689,16 @@ static void drawTemplateSidebar(EditorState& state)
         state.templateScale = std::clamp(state.templateScale + io.MouseWheel * 0.1f, 0.6f, 2.0f);
         io.MouseWheel = 0.0f;
     }
-    if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+    if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) &&
+        !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) &&
+        ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+    {
         ImGui::SetWindowFocus();
+    }
 
     float clearBtnW = ImGui::GetFrameHeight();
-    float searchW   = std::max(60.0f * s, ImGui::GetContentRegionAvail().x - clearBtnW - 6.0f * s);
-    float searchH   = ImGui::GetFrameHeight();
+    float searchW = std::max(60.0f * s, ImGui::GetContentRegionAvail().x - clearBtnW - 6.0f * s);
+    float searchH = ImGui::GetFrameHeight();
 
     bool editingSearch = (state.activeTextTarget == ActiveTextTarget::TemplateSearch);
     if (editingSearch)
@@ -524,19 +722,19 @@ static void drawTemplateSidebar(EditorState& state)
     }
 
     ReadoutStyle searchStyle;
-    searchStyle.font              = state.uiFont;
-    searchStyle.fontSize          = ImGui::GetFontSize();
-    searchStyle.padX              = 8.0f * s;
-    searchStyle.rounding          = 0.0f;
-    searchStyle.bgColor           = vec4ToU32(tc.frameBg);
-    searchStyle.borderColor       = vec4ToU32(editingSearch ? tc.accent : tc.border);
+    searchStyle.font = state.uiFont;
+    searchStyle.fontSize = ImGui::GetFontSize();
+    searchStyle.padX = 8.0f * s;
+    searchStyle.rounding = 0.0f;
+    searchStyle.bgColor = vec4ToU32(tc.frameBg);
+    searchStyle.borderColor = vec4ToU32(editingSearch ? tc.accent : tc.border);
     searchStyle.activeBorderColor = vec4ToU32(tc.accent);
-    searchStyle.textColor         = vec4ToU32(tc.textPrimary);
-    searchStyle.selectionColor    = vec4ToU32(tc.pillSelectionBg);
-    searchStyle.caretColor        = vec4ToU32(tc.pillCaret);
-    searchStyle.placeholderColor  = vec4ToU32(tc.textDisabled);
-    searchStyle.emptyPlaceholder  = "Search blocks...";
-    searchStyle.showCaret         = editingSearch;
+    searchStyle.textColor = vec4ToU32(tc.textPrimary);
+    searchStyle.selectionColor = vec4ToU32(tc.pillSelectionBg);
+    searchStyle.caretColor = vec4ToU32(tc.pillCaret);
+    searchStyle.placeholderColor = vec4ToU32(tc.textDisabled);
+    searchStyle.emptyPlaceholder = "Search blocks...";
+    searchStyle.showCaret = editingSearch;
 
     float dummyScroll = 0.0f;
     static FieldPopupState idleSearchReadout;
@@ -560,16 +758,16 @@ static void drawTemplateSidebar(EditorState& state)
     if (!editingSearch && searchHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
     {
         stopEditingArgument(state);
-        state.activeTextTarget                = ActiveTextTarget::TemplateSearch;
-        state.editingJustStarted              = true;
-        state.fieldPopup                      = FieldPopupState{};
-        state.fieldPopup.justOpened           = true;
-        state.fieldPopup.anchorMin            = searchMin;
-        state.fieldPopup.anchorMax            = searchMax;
+        state.activeTextTarget = ActiveTextTarget::TemplateSearch;
+        state.editingJustStarted = true;
+        state.fieldPopup = FieldPopupState{};
+        state.fieldPopup.justOpened = true;
+        state.fieldPopup.anchorMin = searchMin;
+        state.fieldPopup.anchorMax = searchMax;
         state.fieldPopup.pillClickedThisFrame = true;
-        state.fieldPopup.cursorPos            = int(state.templateSearch.size());
-        state.fieldPopup.selAnchor            = state.fieldPopup.cursorPos;
-        state.fieldPopup.lastEditTime         = ImGui::GetTime();
+        state.fieldPopup.cursorPos = int(state.templateSearch.size());
+        state.fieldPopup.selAnchor = state.fieldPopup.cursorPos;
+        state.fieldPopup.lastEditTime = ImGui::GetTime();
         ensurePillTextInputActive();
     }
 
@@ -594,7 +792,7 @@ static void drawTemplateSidebar(EditorState& state)
     {
         static float packScrollX = 0.0f;
         static float lastMaxPackScroll = 0.0f;
-        float barH   = ImGui::GetFrameHeight() + 2.0f * s;
+        float barH = ImGui::GetFrameHeight() + 2.0f * s;
         float arrowW = 18.0f * s;
         float availW = ImGui::GetContentRegionAvail().x;
 
@@ -610,7 +808,7 @@ static void drawTemplateSidebar(EditorState& state)
             bool hov = ImGui::IsItemHovered();
             bool act = ImGui::IsItemActive();
             ImU32 col = !enabled ? vec4ToU32(tc.iconDisabled)
-                                 : vec4ToU32((hov || act) ? tc.accent : tc.textPrimary);
+                : vec4ToU32((hov || act) ? tc.accent : tc.textPrimary);
             ImVec2 rMin = ImGui::GetItemRectMin();
             ImVec2 rMax = ImGui::GetItemRectMax();
             float cx = (rMin.x + rMax.x) * 0.5f;
@@ -625,7 +823,7 @@ static void drawTemplateSidebar(EditorState& state)
             };
             ImGui::GetWindowDrawList()->AddPolyline(pts, 3, col, ImDrawFlags_None, std::max(1.8f, 2.0f * s));
             return clicked && enabled;
-        };
+            };
 
         if (needArrows)
         {
@@ -635,9 +833,9 @@ static void drawTemplateSidebar(EditorState& state)
         }
 
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,   ImVec2(4.0f * s, 0.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f * s, 0.0f));
         ImGui::BeginChild("##PackFilterStrip", ImVec2(stripW, barH), false,
-                          ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 
         float maxScroll = ImGui::GetScrollMaxX();
         lastMaxPackScroll = maxScroll;
@@ -655,11 +853,11 @@ static void drawTemplateSidebar(EditorState& state)
         ImGui::SetScrollX(packScrollX);
 
         auto drawFilterChip = [&](const char* label, const std::string& packId) {
-            bool isAll    = packId.empty();
+            bool isAll = packId.empty();
             bool selected = isAll ? state.activePackFilter.empty() : (state.activePackFilter == packId);
-            ImGui::PushStyleColor(ImGuiCol_Button,        selected ? tc.tabSelected : tc.tabBg);
+            ImGui::PushStyleColor(ImGuiCol_Button, selected ? tc.tabSelected : tc.tabBg);
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, tc.tabHovered);
-            ImGui::PushStyleColor(ImGuiCol_Text,          selected ? tc.panelHeaderText : tc.textDisabled);
+            ImGui::PushStyleColor(ImGuiCol_Text, selected ? tc.panelHeaderText : tc.textDisabled);
             float btnW = ImGui::CalcTextSize(label).x + 18.0f * s;
             std::string idStr = std::string(label) + "##PackChip_" + (isAll ? "All" : packId);
             if (ImGui::Button(idStr.c_str(), ImVec2(btnW, barH)))
@@ -668,7 +866,7 @@ static void drawTemplateSidebar(EditorState& state)
                 else       state.activePackFilter = (state.activePackFilter == packId) ? "" : packId;
             }
             ImGui::PopStyleColor(3);
-        };
+            };
 
         drawFilterChip("All", "");
         for (const BlockPack& pack : state.packs)
@@ -688,100 +886,255 @@ static void drawTemplateSidebar(EditorState& state)
         }
     }
 
+    ImGui::Spacing();
+
+    // Unique scroll & folder memory key per (Mode, PackFilter)!
+    std::string modePrefix = (state.editorMode == EditorMode::Easy) ? "easy:" : "real:";
+    std::string viewKey = modePrefix + (state.activePackFilter.empty() ? "__ALL__" : state.activePackFilter);
+    static std::string prevViewKey;
+    static int restoreScrollFrames = 0;
+
+    if (prevViewKey != viewKey)
+    {
+        prevViewKey = viewKey;
+        restoreScrollFrames = 2;
+    }
+
     ImGuiWindowFlags listFlags = ImGuiWindowFlags_HorizontalScrollbar;
     if (io.KeyCtrl)
         listFlags |= ImGuiWindowFlags_NoScrollWithMouse;
 
     ImGui::BeginChild("##TemplateScrollList", ImVec2(0.0f, 0.0f), false, listFlags);
 
+    if (restoreScrollFrames > 0)
+    {
+        float targetY = 0.0f;
+        if (auto it = state.templateScrollPositions.find(viewKey); it != state.templateScrollPositions.end())
+            targetY = it->second;
+        ImGui::SetScrollY(std::clamp(targetY, 0.0f, ImGui::GetScrollMaxY()));
+        restoreScrollFrames--;
+    }
+    else if (state.templateSearch.empty())
+    {
+        state.templateScrollPositions[viewKey] = ImGui::GetScrollY();
+    }
+
     ImDrawList* drawList = ImGui::GetWindowDrawList();
-    float scale    = state.templateScale * s;
+    float scale = state.templateScale * s;
     float fontSize = 17.0f * scale;
-    float padX     = 14.0f * scale;
+    float padX = 14.0f * scale;
+    float hdrH = std::max(30.0f * s, 32.0f * s);
+    float hdrW = std::max(140.0f * s, ImGui::GetContentRegionAvail().x - 2.0f * s);
 
     if (state.dynamicSymbolsDirty)
         rebuildDynamicSymbolsAndWarnings(state);
 
+    // Draws one color-coded, icon-tagged collapsible subfolder header & returns whether its body is open
+    auto beginStyledFolder = [&](const std::string& folderKey, const std::string& title,
+        const std::string& iconHint, SDL_Color rawAccent, int count,
+        ImVec2& outBodyMin, float& outBodyWidth, ImDrawListSplitter& splitter) -> bool
+        {
+            bool searching = !state.templateSearch.empty();
+            bool isOpen = searching ? true : state.templateFolderOpenState[folderKey]; // Collapsed by default!
+
+            ImVec4 catCol(rawAccent.r / 255.0f, rawAccent.g / 255.0f, rawAccent.b / 255.0f, 1.0f);
+            ImVec2 hdrMin = ImGui::GetCursorScreenPos();
+            ImVec2 hdrMax(hdrMin.x + hdrW, hdrMin.y + hdrH);
+
+            ImGui::PushID(folderKey.c_str());
+            bool clicked = ImGui::InvisibleButton("##CatHdrBtn", ImVec2(hdrW, hdrH));
+            bool hovered = ImGui::IsItemHovered();
+            ImGui::PopID();
+
+            if (clicked && !searching)
+            {
+                isOpen = !isOpen;
+                state.templateFolderOpenState[folderKey] = isOpen;
+            }
+
+            ImVec4 hdrFillVec = isLightTheme
+                ? blendVec4(tc.windowBg, catCol, hovered ? 0.36f : (isOpen ? 0.32f : 0.22f))
+                : blendVec4(tc.windowBg, catCol, hovered ? 0.60f : (isOpen ? 0.50f : 0.38f));
+
+            ImDrawFlags roundFlags = isOpen ? ImDrawFlags_RoundCornersTop : ImDrawFlags_RoundCornersAll;
+            drawList->AddRectFilled(hdrMin, hdrMax, vec4ToU32(hdrFillVec), 6.0f * s, roundFlags);
+            drawList->AddRectFilled(hdrMin, ImVec2(hdrMin.x + 4.0f * s, hdrMax.y),
+                vec4ToU32(catCol), 4.0f * s,
+                isOpen ? ImDrawFlags_RoundCornersTopLeft : ImDrawFlags_RoundCornersLeft);
+
+            // Chevron arrow (> when closed, v when open)
+            ImU32 fgCol = isLightTheme ? vec4ToU32(tc.textPrimary) : hexU32(0xFFFFFF);
+            float chevX = hdrMin.x + 15.0f * s;
+            float chevY = (hdrMin.y + hdrMax.y) * 0.5f;
+            float cs = 4.2f * s;
+            if (isOpen)
+            {
+                ImVec2 pts[3] = { ImVec2(chevX - cs, chevY - cs * 0.45f), ImVec2(chevX, chevY + cs * 0.55f), ImVec2(chevX + cs, chevY - cs * 0.45f) };
+                drawList->AddPolyline(pts, 3, fgCol, ImDrawFlags_None, std::max(1.5f, 1.8f * s));
+            }
+            else
+            {
+                ImVec2 pts[3] = { ImVec2(chevX - cs * 0.45f, chevY - cs), ImVec2(chevX + cs * 0.55f, chevY), ImVec2(chevX - cs * 0.45f, chevY + cs) };
+                drawList->AddPolyline(pts, 3, fgCol, ImDrawFlags_None, std::max(1.5f, 1.8f * s));
+            }
+
+            // Crisp vector icon left of title
+            drawCategoryIcon(drawList, ImVec2(hdrMin.x + 34.0f * s, chevY), 7.5f * s, fgCol, iconHint);
+
+            // Title + right-aligned item count badge
+            float titleFontSz = ImGui::GetFontSize();
+            ImVec2 tSz = state.uiFont ? state.uiFont->CalcTextSizeA(titleFontSz, FLT_MAX, 0.0f, title.c_str()) : ImVec2(80.0f, titleFontSz);
+            drawBoldText(drawList, state.uiFont, titleFontSz,
+                ImVec2(hdrMin.x + 48.0f * s, hdrMin.y + (hdrH - tSz.y) * 0.5f), fgCol, title);
+
+            char countBuf[16];
+            std::snprintf(countBuf, sizeof(countBuf), "%d", count);
+            float cFontSz = titleFontSz * 0.85f;
+            ImVec2 cSz = ImGui::CalcTextSize(countBuf);
+            ImVec2 badgeMin(hdrMax.x - cSz.x - 16.0f * s, hdrMin.y + (hdrH - (cSz.y + 4.0f * s)) * 0.5f);
+            ImVec2 badgeMax(hdrMax.x - 8.0f * s, badgeMin.y + cSz.y + 4.0f * s);
+            drawList->AddRectFilled(badgeMin, badgeMax, vec4ToU32(withAlpha(tc.windowBg, isLightTheme ? 0.55f : 0.42f)), 8.0f * s);
+            drawList->AddText(state.uiFont, cFontSz,
+                ImVec2(badgeMin.x + (badgeMax.x - badgeMin.x - cSz.x * 0.85f) * 0.5f,
+                    badgeMin.y + (badgeMax.y - badgeMin.y - cFontSz) * 0.5f),
+                fgCol, countBuf);
+
+            if (!isOpen)
+            {
+                ImGui::Dummy(ImVec2(1.0f, 3.0f * s));
+                return false;
+            }
+
+            outBodyMin = ImVec2(hdrMin.x, hdrMax.y);
+            outBodyWidth = hdrW;
+            splitter.Split(drawList, 2);
+            splitter.SetCurrentChannel(drawList, 1);
+
+            ImGui::Dummy(ImVec2(1.0f, 6.0f * s));
+            ImGui::Indent(10.0f * s);
+            return true;
+        };
+
+    auto endStyledFolder = [&](SDL_Color rawAccent, ImVec2 bodyMin, float bodyWidth, ImDrawListSplitter& splitter)
+        {
+            ImGui::Unindent(10.0f * s);
+            ImGui::Dummy(ImVec2(1.0f, 8.0f * s));
+            float bodyEndY = ImGui::GetCursorScreenPos().y - ImGui::GetStyle().ItemSpacing.y;
+
+            ImVec4 catCol(rawAccent.r / 255.0f, rawAccent.g / 255.0f, rawAccent.b / 255.0f, 1.0f);
+            ImVec4 bodyBg = isLightTheme
+                ? blendVec4(tc.windowBg, catCol, 0.10f)
+                : blendVec4(tc.windowBg, catCol, 0.16f);
+
+            splitter.SetCurrentChannel(drawList, 0);
+            ImVec2 bodyMax(bodyMin.x + bodyWidth, bodyEndY);
+            drawList->AddRectFilled(bodyMin, bodyMax, vec4ToU32(bodyBg), 6.0f * s, ImDrawFlags_RoundCornersBottom);
+            drawList->AddRectFilled(bodyMin, ImVec2(bodyMin.x + 4.0f * s, bodyEndY),
+                vec4ToU32(withAlpha(catCol, 0.65f)), 4.0f * s, ImDrawFlags_RoundCornersBottomLeft);
+            splitter.Merge(drawList);
+
+            ImGui::Dummy(ImVec2(1.0f, 4.0f * s));
+        };
+
+    // 1. Live "My Variables & Functions" dynamic folder
     if (!state.dynamicSymbols.empty() && state.activePackFilter.empty())
     {
-        if (!state.templateSearch.empty())
-            ImGui::SetNextItemOpen(true, ImGuiCond_Always);
-        if (ImGui::CollapsingHeader("My Variables & Functions", ImGuiTreeNodeFlags_DefaultOpen))
+        std::vector<int> visibleSyms;
+        for (int si = 0; si < int(state.dynamicSymbols.size()); si++)
         {
-            for (int si = 0; si < int(state.dynamicSymbols.size()); si++)
+            if (containsIgnoreCase(state.dynamicSymbols[si].displayLabel, state.templateSearch))
+                visibleSyms.push_back(si);
+        }
+
+        if (!visibleSyms.empty())
+        {
+            SDL_Color dynColor = { 0xC0, 0x3A, 0x8C, 0xFF };
+            ImVec2 bodyMin{};
+            float bodyW = hdrW;
+            ImDrawListSplitter splitter;
+            std::string dynKey = viewKey + ":__DYNAMIC_SYMBOLS__";
+            if (beginStyledFolder(dynKey, "My Variables & Functions", "My Variables", dynColor, int(visibleSyms.size()), bodyMin, bodyW, splitter))
             {
-                const DynamicSymbolItem& sym = state.dynamicSymbols[si];
-                if (!containsIgnoreCase(sym.displayLabel, state.templateSearch))
-                    continue;
-
-                ImGui::PushID(100000 + si);
-                ImVec2 cardPos = ImGui::GetCursorScreenPos();
-                ImVec2 textSz = state.blockFont
-                    ? state.blockFont->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, sym.displayLabel.c_str(), sym.displayLabel.c_str() + sym.displayLabel.size())
-                    : ImVec2(60.0f * scale, fontSize);
-
-                float cardW = std::max(54.0f * scale, textSz.x + padX * 2.0f);
-                float cardH = std::max(32.0f * scale, textSz.y + 10.0f * scale);
-
-                ImGui::InvisibleButton("##DynSymCard", ImVec2(cardW, cardH));
-                bool hovered = ImGui::IsItemHovered();
-
-                ImU32 fillU32 = IM_COL32(sym.color.r, sym.color.g, sym.color.b, sym.color.a);
-                ImVec2 cardMax(cardPos.x + cardW, cardPos.y + cardH);
-                ImU32 bdrU32 = hovered ? vec4ToU32(tc.accent) : 0;
-
-                if (sym.kind == BlockKind::Reporter)
-                    drawTypedPillShape(drawList, cardPos, cardMax, sym.returnType, scale, fillU32, bdrU32, hovered ? 1.5f : 0.0f);
-                else
+                for (int si : visibleSyms)
                 {
-                    drawList->AddRectFilled(cardPos, cardMax, fillU32, 4.0f * scale);
-                    if (hovered)
-                        drawList->AddRect(cardPos, cardMax, bdrU32, 4.0f * scale, 0, 1.5f);
-                }
+                    const DynamicSymbolItem& sym = state.dynamicSymbols[si];
+                    ImGui::PushID(100000 + si);
+                    ImVec2 cardPos = ImGui::GetCursorScreenPos();
+                    ImVec2 textSz = state.blockFont
+                        ? state.blockFont->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, sym.displayLabel.c_str(), sym.displayLabel.c_str() + sym.displayLabel.size())
+                        : ImVec2(60.0f * scale, fontSize);
 
-                ImVec2 textPos(cardPos.x + padX, cardPos.y + (cardH - textSz.y) * 0.5f);
-                drawBoldText(drawList, state.blockFont, fontSize, textPos, vec4ToU32(tc.blockText), sym.displayLabel);
+                    float cardW = std::max(54.0f * scale, textSz.x + padX * 2.0f);
+                    float cardH = std::max(32.0f * scale, textSz.y + 10.0f * scale);
 
-                if (hovered)
-                {
-                    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,    ImVec2(10.0f * s, 8.0f * s));
-                    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,   6.0f);
-                    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
-                    if (ImGui::BeginItemTooltip())
+                    ImGui::InvisibleButton("##DynSymCard", ImVec2(cardW, cardH));
+                    bool hovered = ImGui::IsItemHovered();
+
+                    ImU32 fillU32 = IM_COL32(sym.color.r, sym.color.g, sym.color.b, sym.color.a);
+                    ImVec2 cardMax(cardPos.x + cardW, cardPos.y + cardH);
+                    ImU32 bdrU32 = hovered ? vec4ToU32(tc.accent) : 0;
+
+                    if (sym.kind == BlockKind::Reporter)
+                        drawTypedPillShape(drawList, cardPos, cardMax, sym.returnType, scale, fillU32, bdrU32, hovered ? 1.5f : 0.0f);
+                    else
                     {
-                        ImGui::TextUnformatted(sym.info.c_str());
-                        ImGui::TextDisabled("Drag onto Canvas or into a slot!");
-                        ImGui::EndTooltip();
+                        drawList->AddRectFilled(cardPos, cardMax, fillU32, 4.0f * scale);
+                        if (hovered)
+                            drawList->AddRect(cardPos, cardMax, bdrU32, 4.0f * scale, 0, 1.5f);
                     }
-                    ImGui::PopStyleVar(3);
-                }
 
-                if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-                {
-                    state.pendingSymbolIndex = -1;
-                    ImVec2 centerScreen(
-                        state.canvasOrigin.x + state.canvasSize.x * 0.5f,
-                        state.canvasOrigin.y + state.canvasSize.y * 0.5f
-                    );
-                    ImVec2 wc = screenToWorld(centerScreen, state);
-                    int id = spawnDynamicSymbolBlock(state, sym, wc.x - 40.0f, wc.y - 16.0f);
-                    layoutAllBlocks(state);
-                    selectSingleBlock(state, id);
-                }
-                else if (ImGui::IsItemActivated())
-                {
-                    state.pendingSymbolIndex = si;
-                    state.pendingTemplateIndex = -1;
-                    state.pressMousePos = ImGui::GetIO().MousePos;
-                }
+                    ImVec2 textPos(cardPos.x + padX, cardPos.y + (cardH - textSz.y) * 0.5f);
+                    drawBoldText(drawList, state.blockFont, fontSize, textPos, vec4ToU32(tc.blockText), sym.displayLabel);
 
-                ImGui::PopID();
+                    if (hovered)
+                    {
+                        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f * s, 8.0f * s));
+                        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f);
+                        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+                        if (ImGui::BeginItemTooltip())
+                        {
+                            ImGui::TextUnformatted(sym.info.c_str());
+                            ImGui::TextDisabled("Drag onto Canvas or into a slot!");
+                            ImGui::EndTooltip();
+                        }
+                        ImGui::PopStyleVar(3);
+                    }
+
+                    if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+                    {
+                        state.pendingSymbolIndex = -1;
+                        ImVec2 centerScreen(state.canvasOrigin.x + state.canvasSize.x * 0.5f,
+                            state.canvasOrigin.y + state.canvasSize.y * 0.5f);
+                        ImVec2 wc = screenToWorld(centerScreen, state);
+                        int id = spawnDynamicSymbolBlock(state, sym, wc.x - 40.0f, wc.y - 16.0f);
+                        layoutAllBlocks(state);
+                        selectSingleBlock(state, id);
+                    }
+                    else if (ImGui::IsItemActivated())
+                    {
+                        state.pendingSymbolIndex = si;
+                        state.pendingTemplateIndex = -1;
+                        state.pressMousePos = ImGui::GetIO().MousePos;
+                    }
+
+                    ImGui::PopID();
+                }
+                endStyledFolder(dynColor, bodyMin, bodyW, splitter);
             }
         }
     }
 
-    std::string currentGroupKey;
-    bool currentGroupOpen = true;
+    // 2. Group visible templates into styled folders
+    struct TemplateCategoryGroup
+    {
+        std::string key;
+        std::string title;
+        std::string iconHint;
+        SDL_Color accentColor{};
+        std::vector<int> indices;
+    };
+    std::vector<TemplateCategoryGroup> groups;
+    std::unordered_map<std::string, size_t> groupMap;
 
     for (int i = 0; i < int(state.blockTemplates.size()); i++)
     {
@@ -798,91 +1151,175 @@ static void drawTemplateSidebar(EditorState& state)
             !containsIgnoreCase(tmplt.category, state.templateSearch))
             continue;
 
-        std::string groupKey = tmplt.packId + ":" + tmplt.category;
-        if (groupKey != currentGroupKey)
+        std::string gKey = tmplt.packId + ":" + tmplt.category;
+        auto itG = groupMap.find(gKey);
+        if (itG == groupMap.end())
         {
-            currentGroupKey = groupKey;
-            std::string headerTitle = tmplt.category;
+            std::string title = tmplt.category;
             if (state.activePackFilter.empty())
             {
                 if (const BlockPack* pk = findPackById(state.packs, tmplt.packId))
-                    headerTitle = pk->name + " - " + tmplt.category;
+                    title = pk->name + " - " + tmplt.category;
             }
-            if (!state.templateSearch.empty())
-                ImGui::SetNextItemOpen(true, ImGuiCond_Always);
-            ImGui::PushID(groupKey.c_str());
-            currentGroupOpen = ImGui::CollapsingHeader(headerTitle.c_str(), ImGuiTreeNodeFlags_DefaultOpen);
-            ImGui::PopID();
+            groupMap[gKey] = groups.size();
+            groups.push_back({ gKey, std::move(title), tmplt.category, tmplt.color,{ i } });
         }
-        if (!currentGroupOpen)
-            continue;
-
-        ImGui::PushID(i);
-        ImVec2 cardPos = ImGui::GetCursorScreenPos();
-
-        ImVec2 textSz = state.blockFont
-            ? state.blockFont->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, displayPreview.c_str(), displayPreview.c_str() + displayPreview.size())
-            : ImVec2(100.0f * scale, fontSize);
-
-        float cardW = std::max(72.0f * scale, textSz.x + padX * 2.0f);
-        float cardH = std::max(38.0f * scale, textSz.y + 14.0f * scale);
-
-        ImGui::InvisibleButton("##TemplateCard", ImVec2(cardW, cardH));
-        bool hovered = ImGui::IsItemHovered();
-
-        ImU32 fillU32 = IM_COL32(tmplt.color.r, tmplt.color.g, tmplt.color.b, tmplt.color.a);
-        ImVec2 cardMax(cardPos.x + cardW, cardPos.y + cardH);
-        ImU32 bdrU32 = hovered ? vec4ToU32(tc.accent) : 0;
-
-        if (tmplt.kind == BlockKind::Reporter)
-            drawTypedPillShape(drawList, cardPos, cardMax, tmplt.returnType, scale, fillU32, bdrU32, hovered ? 1.5f : 0.0f);
         else
         {
-            drawList->AddRectFilled(cardPos, cardMax, fillU32, 4.0f * scale);
-            if (hovered)
-                drawList->AddRect(cardPos, cardMax, bdrU32, 4.0f * scale, 0, 1.5f);
+            groups[itG->second].indices.push_back(i);
         }
-
-        ImVec2 textPos(cardPos.x + padX, cardPos.y + (cardH - textSz.y) * 0.5f);
-        drawBoldText(drawList, state.blockFont, fontSize, textPos, vec4ToU32(tc.blockText), displayPreview);
-
-        if (hovered)
-        {
-            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,    ImVec2(10.0f * s, 8.0f * s));
-            ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,   6.0f);
-            ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
-            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,      ImVec2(8.0f * s, 5.0f * s));
-            if (ImGui::BeginItemTooltip())
-            {
-                ImGui::PushTextWrapPos(340.0f * s);
-                ImGui::TextUnformatted(tmplt.info.c_str());
-                if (displayPreview != tmplt.previewLabel)
-                    ImGui::TextDisabled("C++: %s", tmplt.previewLabel.c_str());
-                ImGui::TextDisabled("Drag onto Canvas, or Double-click to spawn :3");
-                ImGui::PopTextWrapPos();
-                ImGui::EndTooltip();
-            }
-            ImGui::PopStyleVar(4);
-        }
-
-        if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-        {
-            state.pendingTemplateIndex = -1;
-            ImVec2 centerScreen(
-                state.canvasOrigin.x + state.canvasSize.x * 0.5f,
-                state.canvasOrigin.y + state.canvasSize.y * 0.5f
-            );
-            spawnTemplateInCenter(state, tmplt, screenToWorld(centerScreen, state));
-        }
-        else if (ImGui::IsItemActivated())
-        {
-            state.pendingTemplateIndex = i;
-            state.pendingSymbolIndex = -1;
-            state.pressMousePos = ImGui::GetIO().MousePos;
-        }
-
-        ImGui::PopID();
     }
+
+    for (const TemplateCategoryGroup& grp : groups)
+    {
+        ImVec2 bodyMin{};
+        float bodyW = hdrW;
+        ImDrawListSplitter splitter;
+        std::string folderKey = viewKey + ":" + grp.key;
+
+        if (!beginStyledFolder(folderKey, grp.title, grp.iconHint, grp.accentColor, int(grp.indices.size()), bodyMin, bodyW, splitter))
+            continue;
+
+        for (int i : grp.indices)
+        {
+            const BlockTemplate& tmplt = state.blockTemplates[i];
+            std::string displayPreview = buildBlockCode(getTemplateDisplayFormat(tmplt, state.editorMode), tmplt.defaultArguments);
+
+            ImGui::PushID(i);
+            ImVec2 cardPos = ImGui::GetCursorScreenPos();
+
+            ImVec2 textSz = state.blockFont
+                ? state.blockFont->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, displayPreview.c_str(), displayPreview.c_str() + displayPreview.size())
+                : ImVec2(100.0f * scale, fontSize);
+
+            float cardW = std::max(72.0f * scale, textSz.x + padX * 2.0f);
+            float cardH = std::max(38.0f * scale, textSz.y + 14.0f * scale);
+
+            ImGui::InvisibleButton("##TemplateCard", ImVec2(cardW, cardH));
+            bool hovered = ImGui::IsItemHovered();
+
+            ImU32 fillU32 = IM_COL32(tmplt.color.r, tmplt.color.g, tmplt.color.b, tmplt.color.a);
+            ImVec2 cardMax(cardPos.x + cardW, cardPos.y + cardH);
+            ImU32 bdrU32 = hovered ? vec4ToU32(tc.accent) : 0;
+
+            if (tmplt.kind == BlockKind::Reporter)
+                drawTypedPillShape(drawList, cardPos, cardMax, tmplt.returnType, scale, fillU32, bdrU32, hovered ? 1.5f : 0.0f);
+            else
+            {
+                drawList->AddRectFilled(cardPos, cardMax, fillU32, 4.0f * scale);
+                if (hovered)
+                    drawList->AddRect(cardPos, cardMax, bdrU32, 4.0f * scale, 0, 1.5f);
+            }
+
+            ImVec2 textPos(cardPos.x + padX, cardPos.y + (cardH - textSz.y) * 0.5f);
+            drawBoldText(drawList, state.blockFont, fontSize, textPos, vec4ToU32(tc.blockText), displayPreview);
+
+            if (hovered)
+            {
+                ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f * s, 8.0f * s));
+                ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f);
+                ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+                ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f * s, 5.0f * s));
+                if (ImGui::BeginItemTooltip())
+                {
+                    ImGui::PushTextWrapPos(340.0f * s);
+                    ImGui::TextUnformatted(tmplt.info.c_str());
+                    if (displayPreview != tmplt.previewLabel)
+                        ImGui::TextDisabled("C++: %s", tmplt.previewLabel.c_str());
+                    ImGui::TextDisabled("Drag onto Canvas, or Double-click to spawn :3");
+                    ImGui::PopTextWrapPos();
+                    ImGui::EndTooltip();
+                }
+                ImGui::PopStyleVar(4);
+            }
+
+            if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+            {
+                state.pendingTemplateIndex = -1;
+                ImVec2 centerScreen(state.canvasOrigin.x + state.canvasSize.x * 0.5f,
+                    state.canvasOrigin.y + state.canvasSize.y * 0.5f);
+                spawnTemplateInCenter(state, tmplt, screenToWorld(centerScreen, state));
+            }
+            else if (ImGui::IsItemActivated())
+            {
+                state.pendingTemplateIndex = i;
+                state.pendingSymbolIndex = -1;
+                state.pressMousePos = ImGui::GetIO().MousePos;
+            }
+
+            ImGui::PopID();
+        }
+
+        endStyledFolder(grp.accentColor, bodyMin, bodyW, splitter);
+    }
+
+    if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) &&
+        ImGui::IsMouseClicked(ImGuiMouseButton_Right))
+    {
+        ImGui::OpenPopup("##TemplatePaneContextMenu");
+    }
+
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,    ImVec2(10.0f * s, 8.0f * s));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,   6.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,      ImVec2(12.0f * s, 6.0f * s));
+    if (ImGui::BeginPopup("##TemplatePaneContextMenu"))
+    {
+        if (ImGui::MenuItem("Expand All Folders"))
+        {
+            if (!state.dynamicSymbols.empty() && state.activePackFilter.empty())
+                state.templateFolderOpenState[viewKey + ":__DYNAMIC_SYMBOLS__"] = true;
+            for (const TemplateCategoryGroup& grp : groups)
+                state.templateFolderOpenState[viewKey + ":" + grp.key] = true;
+        }
+        if (ImGui::MenuItem("Collapse All Folders"))
+        {
+            if (!state.dynamicSymbols.empty() && state.activePackFilter.empty())
+                state.templateFolderOpenState[viewKey + ":__DYNAMIC_SYMBOLS__"] = false;
+            for (const TemplateCategoryGroup& grp : groups)
+                state.templateFolderOpenState[viewKey + ":" + grp.key] = false;
+        }
+
+        ImGui::Separator();
+
+        if (ImGui::MenuItem("Reset Filter to \"All\"", nullptr, false, !state.activePackFilter.empty()))
+            state.activePackFilter.clear();
+        if (ImGui::MenuItem("Clear Search", nullptr, false, !state.templateSearch.empty()))
+            state.templateSearch.clear();
+        if (ImGui::MenuItem("Scroll to Top"))
+        {
+            state.templateScrollPositions[viewKey] = 0.0f;
+            restoreScrollFrames = 2;
+        }
+
+        ImGui::Separator();
+
+        bool isEasy = (state.editorMode == EditorMode::Easy);
+        if (ImGui::MenuItem(isEasy ? "Switch to Real Mode" : "Switch to Easy Mode"))
+        {
+            stopEditingArgument(state);
+            state.editorMode = isEasy ? EditorMode::Real : EditorMode::Easy;
+            refreshAllBlocksForMode(state);
+            saveAppSettings(state);
+        }
+        if (ImGui::MenuItem("Reset Sidebar Zoom (100%)"))
+        {
+            state.templateScale = 1.0f;
+            saveAppSettings(state);
+        }
+
+        ImGui::Separator();
+
+        if (ImGui::MenuItem("Open packs/ Folder"))
+        {
+            std::filesystem::path packsDir = findAppRootDir() / "packs";
+            std::string url = "file:///" + toUtf8(packsDir);
+            SDL_OpenURL(url.c_str());
+        }
+
+        ImGui::EndPopup();
+    }
+    ImGui::PopStyleVar(4);
 
     ImGui::EndChild();
     ImGui::End();
@@ -1159,6 +1596,7 @@ static void drawSettingsModal(EditorState& state)
     // Restore scroll over 2 frames so ImGui computes child ContentSize / ScrollMaxY first
     static int restoreGeneralScrollFrames = 0;
     static int restoreColorsScrollFrames  = 0;
+    static int prevPopupStackSize = 0;
 
     if (state.settingsJustOpened)
     {
@@ -1193,6 +1631,9 @@ static void drawSettingsModal(EditorState& state)
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.5f);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,      ImVec2(8.0f * s, 6.0f * s));
 
+    if (!state.settingsModalOpen)
+        prevPopupStackSize = 0;
+
     bool open = true;
     if (!ImGui::BeginPopupModal("CuteeSettingsModal", &open, ImGuiWindowFlags_NoCollapse))
     {
@@ -1208,6 +1649,32 @@ static void drawSettingsModal(EditorState& state)
     state.settingsWinPos         = ImGui::GetWindowPos();
     state.settingsWinSize        = ImGui::GetWindowSize();
     state.hasSavedSettingsWindow = true;
+
+    ImGuiContext* ctx = ImGui::GetCurrentContext();
+    int curPopupStackSize = ctx ? ctx->OpenPopupStack.Size : 1;
+    ImVec2 mouse = ImGui::GetIO().MousePos;
+    bool mouseOutsideSettings =
+        mouse.x < state.settingsWinPos.x || mouse.x > state.settingsWinPos.x + state.settingsWinSize.x ||
+        mouse.y < state.settingsWinPos.y || mouse.y > state.settingsWinPos.y + state.settingsWinSize.y;
+
+    bool clickedOutside = !state.settingsJustOpened &&
+        !ImGui::IsAnyItemActive() &&
+        mouseOutsideSettings &&
+        prevPopupStackSize <= 1 &&
+        curPopupStackSize <= 1 &&
+        (ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right));
+
+    if (clickedOutside)
+    {
+        saveAppSettings(state);
+        state.settingsModalOpen = false;
+        prevPopupStackSize = 0;
+        ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+        ImGui::PopStyleVar(4);
+        return;
+    }
+    prevPopupStackSize = curPopupStackSize;
 
     const CuteeColors& tc = state.theme.colors;
     ImGui::TextColored(tc.accent, "CuteeBlocks! Settings");
@@ -1772,7 +2239,7 @@ void renderEditorUI(EditorState& state)
 
         if (editBlock && editSlots && state.editingArgumentIndex >= 0 && state.editingArgumentIndex < int(editSlots->size()))
         {
-            const FieldSpec* fieldSpec = (state.editingBranchIndex == 0)
+            const FieldSpec* fieldSpec = (state.editingBranchIndex < 0)
                 ? getBlockFieldSpec(state, *editBlock, state.editingArgumentIndex)
                 : nullptr;
             FieldSpec fallbackField{ FieldKind::Text, "Value" };
@@ -1791,7 +2258,7 @@ void renderEditorUI(EditorState& state)
             if (virtualEdited)
             {
                 (*editSlots)[state.editingArgumentIndex].shadowLiteral = (*editSlots)[state.editingArgumentIndex].literal;
-                if (state.editingBranchIndex == 0)
+                if (state.editingBranchIndex < 0)
                     editBlock->label = buildBlockCode(getBlockDisplayFormat(state, *editBlock), collectSlotTexts(state, editBlock->slots));
                 markBlockAndAncestorsDirty(state, editBlock->id);
                 markCodeNeedToUpdate(state);

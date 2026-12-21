@@ -59,6 +59,15 @@ struct BlockBranch
     float localOffsetY = 0.0f;  // Mouth Y offset from Block top
     int firstChildId = -1;
     float innerHeight = 40.0f;
+    bool isInline = false;      // True when this branch holds 0..1 Statement/Cap on the right!
+    float barWidth = 0.0f;      // Computed width of this branch's own header/divider bar
+};
+
+enum class ContainerViewMode
+{
+    Expanded, // Normal C-shaped / E-shaped container
+    Folded,   // Folder-collapsed: hides inner blocks, C++ stays identical!
+    Inline    // Single-line mode (Part B): 0..1 block connected on the right
 };
 
 // Stores one spawned Block's position, text, editable slots, and tree connections
@@ -102,6 +111,7 @@ struct Block
     std::string returnTypeName;
     bool needsParentheses = false;
     std::string mutatorKind = "none";
+    ContainerViewMode viewMode = ContainerViewMode::Expanded;
     std::string warningText;
 
     // --- Tree / Snapping links (-1 means nothing connected) ---
@@ -124,6 +134,7 @@ struct CopiedBranch
     std::string blockClose = "}";
     std::vector<ArgSlot> slots;
     int firstChildIdx = -1;
+    bool isInline = false;
 };
 
 struct CopiedBlock
@@ -139,6 +150,7 @@ struct CopiedBlock
     int parentIdx = -1;
     int parentBranchIndex = 0;
     int parentSlotIndex = -1;
+    ContainerViewMode viewMode = ContainerViewMode::Expanded;
 };
 
 struct BlockClipboard
@@ -200,6 +212,8 @@ enum class MutatorAction
     AddDefault,
     MoveBranchUp,
     MoveBranchDown,
+    ToggleFold,
+    ToggleInline,
     RemoveBranch
 };
 
@@ -306,7 +320,7 @@ struct EditorState
     ActiveTextTarget activeTextTarget = ActiveTextTarget::None;
     int editingBlockId = -1;
     int editingArgumentIndex = -1;
-    int editingBranchIndex = 0;
+    int editingBranchIndex = -1;
     bool editingJustStarted = false;
     FieldPopupState fieldPopup;
     bool mouseInputsEnabled = true; // Floating calculator/keyboard toggle for mouse-only editing :3
@@ -323,6 +337,8 @@ struct EditorState
     // --- Sidebar search & pack filter ---
     std::string templateSearch;
     std::string activePackFilter; // Empty string = show all packs
+    std::unordered_map<std::string, float> templateScrollPositions;
+    std::unordered_map<std::string, bool>  templateFolderOpenState;
 
     // --- Docking layout & embedded fonts ---
     bool resetLayoutRequested = true;

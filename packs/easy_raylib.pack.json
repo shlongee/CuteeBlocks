@@ -1,8 +1,8 @@
 {
   "packId": "easy_raylib",
   "name": "Easy Raylib",
-  "version": "1.0",
-  "description": "Beginner-friendly Raylib blocks that handle window & draw-loop boilerplate automatically :3",
+  "version": "2.0",
+  "description": "Beginner-friendly Raylib wrapper blocks that handle window & game-loop boilerplate automatically :3",
   "order": 2,
   "windowedApp": true,
   "requiredSdks": [
@@ -180,32 +180,46 @@
       "category": "Window",
       "kind": "container",
       "order": 10,
-      "color": "#A332CD",
-      "codeFormat": "Create Window ({}, {}, \"{}\", {})",
-      "cppFormat": "InitWindow({}, {}, \"{}\");\nwhile (!WindowShouldClose()) {\n  BeginDrawing();\n  ClearBackground({});",
-      "blockOpen": "",
-      "blockClose": "  EndDrawing();\n}\nCloseWindow();",
+      "color": "#9A32CC",
+      "codeFormat": "GameWindow({}, {}, \"{}\", {})",
+      "easyFormat": "Create Window width {}, height {}, title \"{}\", bg {}",
+      "cppHeaderLines": [
+        "InitWindow({}, {}, \"{}\");",
+        "SetTargetFPS(60);",
+        "while (!WindowShouldClose()) {",
+        "  BeginDrawing();",
+        "  ClearBackground({});"
+      ],
+      "cppFooterLines": [
+        "  EndDrawing();",
+        "}",
+        "CloseWindow();"
+      ],
       "defaultArguments": [ "800", "450", "My Game :3", "RAYWHITE" ],
       "fields": [
         {
           "kind": "number",
-          "label": "Window Width"
+          "label": "Window Width",
+          "valueType": "number"
         },
         {
           "kind": "number",
-          "label": "Window Height"
+          "label": "Window Height",
+          "valueType": "number"
         },
         {
           "kind": "text",
-          "label": "Window Title"
+          "label": "Window Title",
+          "valueType": "string"
         },
         {
           "kind": "dropdown",
           "label": "Background Color",
-          "preset": "raylib.colors"
+          "preset": "raylib.colors",
+          "valueType": "color"
         }
       ],
-      "info": "Opens a Raylib window + automatically runs the game loop, ClearBackground, Begin/EndDrawing, and CloseWindow!",
+      "info": "Opens a 60 FPS Raylib window and runs the game loop, ClearBackground, Begin/EndDrawing, and CloseWindow automatically!",
       "docUrl": "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore"
     }
   ]

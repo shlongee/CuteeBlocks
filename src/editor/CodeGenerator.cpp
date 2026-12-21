@@ -98,32 +98,88 @@ static void pushPrefixedLines(const std::string& pad, const std::string& text, i
 static std::string emitReporterExprDepth(const EditorState& state, const Block& rep,
     bool wrapIfBinary, int depth, int maxDepth);
 
-static std::vector<std::string> resolveSlotsForCpp(const EditorState& state,
-    const std::vector<ArgSlot>& slots, bool wrapNestedBinary, int depth, int maxDepth)
+static std::string buildCppWithSlotAwareness(
+    const EditorState& state,
+    const std::string& format,
+    const std::vector<ArgSlot>& slots,
+    bool wrapNestedBinary,
+    int depth,
+    int maxDepth)
 {
-    std::vector<std::string> args;
-    args.reserve(slots.size());
-    for (const ArgSlot& slot : slots)
+    std::vector<std::string> parts;
+    splitFormatParts(format, parts);
+
+    std::string result;
+    bool inStringLiteral = false;
+
+    auto updateQuoteParity = [&](const std::string& seg) {
+        bool escaped = false;
+        for (char ch : seg)
+        {
+            if (escaped) { escaped = false; continue; }
+            if (ch == '\\') escaped = true;
+            else if (ch == '"') inStringLiteral = !inStringLiteral;
+        }
+    };
+
+    for (size_t i = 0; i < parts.size(); i++)
     {
+        std::string seg = parts[i];
+        bool hasSlotAfter = (i < slots.size()) && (i + 1 < parts.size());
+        bool stripClosingQuoteFromPrev = false;
+
+        if (hasSlotAfter && slots[i].reporterBlockId != -1)
+        {
+            bool prevParity = inStringLiteral;
+            updateQuoteParity(seg);
+            bool exactQuotedPlaceholder = inStringLiteral &&
+                !seg.empty() && seg.back() == '"' &&
+                !parts[i + 1].empty() && parts[i + 1].front() == '"';
+            inStringLiteral = prevParity;
+
+            if (exactQuotedPlaceholder)
+            {
+                seg.pop_back();
+                stripClosingQuoteFromPrev = true;
+            }
+        }
+
+        result += seg;
+        updateQuoteParity(seg);
+
+        if (!hasSlotAfter)
+            continue;
+
+        const ArgSlot& slot = slots[i];
         if (slot.reporterBlockId != -1)
         {
             if (const Block* rep = findBlock(state, slot.reporterBlockId); rep && depth < maxDepth)
             {
-                args.push_back(emitReporterExprDepth(state, *rep, wrapNestedBinary, depth + 1, maxDepth));
+                std::string expr = emitReporterExprDepth(state, *rep, wrapNestedBinary, depth + 1, maxDepth);
+                if (stripClosingQuoteFromPrev)
+                {
+                    result += "(std::string(" + expr + ").c_str())";
+                    parts[i + 1].erase(0, 1); // Consume matching closing quote
+                }
+                else
+                {
+                    result += expr;
+                }
                 continue;
             }
         }
-        args.push_back(slot.literal);
+
+        result += inStringLiteral ? escapeCppStringLiteral(slot.literal) : slot.literal;
     }
-    return args;
+
+    return result;
 }
 
 static std::string emitReporterExprDepth(const EditorState& state, const Block& rep,
     bool wrapIfBinary, int depth, int maxDepth)
 {
     const std::string& fmt = rep.cppFormat.empty() ? rep.codeFormat : rep.cppFormat;
-    std::vector<std::string> args = resolveSlotsForCpp(state, rep.slots, true, depth, maxDepth);
-    std::string expr = buildBlockCodeForCpp(fmt, args);
+    std::string expr = buildCppWithSlotAwareness(state, fmt, rep.slots, true, depth, maxDepth);
     if (wrapIfBinary && rep.needsParentheses)
         return "(" + expr + ")";
     return expr;
@@ -132,8 +188,7 @@ static std::string emitReporterExprDepth(const EditorState& state, const Block& 
 static std::string buildBlockCppHeader(const EditorState& state, const Block& b, int maxDepth)
 {
     const std::string& fmt = b.cppFormat.empty() ? b.codeFormat : b.cppFormat;
-    std::vector<std::string> args = resolveSlotsForCpp(state, b.slots, false, 0, maxDepth);
-    return buildBlockCodeForCpp(fmt, args);
+    return buildCppWithSlotAwareness(state, fmt, b.slots, false, 0, maxDepth);
 }
 
 static void collectCodeLinesDepth(const EditorState& state, int startId, int indent, bool followNext,
@@ -159,43 +214,66 @@ static void collectCodeLinesDepth(const EditorState& state, int startId, int ind
 
         if (b->kind == BlockKind::Container)
         {
-            std::vector<std::string> headerArgs = resolveSlotsForCpp(state, b->slots, false, depth, maxDepth);
-
-            if (!b->cppHeaderLines.empty())
-            {
-                for (const std::string& hLine : b->cppHeaderLines)
-                    pushPrefixedLines(pad, buildBlockCodeForCpp(hLine, headerArgs), b->id, outLines, outIds);
-            }
-            else
+            if (b->mutatorKind == "switch")
             {
                 const std::string& fmt = b->cppFormat.empty() ? b->codeFormat : b->cppFormat;
-                std::string emitSrc = buildBlockCodeForCpp(fmt, headerArgs);
-                pushPrefixedLines(pad, emitSrc + b->blockOpen, b->id, outLines, outIds);
+                std::string hdr = buildCppWithSlotAwareness(state, fmt, b->slots, false, depth, maxDepth);
+                pushPrefixedLines(pad, hdr + " {", b->id, outLines, outIds);
+                for (size_t bi = 0; bi < b->branches.size(); bi++)
+                {
+                    const BlockBranch& br = b->branches[bi];
+                    const std::string& brFmt = br.cppFormat.empty() ? br.codeFormat : br.cppFormat;
+                    std::string brHdr = buildCppWithSlotAwareness(state, brFmt, br.slots, false, depth, maxDepth);
+                    pushPrefixedLines(pad + "  ", brHdr + br.blockOpen, b->id, outLines, outIds);
+                    if (br.firstChildId != -1)
+                        collectCodeLinesDepth(state, br.firstChildId, indent + 2, true, outLines, outIds, depth + 1, maxDepth);
+                    pushPrefixedLines(pad + "  ", br.blockClose, b->id, outLines, outIds);
+                }
+                pushPrefixedLines(pad, "}", b->id, outLines, outIds);
             }
-
-            if (!b->branches.empty() && b->branches[0].firstChildId != -1)
-                collectCodeLinesDepth(state, b->branches[0].firstChildId, indent + 1, true, outLines, outIds, depth + 1, maxDepth);
-
-            if (!b->cppFooterLines.empty())
+            else if (!b->cppHeaderLines.empty())
             {
+                for (const std::string& hLine : b->cppHeaderLines)
+                    pushPrefixedLines(pad, buildCppWithSlotAwareness(state, hLine, b->slots, false, depth, maxDepth), b->id, outLines, outIds);
+                if (!b->branches.empty() && b->branches[0].firstChildId != -1)
+                    collectCodeLinesDepth(state, b->branches[0].firstChildId, indent + 1, true, outLines, outIds, depth + 1, maxDepth);
                 for (const std::string& fLine : b->cppFooterLines)
                     pushPrefixedLines(pad, fLine, b->id, outLines, outIds);
             }
             else
             {
-                pushPrefixedLines(pad, b->blockClose, b->id, outLines, outIds);
-            }
+                // Supports normal C-mouth, all-inline, AND mixed inline + braced branches!
+                for (size_t bi = 0; bi < b->branches.size(); bi++)
+                {
+                    const BlockBranch& br = b->branches[bi];
+                    const std::string& fmt = (bi == 0)
+                        ? (b->cppFormat.empty() ? b->codeFormat : b->cppFormat)
+                        : (br.cppFormat.empty() ? br.codeFormat : br.cppFormat);
+                    const std::vector<ArgSlot>& slots = (bi == 0) ? b->slots : br.slots;
+                    const std::string& openStr  = (bi == 0) ? b->blockOpen  : br.blockOpen;
+                    const std::string& closeStr = (bi == 0) ? b->blockClose : br.blockClose;
 
-            // Extra branches (else if / else / case / default) for multi-branch mutator containers
-            for (size_t bi = 1; bi < b->branches.size(); bi++)
-            {
-                const BlockBranch& br = b->branches[bi];
-                std::vector<std::string> brArgs = resolveSlotsForCpp(state, br.slots, false, depth, maxDepth);
-                const std::string& brFmt = br.cppFormat.empty() ? br.codeFormat : br.cppFormat;
-                pushPrefixedLines(pad, buildBlockCodeForCpp(brFmt, brArgs) + br.blockOpen, b->id, outLines, outIds);
-                if (br.firstChildId != -1)
-                    collectCodeLinesDepth(state, br.firstChildId, indent + 1, true, outLines, outIds, depth + 1, maxDepth);
-                pushPrefixedLines(pad, br.blockClose, b->id, outLines, outIds);
+                    std::string hdr = buildCppWithSlotAwareness(state, fmt, slots, false, depth, maxDepth);
+                    if (br.isInline)
+                    {
+                        if (br.firstChildId != -1)
+                        {
+                            if (const Block* child = findBlock(state, br.firstChildId))
+                                pushPrefixedLines(pad, hdr + " " + buildBlockCppHeader(state, *child, maxDepth), b->id, outLines, outIds);
+                        }
+                        else
+                        {
+                            pushPrefixedLines(pad, hdr + " { }", b->id, outLines, outIds);
+                        }
+                    }
+                    else
+                    {
+                        pushPrefixedLines(pad, hdr + openStr, b->id, outLines, outIds);
+                        if (br.firstChildId != -1)
+                            collectCodeLinesDepth(state, br.firstChildId, indent + 1, true, outLines, outIds, depth + 1, maxDepth);
+                        pushPrefixedLines(pad, closeStr, b->id, outLines, outIds);
+                    }
+                }
             }
         }
         else
@@ -284,12 +362,11 @@ std::string getBlockFullCppText(const EditorState& state, const Block& b)
 
     if (!b.cppHeaderLines.empty())
     {
-        std::vector<std::string> args = resolveSlotsForCpp(state, b.slots, false, 0, maxDepth);
         std::string full;
         for (const std::string& hLine : b.cppHeaderLines)
         {
             if (!full.empty()) full.push_back('\n');
-            full += buildBlockCodeForCpp(hLine, args);
+            full += buildCppWithSlotAwareness(state, hLine, b.slots, false, 0, maxDepth);
         }
         full += "\n  // ...";
         for (const std::string& fLine : b.cppFooterLines)

@@ -209,7 +209,10 @@ bool BlockCanvasRenderer::init()
 	uBranchBars   = GL_CALL(GetUniformLocation)(program, "uBranchBars");
 	uBranchMouths = GL_CALL(GetUniformLocation)(program, "uBranchMouths");
 	uBranchCount  = GL_CALL(GetUniformLocation)(program, "uBranchCount");
+	uBranchInlineMask = GL_CALL(GetUniformLocation)(program, "uBranchInlineMask");
 	uValueShape   = GL_CALL(GetUniformLocation)(program, "uValueShape");
+	uConnFlags    = GL_CALL(GetUniformLocation)(program, "uConnFlags");
+	uSideNotchY   = GL_CALL(GetUniformLocation)(program, "uSideNotchY");
 	uRadius 	 = GL_CALL(GetUniformLocation)(program, "uRadius");
 	uFillet 	 = GL_CALL(GetUniformLocation)(program, "uFillet");
 	uZoom 		 = GL_CALL(GetUniformLocation)(program, "uZoom");
@@ -278,6 +281,7 @@ void BlockCanvasRenderer::drawItem(const SdfDrawCallbackData& data, const ImVec4
 
 	int count = std::clamp(it.branchCount, 1, kMaxSdfBranches);
 	GL_CALL(Uniform1i)(uBranchCount, count);
+	GL_CALL(Uniform1i)(uBranchInlineMask, it.branchInlineMask);
 	GL_CALL(Uniform4fv)(uBranchBars,   count, &it.branchBars[0].x);
 	GL_CALL(Uniform2fv)(uBranchMouths, count, &it.branchMouths[0].x);
 
@@ -286,13 +290,15 @@ void BlockCanvasRenderer::drawItem(const SdfDrawCallbackData& data, const ImVec4
 
 	GL_CALL(Uniform1i)(uBlockKind, it.blockKind);
 	GL_CALL(Uniform1i)(uValueShape, it.valueShape);
+	GL_CALL(Uniform1i)(uConnFlags, it.connFlags);
+	GL_CALL(Uniform1f)(uSideNotchY, it.sideNotchY);
 	GL_CALL(Uniform1f)(uRadius, it.cornerRadius);
 	GL_CALL(Uniform1f)(uFillet, it.filletRadius);
 	GL_CALL(Uniform1f)(uZoom, it.zoom);
 	GL_CALL(Uniform1f)(uSelected, it.selected ? 1.0f : 0.0f);
 	GL_CALL(Uniform1f)(uHovered, it.hovered ? 1.0f : 0.0f);
 	GL_CALL(Uniform1f)(uDragged, it.dragged ? 1.0f : 0.0f);
-	GL_CALL(Uniform1f)(uIsSnapBar, it.isSnapBar ? 1.0f : 0.0f);
+	GL_CALL(Uniform1f)(uIsSnapBar, it.isSnapBar ? (it.isVerticalSnapBar ? 2.0f : 1.0f) : 0.0f);
 	GL_CALL(Uniform1f)(uTime, data.timeSeconds);
 
 	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);

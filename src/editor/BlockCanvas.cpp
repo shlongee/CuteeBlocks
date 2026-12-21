@@ -90,7 +90,7 @@ void stopEditingArgument(EditorState& state)
         state.activeTextTarget = ActiveTextTarget::None;
         state.editingBlockId = -1;
         state.editingArgumentIndex = -1;
-        state.editingBranchIndex = 0;
+        state.editingBranchIndex = -1;
         state.editingJustStarted = false;
         state.fieldPopup.windowHovered = false;
         state.fieldPopup.pillHovered = false;
@@ -331,8 +331,17 @@ static void drawRowTextAndPills(ImDrawList* drawList, EditorState& state, const 
         float argW = (state.blockFont && !arg.empty())
             ? state.blockFont->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, arg.c_str(), arg.c_str() + arg.size()).x + 0.7f
             : 0.0f;
-        float innerW = std::max(1.0f, pillW - leftPad - rightPad);
-        float pillTextX = pillMin.x + leftPad + std::max(0.0f, (innerW - argW) * 0.5f);
+
+        float pillTextX = 0.0f;
+        if (!isDropdown)
+        {
+            pillTextX = pillMin.x + (pillW - argW) * 0.5f;
+        }
+        else
+        {
+            float innerW = std::max(1.0f, pillW - leftPad - rightPad);
+            pillTextX = pillMin.x + leftPad + std::max(0.0f, (innerW - argW) * 0.5f);
+        }
         float pillTextY = pillMin.y + (pillH - textH) * 0.5f;
         drawBoldText(drawList, state.blockFont, fontSize, ImVec2(pillTextX, pillTextY), vec4ToU32(tc.pillText), arg);
 
@@ -376,24 +385,59 @@ static void drawInlineMutatorMiniBtn(ImDrawList* dl, EditorState& state, int blo
         state.mutatorHitRects.push_back({ { pos.x, pos.y, size.x, size.y }, blockId, branchIdx, action });
 }
 
+static void drawArrowToggleIcon(ImDrawList* drawList, ImVec2 pos, float btnSz, float ez, bool isInline, ImU32 col)
+{
+    float cx = pos.x + btnSz * 0.5f;
+    float cy = pos.y + btnSz * 0.5f;
+    float r  = 4.5f * ez;
+    float th = std::max(1.3f, 1.6f * ez);
+    if (isInline)
+    {
+        drawList->AddLine(ImVec2(cx, cy - r), ImVec2(cx, cy + r * 0.6f), col, th);
+        ImVec2 tip[3] = { ImVec2(cx - r * 0.55f, cy + r * 0.1f), ImVec2(cx, cy + r * 0.85f), ImVec2(cx + r * 0.55f, cy + r * 0.1f) };
+        drawList->AddPolyline(tip, 3, col, ImDrawFlags_None, th);
+    }
+    else
+    {
+        drawList->AddLine(ImVec2(cx - r, cy), ImVec2(cx + r * 0.6f, cy), col, th);
+        ImVec2 tip[3] = { ImVec2(cx + r * 0.1f, cy - r * 0.55f), ImVec2(cx + r * 0.85f, cy), ImVec2(cx + r * 0.1f, cy + r * 0.55f) };
+        drawList->AddPolyline(tip, 3, col, ImDrawFlags_None, th);
+    }
+}
+
 static void drawSdfBlockAndOverlay(ImDrawList* drawList, EditorState& state, Block& b, bool isDragged,
-    const Block* draggedReporter, const SlotSnapTarget& activeSlotSnap)
+    const Block* draggedReporter, const SlotSnapTarget& activeSlotSnap, bool previewInlineMorph = false)
 {
     float ez = effectiveZoom(state);
     ImVec2 screenPos = worldToScreen(b.rect.x, b.rect.y, state);
     float w = b.rect.w * ez;
     float h = b.rect.h * ez;
+    bool isEmptySwitch = (b.kind == BlockKind::Container && b.mutatorKind == "switch" && b.branches.empty());
+    bool isExpandedContainer = (b.kind == BlockKind::Container && b.viewMode == ContainerViewMode::Expanded && !isEmptySwitch);
+    bool isSingleInline = isExpandedContainer && b.branches.size() == 1 && b.branches[0].isInline;
+    bool attachedInline = isBlockAttachedInline(state, b);
 
     SdfDrawCallbackData cbData = makeCallbackData(state);
     SdfBlockDrawItem& it = cbData.item;
     it.bodyRect = ImVec4(screenPos.x, screenPos.y, screenPos.x + w, screenPos.y + h);
     it.color = ImVec4(b.color.r / 255.0f, b.color.g / 255.0f, b.color.b / 255.0f, b.color.a / 255.0f);
 
-    if (b.kind == BlockKind::Hat)            it.blockKind = 2;
-    else if (b.kind == BlockKind::Container) it.blockKind = 1;
-    else if (b.kind == BlockKind::Cap)       it.blockKind = 3;
-    else if (b.kind == BlockKind::Reporter)  it.blockKind = 4;
-    else                                     it.blockKind = 0;
+    if (b.kind == BlockKind::Hat)                                it.blockKind = 2;
+    else if (isExpandedContainer && !isSingleInline)             it.blockKind = 1;
+    else if (b.kind == BlockKind::Cap)                           it.blockKind = 3;
+    else if (b.kind == BlockKind::Reporter)                      it.blockKind = 4;
+    else                                                         it.blockKind = 0;
+
+    if (isSingleInline)
+    {
+        it.connFlags = 1;
+        it.sideNotchY = screenPos.y + b.headerHeight * 0.5f * ez;
+    }
+    else if ((attachedInline && !isDragged) || previewInlineMorph)
+    {
+        it.connFlags = (2 | 4 | 8);
+        it.sideNotchY = screenPos.y + b.headerHeight * 0.5f * ez;
+    }
 
     it.valueShape = (b.kind == BlockKind::Reporter) ? valueTypeToShapeId(b.returnType) : 0;
     it.cornerRadius = BLOCK_CORNER_RADIUS * ez;
@@ -406,29 +450,49 @@ static void drawSdfBlockAndOverlay(ImDrawList* drawList, EditorState& state, Blo
         ? state.theme.colors.blockSelectOutline
         : state.theme.colors.blockHoverOutline;
 
-    if (b.kind == BlockKind::Container)
+    if (isExpandedContainer && !isSingleInline)
     {
         float headerH = b.headerHeight * ez;
         float spineW  = CONTAINER_SPINE_W * ez;
-        float footerH = CONTAINER_FOOTER_H * ez;
+        float footerH = getContainerFooterHeight(b) * ez;
         float footerTopY = screenPos.y + h - footerH;
 
-        it.headerRect = ImVec4(screenPos.x, screenPos.y, screenPos.x + w, screenPos.y + headerH);
+        float br0Right = screenPos.x + (b.branches[0].isInline ? b.branches[0].barWidth : b.rect.w) * ez;
+        float mainHeaderBot = (b.mutatorKind == "switch" && !b.branches.empty())
+            ? (screenPos.y + b.branches[0].localOffsetY * ez)
+            : (screenPos.y + headerH);
+
+        it.headerRect = ImVec4(screenPos.x, screenPos.y, br0Right, mainHeaderBot);
         it.spineRect  = ImVec4(screenPos.x, screenPos.y, screenPos.x + spineW, screenPos.y + h);
         it.footerRect = ImVec4(screenPos.x, footerTopY, screenPos.x + w, screenPos.y + h);
 
         int bCount = std::clamp(int(b.branches.size()), 1, kMaxSdfBranches);
         it.branchCount = bCount;
+        it.branchInlineMask = 0;
+
         for (int bi = 0; bi < bCount; bi++)
         {
             const BlockBranch& br = b.branches[bi];
-            float mTop = screenPos.y + br.localOffsetY * ez;
-            float mBot = mTop + br.innerHeight * ez;
-            it.branchMouths[bi] = ImVec2(mTop, mBot);
+            float barTop = (bi == 0) ? screenPos.y : (screenPos.y + (br.localOffsetY - br.headerHeight) * ez);
+            float barH   = (bi == 0) ? headerH : (br.headerHeight * ez);
+            float barBot = barTop + barH;
+
+            if (br.isInline)
+            {
+                it.branchInlineMask |= (1 << bi);
+                it.branchMouths[bi] = ImVec2(barTop, barBot);
+            }
+            else
+            {
+                float mTop = screenPos.y + br.localOffsetY * ez;
+                float mBot = mTop + br.innerHeight * ez;
+                it.branchMouths[bi] = ImVec2(mTop, mBot);
+            }
+
             if (bi > 0)
             {
-                float barTop = mTop - br.headerHeight * ez;
-                it.branchBars[bi] = ImVec4(screenPos.x + spineW - 2.0f * ez, barTop, screenPos.x + w, mTop);
+                float barRight = screenPos.x + (br.isInline ? br.barWidth : b.rect.w) * ez;
+                it.branchBars[bi] = ImVec4(screenPos.x, barTop, barRight, barBot);
             }
         }
     }
@@ -439,14 +503,70 @@ static void drawSdfBlockAndOverlay(ImDrawList* drawList, EditorState& state, Blo
 
     float headerH = b.headerHeight * ez;
     float hatBias = (b.kind == BlockKind::Hat) ? (4.0f * ez) : 0.0f;
+    ImVec2 mouse = ImGui::GetIO().MousePos;
+
+    // Top-left Fold / Unfold chevron on every Container
+    if (b.kind == BlockKind::Container && !isDragged)
+    {
+        float btnSz = 16.0f * ez;
+        ImVec2 fPos(screenPos.x + 6.0f * ez, screenPos.y + (headerH - btnSz) * 0.5f);
+        bool fHov = (mouse.x >= fPos.x && mouse.x <= fPos.x + btnSz && mouse.y >= fPos.y && mouse.y <= fPos.y + btnSz);
+        ImU32 chevCol = fHov ? vec4ToU32(state.theme.colors.accent) : hexU32(0xFFFFFF, 0xCC);
+        float cx = fPos.x + btnSz * 0.5f;
+        float cy = fPos.y + btnSz * 0.5f;
+        float cr = 4.2f * ez;
+        if (b.viewMode == ContainerViewMode::Folded)
+        {
+            ImVec2 pts[3] = { ImVec2(cx - cr * 0.45f, cy - cr), ImVec2(cx + cr * 0.55f, cy), ImVec2(cx - cr * 0.45f, cy + cr) };
+            drawList->AddPolyline(pts, 3, chevCol, ImDrawFlags_None, std::max(1.4f, 1.8f * ez));
+        }
+        else
+        {
+            ImVec2 pts[3] = { ImVec2(cx - cr, cy - cr * 0.45f), ImVec2(cx, cy + cr * 0.55f), ImVec2(cx + cr, cy - cr * 0.45f) };
+            drawList->AddPolyline(pts, 3, chevCol, ImDrawFlags_None, std::max(1.4f, 1.8f * ez));
+        }
+        state.mutatorHitRects.push_back({ { fPos.x, fPos.y, btnSz, btnSz }, b.id, -1, MutatorAction::ToggleFold });
+    }
+
+    // Selected-only right-aligned -> / v inline toggle for branch 0
+    if (isExpandedContainer && b.selected && !isDragged && b.mutatorKind != "switch" &&
+        !b.branches.empty() && (b.branches[0].isInline || canBranchUseInlineMode(state, b, 0)))
+    {
+        float btnSz = 16.0f * ez;
+        float br0Right = screenPos.x + (b.branches[0].isInline ? b.branches[0].barWidth : b.rect.w) * ez;
+        ImVec2 iPos(br0Right - btnSz - 8.0f * ez, screenPos.y + (headerH - btnSz) * 0.5f);
+        bool iHov = (mouse.x >= iPos.x && mouse.x <= iPos.x + btnSz && mouse.y >= iPos.y && mouse.y <= iPos.y + btnSz);
+        ImU32 iCol = iHov ? vec4ToU32(state.theme.colors.accent) : hexU32(0xFFFFFF, 0xCC);
+        drawArrowToggleIcon(drawList, iPos, btnSz, ez, b.branches[0].isInline, iCol);
+        state.mutatorHitRects.push_back({ { iPos.x, iPos.y, btnSz, btnSz }, b.id, 0, MutatorAction::ToggleInline });
+    }
+
     drawRowTextAndPills(
-        drawList, state, b, 0, b.slots, b.staticParts, b.staticLocalX, b.slotLocalRects,
+        drawList, state, b, -1, b.slots, b.staticParts, b.staticLocalX, b.slotLocalRects,
         screenPos, headerH, hatBias, draggedReporter, activeSlotSnap
     );
 
-    if (b.kind == BlockKind::Container)
+    if (b.kind == BlockKind::Container && b.viewMode == ContainerViewMode::Folded)
     {
-        for (size_t bi = 1; bi < b.branches.size(); bi++)
+        int innerCount = countBlocksInContainer(state, b);
+        char badgeBuf[32];
+        std::snprintf(badgeBuf, sizeof(badgeBuf), "{ ... %d }", innerCount);
+        float badgeFontSz = std::max(6.0f, 13.0f * ez);
+        ImVec2 bSz = state.uiFont ? state.uiFont->CalcTextSizeA(badgeFontSz, FLT_MAX, 0.0f, badgeBuf) : ImVec2(48.0f * ez, badgeFontSz);
+        float bw = bSz.x + 14.0f * ez;
+        float bh = 22.0f * ez;
+        ImVec2 bMin(screenPos.x + w - bw - 10.0f * ez, screenPos.y + (headerH - bh) * 0.5f);
+        drawList->AddRectFilled(bMin, ImVec2(bMin.x + bw, bMin.y + bh), vec4ToU32(withAlpha(state.theme.colors.pillBg, 0.85f)), 6.0f * ez);
+        drawBoldText(drawList, state.uiFont, badgeFontSz,
+            ImVec2(bMin.x + (bw - bSz.x) * 0.5f, bMin.y + (bh - bSz.y) * 0.5f),
+            vec4ToU32(state.theme.colors.textDisabled), badgeBuf);
+    }
+
+    // Extra branch bars (else if / else / case / default)
+    if (isExpandedContainer)
+    {
+        size_t firstBarIdx = (b.mutatorKind == "switch") ? 0 : 1;
+        for (size_t bi = firstBarIdx; bi < b.branches.size(); bi++)
         {
             const BlockBranch& br = b.branches[bi];
             ImVec2 barPos(screenPos.x, screenPos.y + (br.localOffsetY - br.headerHeight) * ez);
@@ -455,68 +575,105 @@ static void drawSdfBlockAndOverlay(ImDrawList* drawList, EditorState& state, Blo
                 barPos, br.headerHeight * ez, 0.0f, draggedReporter, activeSlotSnap
             );
 
-            if (!isDragged && (b.mutatorKind == "if" || b.mutatorKind == "switch"))
+            if (b.selected && !isDragged && (b.mutatorKind == "if" || b.mutatorKind == "switch"))
             {
-                float btnS = 16.0f * ez;
+                float btnS = 18.0f * ez;
                 float btnY = barPos.y + (br.headerHeight * ez - btnS) * 0.5f;
-                float rightEdge = screenPos.x + w - 6.0f * ez;
+                float barRight = screenPos.x + (br.isInline ? br.barWidth : b.rect.w) * ez;
+                float rightEdge = barRight - 8.0f * ez;
                 bool isFixedTail = (br.kind == BranchKind::Else || br.kind == BranchKind::Default);
 
                 drawInlineMutatorMiniBtn(drawList, state, b.id, int(bi), MutatorAction::RemoveBranch,
                     "x", ImVec2(rightEdge - btnS, btnY), ImVec2(btnS, btnS), ez, true);
 
+                float nextX = rightEdge - btnS * 2.0f - 4.0f * ez;
                 if (!isFixedTail)
                 {
                     bool canDown = (int(bi) + 1 < int(b.branches.size())) &&
                         b.branches[bi + 1].kind != BranchKind::Else &&
                         b.branches[bi + 1].kind != BranchKind::Default;
-                    bool canUp = (bi > 1);
+                    bool canUp = (bi > firstBarIdx);
                     drawInlineMutatorMiniBtn(drawList, state, b.id, int(bi), MutatorAction::MoveBranchDown,
-                        "v", ImVec2(rightEdge - btnS * 2.0f - 3.0f * ez, btnY), ImVec2(btnS, btnS), ez, canDown);
+                        "v", ImVec2(nextX, btnY), ImVec2(btnS, btnS), ez, canDown);
+                    nextX -= btnS + 4.0f * ez;
                     drawInlineMutatorMiniBtn(drawList, state, b.id, int(bi), MutatorAction::MoveBranchUp,
-                        "^", ImVec2(rightEdge - btnS * 3.0f - 6.0f * ez, btnY), ImVec2(btnS, btnS), ez, canUp);
+                        "^", ImVec2(nextX, btnY), ImVec2(btnS, btnS), ez, canUp);
+                    nextX -= btnS + 4.0f * ez;
                 }
-            }
-        }
 
-        // Inline [+ else if] [+ else] or [+ case] [+ default] buttons on mutator footer
-        if (!isDragged && (b.mutatorKind == "if" || b.mutatorKind == "switch") && int(b.branches.size()) < kMaxSdfBranches)
-        {
-            float footerH = CONTAINER_FOOTER_H * ez;
-            float btnH = 16.0f * ez;
-            float btnY = screenPos.y + h - footerH + (footerH - btnH) * 0.5f;
-            float curX = screenPos.x + CONTAINER_SPINE_W * ez + 22.0f * ez;
-
-            if (b.mutatorKind == "if")
-            {
-                bool hasElse = !b.branches.empty() && b.branches.back().kind == BranchKind::Else;
-                float w1 = 62.0f * ez;
-                drawInlineMutatorMiniBtn(drawList, state, b.id, -1, MutatorAction::AddElseIf,
-                    "+ else if", ImVec2(curX, btnY), ImVec2(w1, btnH), ez, true);
-                if (!hasElse)
+                if (b.mutatorKind == "if" && (br.isInline || canBranchUseInlineMode(state, b, int(bi))))
                 {
-                    curX += w1 + 5.0f * ez;
-                    drawInlineMutatorMiniBtn(drawList, state, b.id, -1, MutatorAction::AddElse,
-                        "+ else", ImVec2(curX, btnY), ImVec2(48.0f * ez, btnH), ez, true);
-                }
-            }
-            else
-            {
-                bool hasDef = !b.branches.empty() && b.branches.back().kind == BranchKind::Default;
-                float w1 = 50.0f * ez;
-                drawInlineMutatorMiniBtn(drawList, state, b.id, -1, MutatorAction::AddCase,
-                    "+ case", ImVec2(curX, btnY), ImVec2(w1, btnH), ez, true);
-                if (!hasDef)
-                {
-                    curX += w1 + 5.0f * ez;
-                    drawInlineMutatorMiniBtn(drawList, state, b.id, -1, MutatorAction::AddDefault,
-                        "+ default", ImVec2(curX, btnY), ImVec2(64.0f * ez, btnH), ez, true);
+                    ImVec2 iPos(nextX, btnY);
+                    bool iHov = (mouse.x >= iPos.x && mouse.x <= iPos.x + btnS && mouse.y >= iPos.y && mouse.y <= iPos.y + btnS);
+                    ImU32 iCol = iHov ? vec4ToU32(state.theme.colors.accent) : hexU32(0xFFFFFF, 0xCC);
+                    drawArrowToggleIcon(drawList, iPos, btnS, ez, br.isInline, iCol);
+                    state.mutatorHitRects.push_back({ { iPos.x, iPos.y, btnS, btnS }, b.id, int(bi), MutatorAction::ToggleInline });
                 }
             }
         }
     }
 
-    // Subtle precision / type warning badge on top-right corner
+    // Selected-only bottom action strip (WORKS for expanded if/switch, inline if, AND empty switch!)
+    if ((isExpandedContainer || isEmptySwitch) && b.selected && !isDragged &&
+        (b.mutatorKind == "if" || b.mutatorKind == "switch") && int(b.branches.size()) < kMaxSdfBranches)
+    {
+        float footerH = getContainerFooterHeight(b) * ez;
+        if (isSingleInline || isEmptySwitch)
+        {
+            drawList->AddLine(
+                ImVec2(screenPos.x + 2.0f * ez, screenPos.y + h - footerH),
+                ImVec2(screenPos.x + w - 2.0f * ez, screenPos.y + h - footerH),
+                vec4ToU32(withAlpha(state.theme.colors.blockText, 0.22f)), 1.0f
+            );
+        }
+
+        float btnH = 21.0f * ez;
+        float btnY = screenPos.y + h - footerH + (footerH - btnH) * 0.5f;
+        float curX = (isSingleInline || isEmptySwitch)
+            ? (screenPos.x + 12.0f * ez)
+            : (screenPos.x + CONTAINER_SPINE_W * ez + 22.0f * ez);
+
+        float barStartX = screenPos.x;
+        float barWidth = w;
+
+        if (b.mutatorKind == "if")
+        {
+            bool hasElse = !b.branches.empty() && b.branches.back().kind == BranchKind::Else;
+            float w1 = 68.0f * ez;
+            float w2 = 54.0f * ez;
+            float gap = 6.0f * ez;
+            float totalW = hasElse ? w1 : (w1 + gap + w2);
+            float curX = barStartX + (barWidth - totalW) * 0.5f;
+
+            drawInlineMutatorMiniBtn(drawList, state, b.id, -1, MutatorAction::AddElseIf,
+                "+ else if", ImVec2(curX, btnY), ImVec2(w1, btnH), ez, true);
+            if (!hasElse)
+            {
+                curX += w1 + gap;
+                drawInlineMutatorMiniBtn(drawList, state, b.id, -1, MutatorAction::AddElse,
+                    "+ else", ImVec2(curX, btnY), ImVec2(w2, btnH), ez, true);
+            }
+        }
+        else
+        {
+            bool hasDef = !b.branches.empty() && b.branches.back().kind == BranchKind::Default;
+            float w1 = 56.0f * ez;
+            float w2 = 70.0f * ez;
+            float gap = 6.0f * ez;
+            float totalW = hasDef ? w1 : (w1 + gap + w2);
+            float curX = barStartX + (barWidth - totalW) * 0.5f;
+
+            drawInlineMutatorMiniBtn(drawList, state, b.id, -1, MutatorAction::AddCase,
+                "+ case", ImVec2(curX, btnY), ImVec2(w1, btnH), ez, true);
+            if (!hasDef)
+            {
+                curX += w1 + gap;
+                drawInlineMutatorMiniBtn(drawList, state, b.id, -1, MutatorAction::AddDefault,
+                    "+ default", ImVec2(curX, btnY), ImVec2(w2, btnH), ez, true);
+            }
+        }
+    }
+
     if (!b.warningText.empty())
     {
         float r = 8.5f * ez;
@@ -529,17 +686,12 @@ static void drawSdfBlockAndOverlay(ImDrawList* drawList, EditorState& state, Blo
         float centroidY = (p0.y + p1.y + p2.y) / 3.0f;
         ImU32 bangCol = hexU32(0x000020);
         float barHalfW = std::max(0.8f, 1.1f * ez);
-        float barTop = centroidY - r * 0.42f;
-        float barBot = centroidY + r * 0.14f;
         drawList->AddRectFilled(
-            ImVec2(c.x - barHalfW, barTop),
-            ImVec2(c.x + barHalfW, barBot),
+            ImVec2(c.x - barHalfW, centroidY - r * 0.42f),
+            ImVec2(c.x + barHalfW, centroidY + r * 0.14f),
             bangCol, barHalfW
         );
-        drawList->AddCircleFilled(
-            ImVec2(c.x, centroidY + r * 0.36f),
-            barHalfW * 1.05f, bangCol, 10
-        );
+        drawList->AddCircleFilled(ImVec2(c.x, centroidY + r * 0.36f), barHalfW * 1.05f, bangCol, 10);
     }
 }
 
@@ -547,10 +699,21 @@ static void drawGlowingSnapBar(ImDrawList* drawList, EditorState& state, const S
 {
     float ez = effectiveZoom(state);
     ImVec2 p = worldToScreen(snap.previewX, snap.previewY, state);
-    float w = snap.previewW * ez;
 
     SdfDrawCallbackData cbData = makeCallbackData(state);
-    cbData.item.bodyRect = ImVec4(p.x, p.y, p.x + w, p.y);
+    if (snap.inlineRight)
+    {
+        float h = snap.previewW * ez;
+        cbData.item.bodyRect = ImVec4(p.x, p.y, p.x, p.y + h);
+        cbData.item.isVerticalSnapBar = true;
+        cbData.item.sideNotchY = p.y + h * 0.5f;
+    }
+    else
+    {
+        float w = snap.previewW * ez;
+        cbData.item.bodyRect = ImVec4(p.x, p.y, p.x + w, p.y);
+        cbData.item.isVerticalSnapBar = false;
+    }
     cbData.item.zoom = ez;
     cbData.item.isSnapBar = true;
     cbData.item.accentColor = state.theme.colors.snapBar;
@@ -607,13 +770,13 @@ static void openBlockPillForEdit(EditorState& state, int blockId, int argIndex, 
     if (!b)
         return;
 
-    const std::vector<SDL_FRect>* rects = (branchIndex == 0)
+    const std::vector<SDL_FRect>* rects = (branchIndex < 0)
         ? &b->slotLocalRects
         : ((branchIndex > 0 && branchIndex < int(b->branches.size())) ? &b->branches[branchIndex].slotLocalRects : nullptr);
     if (!rects || argIndex < 0 || argIndex >= int(rects->size()))
         return;
 
-    float originY = (branchIndex == 0)
+    float originY = (branchIndex < 0)
         ? b->rect.y
         : (b->rect.y + b->branches[branchIndex].localOffsetY - b->branches[branchIndex].headerHeight);
 
@@ -654,6 +817,18 @@ static void drawCanvasContextMenu(EditorState& state)
         if (ImGui::MenuItem("Select Stack"))
             selectWholeStack(state, b->id);
 
+        if (b->kind == BlockKind::Container)
+        {
+            if (ImGui::MenuItem(b->viewMode == ContainerViewMode::Folded ? "Unfold Container" : "Fold Container"))
+                toggleContainerFold(state, b->id);
+        }
+
+        if (b->viewMode == ContainerViewMode::Inline || canContainerUseInlineMode(state, *b))
+        {
+            if (ImGui::MenuItem(b->viewMode == ContainerViewMode::Inline ? "Expand to C-Shape" : "Inline (1-Line Mode)"))
+                toggleContainerInline(state, b->id);
+        }
+
         if (state.tabs.size() > 1 && ImGui::BeginMenu("Move Stack to Tab"))
         {
             for (const ScriptTab& tab : state.tabs)
@@ -686,9 +861,9 @@ static void drawCanvasContextMenu(EditorState& state)
         ImGui::Separator();
 
         if (ImGui::MenuItem("Duplicate Block", "Ctrl+D"))
-            duplicateSingleBlock(state, b->id);
+            duplicateSingleBlock(state, b->id, &state.contextWorldPos);
         if (ImGui::MenuItem("Duplicate Stack", "Ctrl+Shift+D"))
-            duplicateBlockStack(state, b->id);
+            duplicateBlockStack(state, b->id, &state.contextWorldPos);
 
         if (ImGui::MenuItem("Copy Single Block", "Ctrl+C"))
             copySingleBlock(state, b->id);
@@ -744,9 +919,9 @@ static void drawCanvasContextMenu(EditorState& state)
         if (ImGui::MenuItem("Copy Selected Stack(s)", "Ctrl+Shift+C"))
             copySelectedStacks(state);
         if (ImGui::MenuItem("Duplicate Selected", "Ctrl+D"))
-            duplicateSelectedBlocks(state);
+            duplicateSelectedBlocks(state, &state.contextWorldPos);
         if (ImGui::MenuItem("Duplicate Selected Stack(s)", "Ctrl+Shift+D"))
-            duplicateSelectedStacks(state);
+            duplicateSelectedStacks(state, &state.contextWorldPos);
         if (ImGui::MenuItem("Paste Here", "Ctrl+V", false, !state.clipboard.empty()))
             pasteClipboard(state, state.contextWorldPos);
 
@@ -826,7 +1001,7 @@ static bool isMouseOverOpenPillOrPopup(const EditorState& state, ImVec2 mousePos
     if (!editBlock)
         return false;
 
-    const std::vector<SDL_FRect>* rects = (state.editingBranchIndex == 0)
+    const std::vector<SDL_FRect>* rects = (state.editingBranchIndex < 0)
         ? &editBlock->slotLocalRects
         : ((state.editingBranchIndex > 0 && state.editingBranchIndex < int(editBlock->branches.size()))
             ? &editBlock->branches[state.editingBranchIndex].slotLocalRects : nullptr);
@@ -834,7 +1009,7 @@ static bool isMouseOverOpenPillOrPopup(const EditorState& state, ImVec2 mousePos
     if (rects && state.editingArgumentIndex >= 0 && state.editingArgumentIndex < int(rects->size()))
     {
         float ez = effectiveZoom(state);
-        float originY = (state.editingBranchIndex == 0)
+        float originY = (state.editingBranchIndex < 0)
             ? editBlock->rect.y
             : (editBlock->rect.y + editBlock->branches[state.editingBranchIndex].localOffsetY -
                 editBlock->branches[state.editingBranchIndex].headerHeight);
@@ -984,6 +1159,8 @@ static void handleCanvasInteractions(EditorState& state)
                 case MutatorAction::MoveBranchUp:   moveContainerBranch(state, mr.blockId, mr.branchIndex, -1); break;
                 case MutatorAction::MoveBranchDown: moveContainerBranch(state, mr.blockId, mr.branchIndex, 1); break;
                 case MutatorAction::RemoveBranch:   removeContainerBranch(state, mr.blockId, mr.branchIndex); break;
+                case MutatorAction::ToggleFold: toggleContainerFold(state, mr.blockId); break;
+                case MutatorAction::ToggleInline: toggleBranchInline(state, mr.blockId, mr.branchIndex); break;
                 }
                 break;
             }
@@ -1010,14 +1187,14 @@ static void handleCanvasInteractions(EditorState& state)
                     if (SDL_PointInRectFloat(&localClick, &hitBlock->slotLocalRects[i]))
                     {
                         state.pendingCollapseSelectId = -1;
-                        openBlockPillForEdit(state, hitId, i, 0);
+                        openBlockPillForEdit(state, hitId, i, -1);
                         clickedPill = true;
                         break;
                     }
                 }
                 if (!clickedPill && hitBlock->kind == BlockKind::Container)
                 {
-                    for (int bi = 1; bi < int(hitBlock->branches.size()) && !clickedPill; bi++)
+                    for (int bi = (hitBlock->mutatorKind == "switch" ? 0 : 1); bi < int(hitBlock->branches.size()) && !clickedPill; bi++)
                     {
                         const BlockBranch& br = hitBlock->branches[bi];
                         float barY = hitBlock->rect.y + br.localOffsetY - br.headerHeight;
@@ -1314,16 +1491,20 @@ static void handleCanvasInteractions(EditorState& state)
             }
             else if (ImGui::IsKeyPressed(ImGuiKey_D, false))
             {
+                ImVec2 dupPos = mouseInsideCanvasArea
+                    ? worldMouse
+                    : screenToWorld({ state.canvasOrigin.x + state.canvasSize.x * 0.5f,
+                                      state.canvasOrigin.y + state.canvasSize.y * 0.5f }, state);
                 int selectedCount = countSelectedBlocks(state);
                 if (selectedCount == 1 && state.selectedIdLast != -1)
                 {
-                    if (io.KeyShift) duplicateBlockStack(state, state.selectedIdLast);
-                    else             duplicateSingleBlock(state, state.selectedIdLast);
+                    if (io.KeyShift) duplicateBlockStack(state, state.selectedIdLast, &dupPos);
+                    else             duplicateSingleBlock(state, state.selectedIdLast, &dupPos);
                 }
                 else if (selectedCount > 0)
                 {
-                    if (io.KeyShift) duplicateSelectedStacks(state);
-                    else             duplicateSelectedBlocks(state);
+                    if (io.KeyShift) duplicateSelectedStacks(state, &dupPos);
+                    else             duplicateSelectedBlocks(state, &dupPos);
                 }
             }
         }
@@ -1693,8 +1874,31 @@ void drawBlockCanvasWindow(EditorState& state)
 
     handleCanvasInteractions(state);
 
+    bool postResized = false;
+    for (auto& [id, b] : state.blocks)
+    {
+        if (b.partsNeedToUpdate)
+        {
+            measureBlockParts(state, b, state.blockFont);
+            postResized = true;
+        }
+    }
+    size_t selSig = 0;
+    for (int id : state.zOrder)
+    {
+        if (const Block* b = findBlock(state, id); b && b->selected)
+            selSig = selSig * 131 + size_t(id + 1);
+    }
+    static size_t prevSelSig = size_t(-1);
+    bool selectionChanged = (selSig != prevSelSig);
+    prevSelSig = selSig;
+
+    if (postResized || selectionChanged || state.boxSelectActive)
+        layoutAllBlocks(state);
+
     state.fieldPopup.pillHovered = false;
 
+    SnapTarget activeStackSnap{};
     if (state.canvasSize.x > 1.0f && state.canvasSize.y > 1.0f)
     {
         // Clip grid dots, SDF blocks, snap bar, marquee box, and active pill readout below "Canvas" header
@@ -1709,13 +1913,22 @@ void drawBlockCanvasWindow(EditorState& state)
         {
             draggedReporter = findBlock(state, state.draggedSnapBlockId);
             if (draggedReporter && draggedReporter->kind == BlockKind::Reporter)
+            {
                 activeSlotSnap = findSlotSnapTarget(state, state.draggedSnapBlockId, screenToWorld(ImGui::GetIO().MousePos, state));
+            }
             else
+            {
+                if (draggedReporter)
+                    activeStackSnap = findSnapTarget(state, state.draggedSnapBlockId);
                 draggedReporter = nullptr;
+            }
         }
 
         for (int id : state.zOrder)
         {
+            if (isBlockHiddenByFoldedAncestor(state, id))
+                continue;
+
             if (state.draggedId != -1 && isBlockBeingDragged(state, id))
                 continue; // Dragged stacks draw on ForegroundDrawList on top of sidebars
 
@@ -1723,26 +1936,22 @@ void drawBlockCanvasWindow(EditorState& state)
                 drawSdfBlockAndOverlay(drawList, state, *b, false, draggedReporter, activeSlotSnap);
         }
 
-        if (state.draggedId != -1 && state.draggedSnapBlockId != -1 && !state.draggingOverDeleteZone)
-        {
-            SnapTarget preview = findSnapTarget(state, state.draggedSnapBlockId);
-            if (preview.valid)
-                drawGlowingSnapBar(drawList, state, preview);
-        }
+        if (activeStackSnap.valid)
+            drawGlowingSnapBar(drawList, state, activeStackSnap);
 
         drawMarqueeSelectionBox(drawList, state);
 
         // Unified active pill editor (syncs real keyboard typing, Ctrl+Z/Shift+Z/Y, and floating keyboard)
         if (Block* editBlock = findBlock(state, state.editingBlockId))
         {
-            const FieldSpec* fieldSpec = (state.editingBranchIndex == 0)
+            const FieldSpec* fieldSpec = (state.editingBranchIndex < 0)
                 ? getBlockFieldSpec(state, *editBlock, state.editingArgumentIndex)
                 : nullptr;
             FieldSpec fallbackField{ FieldKind::Text, "Value" };
             const FieldSpec& activeField = fieldSpec ? *fieldSpec : fallbackField;
 
             std::vector<ArgSlot>* editSlots = getEditableSlotVector(state, editBlock->id, state.editingBranchIndex);
-            const std::vector<SDL_FRect>* editRects = (state.editingBranchIndex == 0)
+            const std::vector<SDL_FRect>* editRects = (state.editingBranchIndex < 0)
                 ? &editBlock->slotLocalRects
                 : ((state.editingBranchIndex > 0 && state.editingBranchIndex < int(editBlock->branches.size()))
                     ? &editBlock->branches[state.editingBranchIndex].slotLocalRects : nullptr);
@@ -1774,14 +1983,14 @@ void drawBlockCanvasWindow(EditorState& state)
                 if (kbEdited)
                 {
                     (*editSlots)[state.editingArgumentIndex].shadowLiteral = arg;
-                    if (state.editingBranchIndex == 0)
+                    if (state.editingBranchIndex < 0)
                         editBlock->label = buildBlockCode(getBlockDisplayFormat(state, *editBlock), collectSlotTexts(state, editBlock->slots));
                     markBlockAndAncestorsDirty(state, editBlock->id);
                     markCodeNeedToUpdate(state);
                 }
 
                 float ez = effectiveZoom(state);
-                float originY = (state.editingBranchIndex == 0)
+                float originY = (state.editingBranchIndex < 0)
                     ? editBlock->rect.y
                     : (editBlock->rect.y + editBlock->branches[state.editingBranchIndex].localOffsetY -
                        editBlock->branches[state.editingBranchIndex].headerHeight);
@@ -1846,10 +2055,16 @@ void drawBlockCanvasWindow(EditorState& state)
         ImDrawList* fgDrawList = ImGui::GetForegroundDrawList();
         for (int id : state.zOrder)
         {
+            if (isBlockHiddenByFoldedAncestor(state, id))
+                continue;
+
             if (isBlockBeingDragged(state, id))
             {
                 if (Block* b = findBlock(state, id); b && b->tabId == state.activeTabId)
-                    drawSdfBlockAndOverlay(fgDrawList, state, *b, true, nullptr, SlotSnapTarget{});
+                {
+                    bool morphInline = (activeStackSnap.valid && activeStackSnap.inlineRight && id == state.draggedSnapBlockId);
+                    drawSdfBlockAndOverlay(fgDrawList, state, *b, true, nullptr, SlotSnapTarget{}, morphInline);
+                }
             }
         }
     }

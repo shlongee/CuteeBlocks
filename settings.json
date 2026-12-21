@@ -1,17 +1,17 @@
 {
-  "codeFontSize": 18.0,
+  "codeFontSize": 21.0,
   "editorMode": "real",
   "lastProjectPath": "C:\\WORKS\\C++\\CuteeBlocks!\\Projects\\EnumTest.json",
   "maxBlockUndoSteps": 100,
   "maxTextUndoSteps": 50,
   "mouseInputsEnabled": true,
-  "settingsActiveTab": 0,
-  "settingsColorsScrollY": 0.0,
-  "settingsGeneralScrollY": 165.0,
+  "settingsActiveTab": 1,
+  "settingsColorsScrollY": 200.0,
+  "settingsGeneralScrollY": 0.0,
   "settingsWinH": 350.0,
   "settingsWinW": 750.0,
-  "settingsWinX": 1054.0,
-  "settingsWinY": 98.0,
+  "settingsWinX": 806.0,
+  "settingsWinY": 65.0,
   "showCanvasGrid": true,
   "templateScale": 1.0,
   "themePreset": "twilight_dark",
@@ -19,6 +19,6 @@
   "windowH": 458,
   "windowMaximized": false,
   "windowW": 1808,
-  "windowX": 42,
-  "windowY": 528
+  "windowX": 45,
+  "windowY": 554
 }

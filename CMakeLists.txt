@@ -49,7 +49,6 @@ embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/assets/Fredoka-Medium.t
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/cpp_core.pack.json"         kDefaultCppPackJson        EmbeddedCppPack)
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/raylib.pack.json"           kDefaultRaylibPackJson     EmbeddedRaylibPack)
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/easy_raylib.pack.json"	   kDefaultEasyRaylibPackJson EmbeddedEasyRaylibPack)
-embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/scratch.pack.json"          kDefaultScratchPackJson    EmbeddedScratchPack)
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/block_sdf.vert"           kBlockSdfVertSource        EmbeddedBlockSdfVert)
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/block_sdf.frag"           kBlockSdfFragSource        EmbeddedBlockSdfFrag)
 

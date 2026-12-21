@@ -18,6 +18,7 @@ struct SdfBlockDrawItem
 	ImVec4 branchBars[kMaxSdfBranches]{};
 	ImVec2 branchMouths[kMaxSdfBranches]{};
 	int branchCount = 1;
+	int branchInlineMask = 0;
 
 	ImVec4 color{};
 	ImVec4 accentColor{ 0.0f, 1.0f, 1.0f, 1.0f };
@@ -31,6 +32,10 @@ struct SdfBlockDrawItem
 	bool hovered = false;
 	bool dragged = false;
 	bool isSnapBar = false;
+
+	int connFlags = 0;          // bit0=rightTab, bit1=leftSocket, bit2=hideTopSocket, bit3=hideBottomTab
+	float sideNotchY = 0.0f;
+	bool isVerticalSnapBar = false;
 };
 
 class BlockCanvasRenderer;
@@ -76,6 +81,7 @@ private:
 	int uBranchBars = -1;
 	int uBranchMouths = -1;
 	int uBranchCount = -1;
+	int uBranchInlineMask = -1;
 	int uColor = -1;
 	int uAccentColor = -1;
 	int uBlockKind = -1;
@@ -88,6 +94,8 @@ private:
 	int uDragged = -1;
 	int uIsSnapBar = -1;
 	int uTime = -1;
+	int uConnFlags = -1;
+	int uSideNotchY = -1;
 };
 
 #pragma endregion

@@ -16,7 +16,24 @@ inline constexpr float BLOCK_CORNER_RADIUS = 6.0f;
 inline constexpr float CONTAINER_HEADER_H = 44.0f;
 inline constexpr float CONTAINER_SPINE_W = 24.0f;
 inline constexpr float CONTAINER_FOOTER_H = 22.0f;
+inline constexpr float CONTAINER_MUTATOR_FOOTER_H = 34.0f; // Matches branch bar height for [+ else if] / [+ case] buttons
 inline constexpr float CONTAINER_MIN_INNER_H = 40.0f;
+
+inline float getContainerFooterHeight(const Block& b)
+{
+    if (b.viewMode == ContainerViewMode::Folded)
+        return 0.0f;
+    if (b.selected && (b.mutatorKind == "if" || b.mutatorKind == "switch"))
+        return CONTAINER_MUTATOR_FOOTER_H;
+    if (b.mutatorKind == "switch" && b.branches.empty())
+        return 0.0f;
+    for (const BlockBranch& br : b.branches)
+    {
+        if (!br.isInline)
+            return CONTAINER_FOOTER_H;
+    }
+    return 0.0f; // All branches inline & unselected -> sleek flush bottom!
+}
 
 #pragma endregion
 
@@ -27,6 +44,7 @@ struct SnapTarget
     bool valid = false;
     int targetId = -1;
     bool insideContainer = false;
+    bool inlineRight = false;
     int branchIndex = 0;
     float previewX = 0.0f;
     float previewY = 0.0f;
@@ -66,6 +84,11 @@ bool hitTestBlock(const Block& b, ImVec2 worldPos);
 bool hitTestBlockBox(const Block& b, const SDL_FRect& worldBox);
 int findTopBlockAt(const EditorState& state, ImVec2 worldPos);
 SnapTarget findSnapTarget(const EditorState& state, int draggedId);
+bool isBlockHiddenByFoldedAncestor(const EditorState& state, int blockId);
+int countBlocksInContainer(const EditorState& state, const Block& b);
+bool canBranchUseInlineMode(const EditorState& state, const Block& b, int branchIndex);
+bool canContainerUseInlineMode(const EditorState& state, const Block& b);
+bool isBlockAttachedInline(const EditorState& state, const Block& b);
 
 // Reporter socket snapping & type compatibility checks
 bool canReporterSnapIntoSlot(const EditorState& state, const Block& targetBlock, int branchIndex,
@@ -118,7 +141,7 @@ void transferDraggedStacksToTab(EditorState& state, int targetTabId, ImVec2 mous
 int spawnBlock(EditorState& state, const BlockTemplate& tmplt, float x, float y);
 int spawnDynamicSymbolBlock(EditorState& state, const DynamicSymbolItem& sym, float x, float y);
 void setBlockArguments(EditorState& state, int blockId, std::vector<std::string> newArguments);
-void setBlockSlotLiteral(EditorState& state, int blockId, int slotIndex, const std::string& value, int branchIndex = 0);
+void setBlockSlotLiteral(EditorState& state, int blockId, int slotIndex, const std::string& value, int branchIndex = -1);
 void spawnTemplateInCenter(EditorState& state, const BlockTemplate& tmplt, ImVec2 worldCenter);
 
 void addContainerBranch(EditorState& state, int blockId, BranchKind kind);
@@ -139,6 +162,10 @@ void beginDraggingBlock(EditorState& state, int clickedId, ImVec2 worldClickPos,
 void beginDraggingSelection(EditorState& state, int primaryId, ImVec2 worldClickPos, bool singleBlocksOnly);
 void snapDraggedBlock(EditorState& state);
 
+void toggleContainerFold(EditorState& state, int blockId);
+void toggleBranchInline(EditorState& state, int blockId, int branchIndex);
+void toggleContainerInline(EditorState& state, int blockId);
+
 #pragma endregion
 
 #pragma region Copy, Paste & Duplicate
@@ -150,10 +177,10 @@ void copySelectedStacks(EditorState& state);
 
 void pasteClipboard(EditorState& state, ImVec2 worldPos);
 
-void duplicateSingleBlock(EditorState& state, int blockId);
-void duplicateBlockStack(EditorState& state, int rootId);
-void duplicateSelectedBlocks(EditorState& state);
-void duplicateSelectedStacks(EditorState& state);
+void duplicateSingleBlock(EditorState& state, int blockId, const ImVec2* targetWorldPos = nullptr);
+void duplicateBlockStack(EditorState& state, int rootId, const ImVec2* targetWorldPos = nullptr);
+void duplicateSelectedBlocks(EditorState& state, const ImVec2* targetWorldPos = nullptr);
+void duplicateSelectedStacks(EditorState& state, const ImVec2* targetWorldPos = nullptr);
 
 #pragma endregion
 
@@ -168,7 +195,7 @@ void redoBlockHistory(EditorState& state);
 void beginDragUndoTracking(EditorState& state);
 void commitDragUndoTracking(EditorState& state);
 
-void beginPillUndoTracking(EditorState& state, int blockId, int argIndex, int branchIndex = 0);
+void beginPillUndoTracking(EditorState& state, int blockId, int argIndex, int branchIndex = -1);
 void commitPillUndoTracking(EditorState& state);
 
 #pragma endregion

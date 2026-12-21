@@ -59,9 +59,9 @@ std::vector<ArgSlot>* getEditableSlotVector(EditorState& state, int blockId, int
     Block* b = findBlock(state, blockId);
     if (!b)
         return nullptr;
-    if (branchIndex == 0)
+    if (branchIndex < 0)
         return &b->slots;
-    if (branchIndex > 0 && branchIndex < int(b->branches.size()))
+    if (branchIndex >= 0 && branchIndex < int(b->branches.size()))
         return &b->branches[branchIndex].slots;
     return nullptr;
 }
@@ -71,9 +71,9 @@ const std::vector<ArgSlot>* getEditableSlotVector(const EditorState& state, int 
     const Block* b = findBlock(state, blockId);
     if (!b)
         return nullptr;
-    if (branchIndex == 0)
+    if (branchIndex < 0)
         return &b->slots;
-    if (branchIndex > 0 && branchIndex < int(b->branches.size()))
+    if (branchIndex >= 0 && branchIndex < int(b->branches.size()))
         return &b->branches[branchIndex].slots;
     return nullptr;
 }
@@ -206,6 +206,7 @@ static bool areHistorySnapshotsEqual(const BlockHistoryEntry& a, const BlockHist
             blockA.parentBranchIndex != blockB.parentBranchIndex ||
             blockA.parentSlotIndex != blockB.parentSlotIndex ||
             blockA.branches.size() != blockB.branches.size() ||
+            blockA.viewMode != blockB.viewMode ||
             !areSlotVectorsEqual(blockA.slots, blockB.slots))
         {
             return false;
@@ -215,7 +216,7 @@ static bool areHistorySnapshotsEqual(const BlockHistoryEntry& a, const BlockHist
         {
             const BlockBranch& brA = blockA.branches[bi];
             const BlockBranch& brB = blockB.branches[bi];
-            if (brA.kind != brB.kind || brA.firstChildId != brB.firstChildId ||
+            if (brA.isInline != brB.isInline || brA.kind != brB.kind || brA.firstChildId != brB.firstChildId ||
                 !areSlotVectorsEqual(brA.slots, brB.slots))
             {
                 return false;
@@ -248,7 +249,7 @@ static void clearActivePillEdit(EditorState& state)
         ImGui::ClearActiveID();
         state.editingBlockId               = -1;
         state.editingArgumentIndex         = -1;
-        state.editingBranchIndex           = 0;
+        state.editingBranchIndex           = -1;
         state.editingJustStarted           = false;
         if (state.activeTextTarget == ActiveTextTarget::BlockPill)
             state.activeTextTarget = ActiveTextTarget::None;
@@ -407,85 +408,96 @@ int findLowestInChainId(const EditorState& state, int blockId)
     return blockId;
 }
 
-bool hitTestBlock(const Block& b, ImVec2 worldPos)
-{
-    SDL_FPoint pt = { worldPos.x, worldPos.y };
-    if (b.kind != BlockKind::Container)
-        return SDL_PointInRectFloat(&pt, &b.rect);
-
-    if (b.branches.empty())
-        return SDL_PointInRectFloat(&pt, &b.rect);
-
-    SDL_FRect header = { b.rect.x, b.rect.y, b.rect.w, b.headerHeight };
-    if (SDL_PointInRectFloat(&pt, &header))
-        return true;
-
-    float spineH = std::max(0.0f, b.rect.h - b.headerHeight - CONTAINER_FOOTER_H);
-    SDL_FRect spine = { b.rect.x, b.rect.y + b.headerHeight, CONTAINER_SPINE_W, spineH };
-    if (SDL_PointInRectFloat(&pt, &spine))
-        return true;
-
-    for (size_t bi = 1; bi < b.branches.size(); bi++)
-    {
-        const BlockBranch& br = b.branches[bi];
-        SDL_FRect bar = { b.rect.x, b.rect.y + br.localOffsetY - br.headerHeight, b.rect.w, br.headerHeight };
-        if (SDL_PointInRectFloat(&pt, &bar))
-            return true;
-    }
-
-    SDL_FRect footer = { b.rect.x, b.rect.y + b.rect.h - CONTAINER_FOOTER_H, b.rect.w, CONTAINER_FOOTER_H };
-    return SDL_PointInRectFloat(&pt, &footer);
-}
-
-bool hitTestBlockBox(const Block& b, const SDL_FRect& worldBox)
-{
-    if (b.kind != BlockKind::Container)
-        return SDL_HasRectIntersectionFloat(&b.rect, &worldBox);
-
-    if (b.branches.empty())
-        return SDL_HasRectIntersectionFloat(&b.rect, &worldBox);
-
-    SDL_FRect header = { b.rect.x, b.rect.y, b.rect.w, b.headerHeight };
-    if (SDL_HasRectIntersectionFloat(&header, &worldBox))
-        return true;
-
-    float spineH = std::max(0.0f, b.rect.h - b.headerHeight - CONTAINER_FOOTER_H);
-    SDL_FRect spine = { b.rect.x, b.rect.y + b.headerHeight, CONTAINER_SPINE_W, spineH };
-    if (SDL_HasRectIntersectionFloat(&spine, &worldBox))
-        return true;
-
-    for (size_t bi = 1; bi < b.branches.size(); bi++)
-    {
-        const BlockBranch& br = b.branches[bi];
-        SDL_FRect bar = { b.rect.x, b.rect.y + br.localOffsetY - br.headerHeight, b.rect.w, br.headerHeight };
-        if (SDL_HasRectIntersectionFloat(&bar, &worldBox))
-            return true;
-    }
-
-    SDL_FRect footer = { b.rect.x, b.rect.y + b.rect.h - CONTAINER_FOOTER_H, b.rect.w, CONTAINER_FOOTER_H };
-    return SDL_HasRectIntersectionFloat(&footer, &worldBox);
-}
-
 int findTopBlockAt(const EditorState& state, ImVec2 worldPos)
 {
     for (int i = int(state.zOrder.size()) - 1; i >= 0; i--)
     {
         int id = state.zOrder[i];
         const Block* block = findBlock(state, id);
-        if (block && block->tabId == state.activeTabId && hitTestBlock(*block, worldPos))
+        if (block && block->tabId == state.activeTabId &&
+            !isBlockHiddenByFoldedAncestor(state, id) &&
+            hitTestBlock(*block, worldPos))
+        {
             return id;
+        }
     }
     return -1;
+}
+
+bool hitTestBlock(const Block& b, ImVec2 worldPos)
+{
+    SDL_FPoint pt = { worldPos.x, worldPos.y };
+    if (b.kind != BlockKind::Container || b.branches.empty() || b.viewMode != ContainerViewMode::Expanded)
+        return SDL_PointInRectFloat(&pt, &b.rect);
+
+    float footerH = getContainerFooterHeight(b);
+
+    float hdrW = b.branches[0].isInline ? b.branches[0].barWidth : b.rect.w;
+    SDL_FRect header = { b.rect.x, b.rect.y, hdrW, b.headerHeight };
+    if (SDL_PointInRectFloat(&pt, &header))
+        return true;
+
+    float spineH = std::max(0.0f, b.rect.h - b.headerHeight - footerH);
+    SDL_FRect spine = { b.rect.x, b.rect.y + b.headerHeight, CONTAINER_SPINE_W, spineH };
+    if (SDL_PointInRectFloat(&pt, &spine))
+        return true;
+
+    for (size_t bi = (b.mutatorKind == "switch" ? 0 : 1); bi < b.branches.size(); bi++)
+    {
+        const BlockBranch& br = b.branches[bi];
+        float barW = br.isInline ? br.barWidth : b.rect.w;
+        SDL_FRect bar = { b.rect.x, b.rect.y + br.localOffsetY - br.headerHeight, barW, br.headerHeight };
+        if (SDL_PointInRectFloat(&pt, &bar))
+            return true;
+    }
+
+    if (footerH > 0.5f)
+    {
+        SDL_FRect footer = { b.rect.x, b.rect.y + b.rect.h - footerH, b.rect.w, footerH };
+        return SDL_PointInRectFloat(&pt, &footer);
+    }
+    return false;
+}
+
+bool hitTestBlockBox(const Block& b, const SDL_FRect& worldBox)
+{
+    if (b.kind != BlockKind::Container || b.branches.empty() || b.viewMode != ContainerViewMode::Expanded)
+        return SDL_HasRectIntersectionFloat(&b.rect, &worldBox);
+
+    float footerH = getContainerFooterHeight(b);
+
+    float hdrW = b.branches[0].isInline ? b.branches[0].barWidth : b.rect.w;
+    SDL_FRect header = { b.rect.x, b.rect.y, hdrW, b.headerHeight };
+    if (SDL_HasRectIntersectionFloat(&header, &worldBox))
+        return true;
+
+    float spineH = std::max(0.0f, b.rect.h - b.headerHeight - footerH);
+    SDL_FRect spine = { b.rect.x, b.rect.y + b.headerHeight, CONTAINER_SPINE_W, spineH };
+    if (SDL_HasRectIntersectionFloat(&spine, &worldBox))
+        return true;
+
+    for (size_t bi = (b.mutatorKind == "switch" ? 0 : 1); bi < b.branches.size(); bi++)
+    {
+        const BlockBranch& br = b.branches[bi];
+        float barW = br.isInline ? br.barWidth : b.rect.w;
+        SDL_FRect bar = { b.rect.x, b.rect.y + br.localOffsetY - br.headerHeight, barW, br.headerHeight };
+        if (SDL_HasRectIntersectionFloat(&bar, &worldBox))
+            return true;
+    }
+
+    if (footerH > 0.5f)
+    {
+        SDL_FRect footer = { b.rect.x, b.rect.y + b.rect.h - footerH, b.rect.w, footerH };
+        return SDL_HasRectIntersectionFloat(&footer, &worldBox);
+    }
+    return false;
 }
 
 SnapTarget findSnapTarget(const EditorState& state, int draggedId)
 {
     SnapTarget best;
     const Block* dragged = findBlock(state, draggedId);
-    if (!dragged)
-        return best;
-
-    if (dragged->kind == BlockKind::Hat || dragged->kind == BlockKind::Reporter)
+    if (!dragged || dragged->kind == BlockKind::Hat || dragged->kind == BlockKind::Reporter)
         return best;
 
     for (int targetId : state.zOrder)
@@ -494,21 +506,63 @@ SnapTarget findSnapTarget(const EditorState& state, int draggedId)
             continue;
 
         const Block* target = findBlock(state, targetId);
-        if (!target || target->tabId != dragged->tabId)
+        if (!target || target->tabId != dragged->tabId || isBlockHiddenByFoldedAncestor(state, targetId))
             continue;
 
-        if (target->kind == BlockKind::Container && !dragged->isTopLevel)
+        if (target->kind == BlockKind::Container &&
+            target->viewMode == ContainerViewMode::Expanded &&
+            !dragged->isTopLevel)
         {
             for (int bi = 0; bi < int(target->branches.size()); bi++)
             {
                 const BlockBranch& br = target->branches[bi];
-                float snapX = target->rect.x + CONTAINER_SPINE_W;
-                float snapY = target->rect.y + br.localOffsetY;
-                float dx = std::abs(dragged->rect.x - snapX);
-                float dy = std::abs(dragged->rect.y - snapY);
+                if (br.isInline)
+                {
+                    if ((dragged->kind == BlockKind::Statement || dragged->kind == BlockKind::Cap) &&
+                        dragged->nextId == -1 && br.firstChildId == -1)
+                    {
+                        float barTop = (bi == 0) ? target->rect.y : (target->rect.y + br.localOffsetY - br.headerHeight);
+                        float barH   = (bi == 0) ? target->headerHeight : br.headerHeight;
+                        float snapX  = target->rect.x + br.barWidth;
+                        float snapY  = barTop + barH * 0.5f;
+                        float dragMidY = dragged->rect.y + dragged->rect.h * 0.5f;
+                        float dx = std::abs(dragged->rect.x - snapX);
+                        float dy = std::abs(dragMidY - snapY);
 
-                if (dx < 42.0f && dy < 28.0f && (dx + dy) < best.bestDist)
-                    best = { true, targetId, true, bi, snapX, snapY, std::max(50.0f, target->rect.w - CONTAINER_SPINE_W), dx + dy };
+                        if (dx < 46.0f && dy < 30.0f && (dx + dy) < best.bestDist)
+                        {
+                            best.valid = true;
+                            best.targetId = targetId;
+                            best.insideContainer = true;
+                            best.inlineRight = true;
+                            best.branchIndex = bi;
+                            best.previewX = snapX;
+                            best.previewY = barTop;
+                            best.previewW = barH;
+                            best.bestDist = dx + dy;
+                        }
+                    }
+                }
+                else
+                {
+                    float snapX = target->rect.x + CONTAINER_SPINE_W;
+                    float snapY = target->rect.y + br.localOffsetY;
+                    float dx = std::abs(dragged->rect.x - snapX);
+                    float dy = std::abs(dragged->rect.y - snapY);
+
+                    if (dx < 42.0f && dy < 28.0f && (dx + dy) < best.bestDist)
+                    {
+                        best.valid = true;
+                        best.targetId = targetId;
+                        best.insideContainer = true;
+                        best.inlineRight = false;
+                        best.branchIndex = bi;
+                        best.previewX = snapX;
+                        best.previewY = snapY;
+                        best.previewW = std::max(50.0f, target->rect.w - CONTAINER_SPINE_W);
+                        best.bestDist = dx + dy;
+                    }
+                }
             }
         }
 
@@ -524,7 +578,17 @@ SnapTarget findSnapTarget(const EditorState& state, int draggedId)
             float dy = std::abs(dragged->rect.y - snapY);
 
             if (dx < 42.0f && dy < 28.0f && (dx + dy) < best.bestDist)
-                best = { true, targetId, false, 0, snapX, snapY, target->rect.w, dx + dy };
+            {
+                best.valid = true;
+                best.targetId = targetId;
+                best.insideContainer = false;
+                best.inlineRight = false;
+                best.branchIndex = 0;
+                best.previewX = snapX;
+                best.previewY = snapY;
+                best.previewW = target->rect.w;
+                best.bestDist = dx + dy;
+            }
         }
     }
 
@@ -642,15 +706,15 @@ SlotSnapTarget findSlotSnapTarget(const EditorState& state, int draggedId, ImVec
             continue;
 
         const Block* target = findBlock(state, targetId);
-        if (!target || target->tabId != dragged->tabId)
+        if (!target || target->tabId != dragged->tabId || isBlockHiddenByFoldedAncestor(state, targetId))
             continue;
 
         int depth = getBlockNestingDepth(state, targetId);
-        checkRowSlots(*target, 0, target->slots, target->slotLocalRects, target->rect.x, target->rect.y, depth);
+        checkRowSlots(*target, -1, target->slots, target->slotLocalRects, target->rect.x, target->rect.y, depth);
 
-        if (target->kind == BlockKind::Container)
+        if (target->kind == BlockKind::Container && target->viewMode == ContainerViewMode::Expanded)
         {
-            for (int bi = 1; bi < int(target->branches.size()); bi++)
+            for (int bi = (target->mutatorKind == "switch" ? 0 : 1); bi < int(target->branches.size()); bi++)
             {
                 const BlockBranch& br = target->branches[bi];
                 float barY = target->rect.y + br.localOffsetY - br.headerHeight;
@@ -682,7 +746,7 @@ void snapDraggedReporterToSlot(EditorState& state, int reporterId, const SlotSna
         if (Block* oldRep = findBlock(state, poppedOldId))
         {
             oldRep->parentId = -1;
-            oldRep->parentBranchIndex = 0;
+            oldRep->parentBranchIndex = target.branchIndex;
             oldRep->parentSlotIndex = -1;
             oldRep->rect.x = targetBlock->rect.x + 28.0f;
             oldRep->rect.y = targetBlock->rect.y + targetBlock->rect.h + 14.0f;
@@ -965,39 +1029,71 @@ static float layoutChainDepth(EditorState& state, int startId, float x, float y,
 
         layoutNestedReportersInRow(state, b->slots, b->slotLocalRects, b->rect.x, b->rect.y, depth, maxDepth);
 
-        if (b->kind == BlockKind::Container)
+        if (b->kind == BlockKind::Container && b->viewMode == ContainerViewMode::Expanded)
         {
-            if (b->branches.empty())
+            if (b->branches.empty() && b->mutatorKind != "switch")
                 b->branches.resize(1);
 
-            float totalContainerH = b->headerHeight;
-            for (size_t bi = 0; bi < b->branches.size(); bi++)
+            if (b->mutatorKind == "switch" && b->branches.empty())
             {
-                BlockBranch& br = b->branches[bi];
-                if (bi > 0)
-                {
-                    float barY = b->rect.y + totalContainerH;
-                    layoutNestedReportersInRow(state, br.slots, br.slotLocalRects, b->rect.x, barY, depth, maxDepth);
-                    totalContainerH += br.headerHeight;
-                }
-                br.localOffsetY = totalContainerH;
-
-                float innerH = 0.0f;
-                if (br.firstChildId != -1)
-                    innerH = layoutChainDepth(
-                        state,
-                        br.firstChildId,
-                        x + CONTAINER_SPINE_W,
-                        y + totalH + totalContainerH,
-                        depth + 1,
-                        maxDepth
-                    );
-
-                innerH = std::max(CONTAINER_MIN_INNER_H, innerH);
-                br.innerHeight = innerH;
-                totalContainerH += innerH;
+                b->rect.h = b->headerHeight + getContainerFooterHeight(*b);
             }
-            b->rect.h = totalContainerH + CONTAINER_FOOTER_H;
+            else
+            {
+                float totalContainerH = b->headerHeight;
+                for (size_t bi = 0; bi < b->branches.size(); bi++)
+                {
+                    BlockBranch& br = b->branches[bi];
+                    float barY = b->rect.y;
+                    float barH = b->headerHeight;
+
+                    if (bi > 0 || b->mutatorKind == "switch")
+                    {
+                        barY = b->rect.y + totalContainerH;
+                        barH = br.headerHeight;
+                        layoutNestedReportersInRow(state, br.slots, br.slotLocalRects, b->rect.x, barY, depth, maxDepth);
+                        totalContainerH += br.headerHeight;
+                    }
+                    br.localOffsetY = totalContainerH;
+
+                    if (br.isInline)
+                    {
+                        br.innerHeight = 0.0f;
+                        if (br.firstChildId != -1)
+                        {
+                            if (Block* child = findBlock(state, br.firstChildId))
+                            {
+                                float childY = barY + (barH - child->headerHeight) * 0.5f;
+                                layoutChainDepth(state, br.firstChildId, b->rect.x + br.barWidth, childY, depth + 1, maxDepth);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        float innerH = 0.0f;
+                        if (br.firstChildId != -1)
+                        {
+                            innerH = layoutChainDepth(
+                                state,
+                                br.firstChildId,
+                                x + CONTAINER_SPINE_W,
+                                y + totalH + totalContainerH,
+                                depth + 1,
+                                maxDepth
+                            );
+
+                            int lastId = findLowestInChainId(state, br.firstChildId);
+                            if (const Block* lastBlock = findBlock(state, lastId); lastBlock && lastBlock->kind != BlockKind::Cap)
+                                innerH += 5.8f;
+                        }
+
+                        innerH = std::max(CONTAINER_MIN_INNER_H, innerH);
+                        br.innerHeight = innerH;
+                        totalContainerH += innerH;
+                    }
+                }
+                b->rect.h = totalContainerH + getContainerFooterHeight(*b);
+            }
         }
         else
         {
@@ -1222,6 +1318,11 @@ void selectBlocksInBox(EditorState& state, const SDL_FRect& worldBox, const std:
     {
         if (Block* b = findBlock(state, id))
         {
+            if (isBlockHiddenByFoldedAncestor(state, id)) 
+            { 
+                b->selected = false; 
+                continue; 
+            }
             if (b->tabId != state.activeTabId)
             {
                 b->selected = false;
@@ -1317,8 +1418,9 @@ static void measureFormattedRow(
             }
         }
 
-        float extraW = (isDropdown ? 16.0f : 0.0f) + (hasSwatch ? 14.0f : 0.0f);
-        slotWidths[i] = std::max(28.0f, measureWidth(slot.literal) + 14.0f + extraW);
+        float basePad = (slot.expectedType == ValueType::Bool) ? 24.0f : 14.0f;
+        float extraW  = (isDropdown ? 16.0f : 0.0f) + (hasSwatch ? 14.0f : 0.0f);
+        slotWidths[i] = std::max(28.0f, measureWidth(slot.literal) + basePad + extraW);
         slotHeights[i] = defaultPillH;
     }
 
@@ -1352,7 +1454,8 @@ static void measureBlockPartsDepth(EditorState& state, Block& b, ImFont* blockFo
     const std::string& activeFmt = getBlockDisplayFormat(state, b);
     bool isHat = (b.kind == BlockKind::Hat);
     bool isReporter = (b.kind == BlockKind::Reporter);
-    float padX = isReporter ? 12.0f : 14.0f;
+    bool isContainer = (b.kind == BlockKind::Container);
+    float padX = isContainer ? 28.0f : (isReporter ? 12.0f : 14.0f);
     float baseH = getBlockHeaderHeight(b.kind);
     float defPillH = isReporter ? 22.0f : 24.0f;
 
@@ -1369,30 +1472,58 @@ static void measureBlockPartsDepth(EditorState& state, Block& b, ImFont* blockFo
     b.label = buildBlockCode(activeFmt, collectSlotTexts(state, b.slots));
 
     float maxW = rowW;
-    if (b.kind == BlockKind::Container)
+    if (isContainer)
     {
-        if (b.mutatorKind == "if" || b.mutatorKind == "switch")
-            maxW = std::max(maxW, 204.0f);
-
-        for (size_t bi = 1; bi < b.branches.size(); bi++)
+        if (b.viewMode == ContainerViewMode::Folded)
         {
-            BlockBranch& br = b.branches[bi];
-            const std::string& brFmt = getBranchDisplayFormat(state, br);
-            float brW = 0.0f;
-            float brH = 34.0f;
-            measureFormattedRow(
-                state, brFmt, br.slots, nullptr, false, false, blockFont,
-                CONTAINER_SPINE_W + 10.0f, 34.0f, 22.0f,
-                br.staticParts, br.staticLocalX, br.slotLocalRects,
-                brW, brH, depth, maxDepth
-            );
-            br.headerHeight = brH;
-            maxW = std::max(maxW, brW + 64.0f); // Room on right for branch reorder/delete buttons
+            maxW += 68.0f;
+        }
+        else if (b.mutatorKind == "switch" && b.branches.empty())
+        {
+            if (b.selected)
+                maxW = std::max(maxW, 184.0f);
+        }
+        else
+        {
+            if (b.branches.empty() && b.mutatorKind != "switch")
+                b.branches.resize(1);
+
+            if (!b.branches.empty() && b.mutatorKind != "switch")
+            {
+                bool supportsInline0 = b.branches[0].isInline || canBranchUseInlineMode(state, b, 0);
+                float br0W = rowW + (supportsInline0 ? 22.0f : 0.0f);
+                b.branches[0].barWidth = std::max(76.0f, br0W);
+                maxW = std::max(maxW, b.branches[0].barWidth);
+            }
+
+            if (b.mutatorKind == "if" || b.mutatorKind == "switch")
+                maxW = std::max(maxW, b.selected ? 184.0f : 120.0f);
+
+            for (size_t bi = (b.mutatorKind == "switch" ? 0 : 1); bi < b.branches.size(); bi++)
+            {
+                BlockBranch& br = b.branches[bi];
+                const std::string& brFmt = getBranchDisplayFormat(state, br);
+                float minBarH = br.isInline ? BLOCK_HEIGHT : 34.0f; // Inline branch matches Statement height 1:1!
+                float brW = 0.0f;
+                float brH = minBarH;
+                measureFormattedRow(
+                    state, brFmt, br.slots, nullptr, false, false, blockFont,
+                    CONTAINER_SPINE_W + 10.0f, minBarH, 22.0f,
+                    br.staticParts, br.staticLocalX, br.slotLocalRects,
+                    brW, brH, depth, maxDepth
+                );
+                br.headerHeight = brH;
+
+                bool canInl = (b.mutatorKind == "if") && (br.isInline || canBranchUseInlineMode(state, b, int(bi)));
+                float btnPad = (b.mutatorKind == "if" || b.mutatorKind == "switch") ? (canInl ? 88.0f : 64.0f) : 10.0f;
+                br.barWidth = std::max(100.0f, brW + btnPad);
+                maxW = std::max(maxW, br.barWidth);
+            }
         }
     }
 
     b.rect.w = std::max(isReporter ? 48.0f : 76.0f, maxW);
-    if (b.kind != BlockKind::Container)
+    if (!isContainer || b.viewMode != ContainerViewMode::Expanded)
         b.rect.h = b.headerHeight;
     b.partsNeedToUpdate = false;
 }
@@ -2127,6 +2258,52 @@ void rebuildDynamicSymbolsAndWarnings(EditorState& state)
         }
     }
 
+    // 1.5. Dynamically lock value-slot types for var declarations & assignments (prevents e.g. float x = GetMousePosition()!)
+    for (int id : state.zOrder)
+    {
+        Block* b = findBlock(state, id);
+        if (!b) continue;
+
+        auto applySlotType = [&](int slotIdx, ValueType newType, NumericKind newNum, const std::string& newName) {
+            if (slotIdx < 0 || slotIdx >= int(b->slots.size()))
+                return;
+            ArgSlot& slot = b->slots[slotIdx];
+            if (slot.expectedType != newType || slot.numericKind != newNum || slot.expectedTypeName != newName)
+            {
+                slot.expectedType = newType;
+                slot.numericKind = newNum;
+                slot.expectedTypeName = newName;
+                markBlockAndAncestorsDirty(state, b->id);
+            }
+        };
+
+        if ((b->templateId == "cpp.var_typed" || b->templateId == "cpp.global_var" ||
+             b->templateId == "cpp.var_of_type" || b->templateId == "cpp.global_struct_var") &&
+            b->slots.size() >= 3)
+        {
+            ValueType vt = ValueType::Any;
+            NumericKind nk = NumericKind::None;
+            std::string tn;
+            parseTypeFromCppString(b->slots[0].literal, vt, nk, tn);
+            applySlotType(2, vt, nk, tn);
+        }
+        else if (b->templateId == "cpp.compound_assign" && b->slots.size() >= 3)
+        {
+            std::unordered_map<std::string, ValueType> scopedTypes = varTypeMap;
+            std::unordered_map<std::string, NumericKind> scopedNums = varNumericMap;
+            std::unordered_set<std::string> scopedNames = knownVarNames;
+            gatherEnclosingScopeVars(state, *b, scopedTypes, scopedNums, scopedNames);
+
+            auto it = scopedTypes.find(b->slots[0].literal);
+            if (it != scopedTypes.end())
+            {
+                auto itN = scopedNums.find(b->slots[0].literal);
+                NumericKind nk = (itN != scopedNums.end()) ? itN->second : NumericKind::None;
+                applySlotType(2, it->second, nk, "");
+            }
+        }
+    }
+
     // 2. Scope-aware safety checks (number validity, precision truncation, integer division & modulo)
     for (int id : state.zOrder)
     {
@@ -2142,6 +2319,21 @@ void rebuildDynamicSymbolsAndWarnings(EditorState& state)
         for (size_t si = 0; si < b->slots.size(); si++)
         {
             const ArgSlot& slot = b->slots[si];
+
+            if (slot.reporterBlockId != -1)
+            {
+                if (const Block* rep = findBlock(state, slot.reporterBlockId))
+                {
+                    if (!areValueTypesCompatible(slot.expectedType, slot.expectedTypeName,
+                                                 rep->returnType, rep->returnTypeName))
+                    {
+                        b->warningText = "Type mismatch: '" + rep->label + "' doesn't match the expected slot type!";
+                        break;
+                    }
+                }
+                continue;
+            }
+
             if (slot.expectedType != ValueType::Number || slot.reporterBlockId != -1 || !slot.acceptsReporter)
                 continue;
 
@@ -2193,6 +2385,16 @@ void rebuildDynamicSymbolsAndWarnings(EditorState& state)
             auto it = scopedNums.find(b->slots[0].literal);
             if (it != scopedNums.end() && it->second == NumericKind::Int && slotProducesDecimal(state, b->slots[1], scopedNums))
                 b->warningText = "Precision warning: assigning a decimal into int '" + b->slots[0].literal + "' drops the fractional part!";
+        }
+        else if (b->templateId == "cpp.compound_assign" && b->slots.size() >= 3)
+        {
+            auto it = scopedNums.find(b->slots[0].literal);
+            if (it != scopedNums.end() && it->second == NumericKind::Int &&
+                (b->slots[1].literal == "=" || b->slots[1].literal == "+=" || b->slots[1].literal == "-=") &&
+                slotProducesDecimal(state, b->slots[2], scopedNums))
+            {
+                b->warningText = "Precision warning: storing a decimal into int '" + b->slots[0].literal + "' drops the fractional part!";
+            }
         }
         else if (b->kind == BlockKind::Reporter && b->slots.size() >= 3)
         {
@@ -2701,7 +2903,21 @@ int spawnBlock(EditorState& state, const BlockTemplate& tmplt, float x, float y)
     if (tmplt.kind == BlockKind::Container)
     {
         BlockBranch mainBranch;
-        mainBranch.kind = BranchKind::Main;
+        if (tmplt.mutatorKind == "switch")
+        {
+            mainBranch.kind = BranchKind::Case;
+            mainBranch.codeFormat = "case {}";
+            mainBranch.easyFormat = "when {}";
+            mainBranch.cppFormat  = "case {}";
+            mainBranch.blockOpen  = ": {";
+            mainBranch.blockClose = "} break;";
+            mainBranch.slots = { { "0", "0", -1, ValueType::Comparable, NumericKind::Int, "", true } };
+            mainBranch.headerHeight = 34.0f;
+        }
+        else
+        {
+            mainBranch.kind = BranchKind::Main;
+        }
         mainBranch.innerHeight = CONTAINER_MIN_INNER_H;
         b.branches.push_back(std::move(mainBranch));
     }
@@ -2760,7 +2976,7 @@ void setBlockSlotLiteral(EditorState& state, int blockId, int slotIndex, const s
     if ((*slots)[slotIndex].reporterBlockId == -1)
         (*slots)[slotIndex].shadowLiteral = value;
 
-    if (branchIndex == 0)
+    if (branchIndex < 0)
         b->label = buildBlockCode(getBlockDisplayFormat(state, *b), collectSlotTexts(state, b->slots));
     markBlockAndAncestorsDirty(state, blockId);
     markCodeNeedToUpdate(state);
@@ -3043,6 +3259,18 @@ void snapDraggedBlock(EditorState& state)
     }
     else
     {
+        // Snapping a 2nd block underneath an inline-attached child expands ONLY that branch!
+        if (isBlockAttachedInline(state, *target))
+        {
+            if (Block* inlineParent = findBlock(state, target->parentId);
+                inlineParent && target->parentBranchIndex >= 0 &&
+                target->parentBranchIndex < int(inlineParent->branches.size()))
+            {
+                inlineParent->branches[target->parentBranchIndex].isInline = false;
+                measureBlockParts(state, *inlineParent, state.blockFont);
+            }
+        }
+
         int oldNextId = target->nextId;
         int newParentId = target->parentId;
 
@@ -3101,6 +3329,7 @@ void addContainerBranch(EditorState& state, int blockId, BranchKind kind)
     BlockBranch newBr;
     newBr.kind = kind;
     newBr.innerHeight = CONTAINER_MIN_INNER_H;
+    newBr.headerHeight = 34.0f;
 
     if (kind == BranchKind::ElseIf)
     {
@@ -3117,13 +3346,16 @@ void addContainerBranch(EditorState& state, int blockId, BranchKind kind)
     }
     else if (kind == BranchKind::Case)
     {
-        int caseCount = 0;
+        std::unordered_set<std::string> usedVals;
         for (const BlockBranch& br : b->branches)
         {
-            if (br.kind == BranchKind::Case)
-                caseCount++;
+            if (br.kind == BranchKind::Case && !br.slots.empty())
+                usedVals.insert(br.slots[0].literal);
         }
-        std::string nextVal = std::to_string(caseCount + 1);
+        int candidate = 0;
+        while (usedVals.contains(std::to_string(candidate)))
+            candidate++;
+        std::string nextVal = std::to_string(candidate);
         newBr.codeFormat = "case {}";
         newBr.easyFormat = "when {}";
         newBr.cppFormat = "case {}";
@@ -3140,6 +3372,16 @@ void addContainerBranch(EditorState& state, int blockId, BranchKind kind)
         newBr.blockClose = "} break;";
     }
 
+    if (b->mutatorKind == "if" && !b->branches.empty())
+    {
+        const BlockBranch& refBr = (b->branches.back().kind == BranchKind::Else && b->branches.size() >= 2)
+            ? b->branches[b->branches.size() - 2]
+            : b->branches.back();
+        newBr.isInline = refBr.isInline;
+        if (newBr.isInline)
+            newBr.headerHeight = BLOCK_HEIGHT;
+    }
+
     if ((kind == BranchKind::ElseIf || kind == BranchKind::Case) &&
         !b->branches.empty() &&
         (b->branches.back().kind == BranchKind::Else || b->branches.back().kind == BranchKind::Default))
@@ -3152,6 +3394,7 @@ void addContainerBranch(EditorState& state, int blockId, BranchKind kind)
     }
 
     b->partsNeedToUpdate = true;
+    measureBlockParts(state, *b, state.blockFont);
     layoutAllBlocks(state);
     bringStackToFront(state, findRootId(state, blockId));
     markCodeNeedToUpdate(state);
@@ -3160,7 +3403,8 @@ void addContainerBranch(EditorState& state, int blockId, BranchKind kind)
 void removeContainerBranch(EditorState& state, int blockId, int branchIndex)
 {
     Block* b = findBlock(state, blockId);
-    if (!b || branchIndex < 1 || branchIndex >= int(b->branches.size()))
+    int minBr = (b->mutatorKind == "switch") ? 0 : 1;
+    if (!b || branchIndex < minBr || branchIndex >= int(b->branches.size()))
         return;
 
     pushCurrentUndoSnapshot(state);
@@ -3216,6 +3460,7 @@ void removeContainerBranch(EditorState& state, int blockId, int branchIndex)
     }
 
     b->partsNeedToUpdate = true;
+    measureBlockParts(state, *b, state.blockFont);
     layoutAllBlocks(state);
     markCodeNeedToUpdate(state);
 }
@@ -3223,11 +3468,12 @@ void removeContainerBranch(EditorState& state, int blockId, int branchIndex)
 void moveContainerBranch(EditorState& state, int blockId, int branchIndex, int delta)
 {
     Block* b = findBlock(state, blockId);
-    if (!b || branchIndex < 1 || branchIndex >= int(b->branches.size()))
+    int minBr = (b->mutatorKind == "switch") ? 0 : 1;
+    if (!b || branchIndex < minBr || branchIndex >= int(b->branches.size()))
         return;
 
     int targetIdx = branchIndex + delta;
-    if (targetIdx < 1 || targetIdx >= int(b->branches.size()))
+    if (targetIdx < minBr || targetIdx >= int(b->branches.size()))
         return;
 
     auto isFixedTail = [](BranchKind k) { return k == BranchKind::Else || k == BranchKind::Default; };
@@ -3253,8 +3499,143 @@ void moveContainerBranch(EditorState& state, int blockId, int branchIndex, int d
     syncBranchIndex(targetIdx);
 
     b->partsNeedToUpdate = true;
+    measureBlockParts(state, *b, state.blockFont);
     layoutAllBlocks(state);
     markCodeNeedToUpdate(state);
+}
+
+bool isBlockHiddenByFoldedAncestor(const EditorState& state, int blockId)
+{
+    int curId = blockId;
+    int maxSteps = int(state.blocks.size()) + 1;
+    for (int step = 0; curId != -1 && step < maxSteps; step++)
+    {
+        const Block* b = findBlock(state, curId);
+        if (!b || b->parentId == -1)
+            return false;
+
+        // Reporters sitting inside a Container's OWN header stay visible when folded!
+        if (b->parentSlotIndex >= 0 && b->parentBranchIndex < 0)
+        {
+            curId = b->parentId;
+            continue;
+        }
+
+        const Block* parent = findBlock(state, b->parentId);
+        if (parent && parent->viewMode == ContainerViewMode::Folded)
+            return true;
+
+        curId = b->parentId;
+    }
+    return false;
+}
+
+int countBlocksInContainer(const EditorState& state, const Block& b)
+{
+    std::vector<int> ids;
+    int maxDepth = int(state.blocks.size()) + 1;
+    for (const BlockBranch& br : b.branches)
+    {
+        if (br.firstChildId != -1)
+            collectStackIdsDepth(state, br.firstChildId, ids, 0, maxDepth);
+    }
+    int count = 0;
+    for (int id : ids)
+    {
+        if (const Block* cb = findBlock(state, id); cb && cb->kind != BlockKind::Reporter)
+            count++;
+    }
+    return count;
+}
+
+void toggleContainerFold(EditorState& state, int blockId)
+{
+    Block* b = findBlock(state, blockId);
+    if (!b || b->kind != BlockKind::Container)
+        return;
+
+    pushCurrentUndoSnapshot(state);
+    if (b->viewMode == ContainerViewMode::Folded)
+        b->viewMode = ContainerViewMode::Expanded;
+    else
+    {
+        if (state.editingBlockId != -1 && isInSubtree(state, blockId, state.editingBlockId) &&
+            state.editingBlockId != blockId)
+        {
+            clearActivePillEdit(state);
+        }
+        b->viewMode = ContainerViewMode::Folded;
+    }
+
+    b->partsNeedToUpdate = true;
+    measureBlockParts(state, *b, state.blockFont);
+    layoutAllBlocks(state);
+    markProjectDirty(state);
+}
+
+bool canBranchUseInlineMode(const EditorState& state, const Block& b, int branchIndex)
+{
+    if (b.kind != BlockKind::Container || b.mutatorKind == "switch" || b.isTopLevel || !b.cppHeaderLines.empty())
+        return false;
+    if (branchIndex < 0 || branchIndex >= int(b.branches.size()))
+        return false;
+
+    int firstId = b.branches[branchIndex].firstChildId;
+    if (firstId == -1)
+        return true;
+
+    const Block* child = findBlock(state, firstId);
+    return child && child->nextId == -1 && child->kind != BlockKind::Container;
+}
+
+bool canContainerUseInlineMode(const EditorState& state, const Block& b)
+{
+    return b.branches.size() == 1 && canBranchUseInlineMode(state, b, 0);
+}
+
+bool isBlockAttachedInline(const EditorState& state, const Block& b)
+{
+    if (b.parentId == -1 || b.parentSlotIndex >= 0)
+        return false;
+    const Block* parent = findBlock(state, b.parentId);
+    if (!parent || parent->viewMode != ContainerViewMode::Expanded)
+        return false;
+    if (b.parentBranchIndex < 0 || b.parentBranchIndex >= int(parent->branches.size()))
+        return false;
+    return parent->branches[b.parentBranchIndex].isInline;
+}
+
+void toggleBranchInline(EditorState& state, int blockId, int branchIndex)
+{
+    Block* b = findBlock(state, blockId);
+    if (!b || b->kind != BlockKind::Container || branchIndex < 0 || branchIndex >= int(b->branches.size()))
+        return;
+
+    BlockBranch& br = b->branches[branchIndex];
+    if (br.isInline)
+    {
+        pushCurrentUndoSnapshot(state);
+        br.isInline = false;
+    }
+    else if (canBranchUseInlineMode(state, *b, branchIndex))
+    {
+        pushCurrentUndoSnapshot(state);
+        br.isInline = true;
+    }
+    else
+    {
+        return;
+    }
+
+    b->partsNeedToUpdate = true;
+    measureBlockParts(state, *b, state.blockFont);
+    layoutAllBlocks(state);
+    markCodeNeedToUpdate(state);
+}
+
+void toggleContainerInline(EditorState& state, int blockId)
+{
+    toggleBranchInline(state, blockId, 0);
 }
 
 #pragma endregion
@@ -3304,6 +3685,7 @@ static std::vector<CopiedBlock> snapshotBlocksToClipboardItems(
             cb.cppFormat = br.cppFormat;
             cb.blockOpen = br.blockOpen;
             cb.blockClose = br.blockClose;
+            cb.isInline = br.isInline;
             cb.slots = br.slots;
             for (ArgSlot& slot : cb.slots)
                 slot.reporterBlockId = mapOldId(slot.reporterBlockId);
@@ -3311,13 +3693,14 @@ static std::vector<CopiedBlock> snapshotBlocksToClipboardItems(
             c.branches.push_back(std::move(cb));
         }
 
-        c.offsetX = b->rect.x - anchorPos.x;
-        c.offsetY = b->rect.y - anchorPos.y;
-        c.nextIdx = mapOldId(b->nextId);
-        c.prevIdx = mapOldId(b->prevId);
-        c.parentIdx = mapOldId(b->parentId);
+        c.offsetX 			= b->rect.x - anchorPos.x;
+        c.offsetY 			= b->rect.y - anchorPos.y;
+        c.nextIdx 			= mapOldId(b->nextId);
+        c.prevIdx 			= mapOldId(b->prevId);
+        c.parentIdx 		= mapOldId(b->parentId);
         c.parentBranchIndex = b->parentBranchIndex;
-        c.parentSlotIndex = b->parentSlotIndex;
+        c.parentSlotIndex 	= b->parentSlotIndex;
+        c.viewMode 			= b->viewMode;
     }
 
     return items;
@@ -3370,6 +3753,7 @@ static void spawnClipboardItems(EditorState& state, const std::vector<CopiedBloc
                 br.cppFormat = cb.cppFormat;
                 br.blockOpen = cb.blockOpen;
                 br.blockClose = cb.blockClose;
+                br.isInline = cb.isInline;
                 br.slots = cb.slots;
                 for (ArgSlot& slot : br.slots)
                     slot.reporterBlockId = mapIdx(slot.reporterBlockId);
@@ -3383,6 +3767,7 @@ static void spawnClipboardItems(EditorState& state, const std::vector<CopiedBloc
         b->parentId = mapIdx(items[i].parentIdx);
         b->parentBranchIndex = items[i].parentBranchIndex;
         b->parentSlotIndex = items[i].parentSlotIndex;
+        b->viewMode = items[i].viewMode;
         b->label = buildBlockCode(getBlockDisplayFormat(state, *b), collectSlotTexts(state, b->slots));
         b->partsNeedToUpdate = true;
     }
@@ -3531,52 +3916,46 @@ void pasteClipboard(EditorState& state, ImVec2 worldPos)
     spawnClipboardItems(state, state.clipboard.items, worldPos);
 }
 
-void duplicateSingleBlock(EditorState& state, int blockId)
+void duplicateSingleBlock(EditorState& state, int blockId, const ImVec2* targetWorldPos)
 {
     const Block* b = findBlock(state, blockId);
-    if (!b)
-        return;
-
+    if (!b) return;
     pushCurrentUndoSnapshot(state);
-
     std::vector<CopiedBlock> temp = snapshotBlocksToClipboardItems(state, { blockId }, { b->rect.x, b->rect.y });
-    spawnClipboardItems(state, temp, { b->rect.x + 36.0f, b->rect.y + 36.0f });
+    ImVec2 pos = targetWorldPos ? *targetWorldPos : ImVec2(b->rect.x + 36.0f, b->rect.y + 36.0f);
+    spawnClipboardItems(state, temp, pos);
 }
 
-void duplicateBlockStack(EditorState& state, int rootId)
+void duplicateBlockStack(EditorState& state, int rootId, const ImVec2* targetWorldPos)
 {
     const Block* root = findBlock(state, rootId);
-    if (!root)
-        return;
-
+    if (!root) return;
     pushCurrentUndoSnapshot(state);
-
     std::vector<int> ids;
     collectStackIds(state, rootId, ids);
     std::vector<CopiedBlock> temp = snapshotBlocksToClipboardItems(state, ids, { root->rect.x, root->rect.y });
-    spawnClipboardItems(state, temp, { root->rect.x + 36.0f, root->rect.y + 36.0f });
+    ImVec2 pos = targetWorldPos ? *targetWorldPos : ImVec2(root->rect.x + 36.0f, root->rect.y + 36.0f);
+    spawnClipboardItems(state, temp, pos);
 }
 
-void duplicateSelectedBlocks(EditorState& state)
+void duplicateSelectedBlocks(EditorState& state, const ImVec2* targetWorldPos)
 {
     ImVec2 anchor{};
     std::vector<CopiedBlock> temp = buildSelectedSnapshot(state, anchor);
-    if (temp.empty())
-        return;
-
+    if (temp.empty()) return;
     pushCurrentUndoSnapshot(state);
-    spawnClipboardItems(state, temp, { anchor.x + 36.0f, anchor.y + 36.0f });
+    ImVec2 pos = targetWorldPos ? *targetWorldPos : ImVec2(anchor.x + 36.0f, anchor.y + 36.0f);
+    spawnClipboardItems(state, temp, pos);
 }
 
-void duplicateSelectedStacks(EditorState& state)
+void duplicateSelectedStacks(EditorState& state, const ImVec2* targetWorldPos)
 {
     ImVec2 anchor{};
     std::vector<CopiedBlock> temp = buildSelectedStacksSnapshot(state, anchor);
-    if (temp.empty())
-        return;
-
+    if (temp.empty()) return;
     pushCurrentUndoSnapshot(state);
-    spawnClipboardItems(state, temp, { anchor.x + 36.0f, anchor.y + 36.0f });
+    ImVec2 pos = targetWorldPos ? *targetWorldPos : ImVec2(anchor.x + 36.0f, anchor.y + 36.0f);
+    spawnClipboardItems(state, temp, pos);
 }
 
 #pragma endregion

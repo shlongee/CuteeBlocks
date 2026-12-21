@@ -170,6 +170,7 @@ json slotsArr = json::array();
                 { "blockOpen",    br.blockOpen },
                 { "blockClose",   br.blockClose },
                 { "firstChildId", br.firstChildId },
+                { "isInline",     br.isInline },
                 { "slots",        std::move(brSlots) }
             });
         }
@@ -189,7 +190,8 @@ json slotsArr = json::array();
             { "prevId",            b->prevId },
             { "parentId",          b->parentId },
             { "parentBranchIndex", b->parentBranchIndex },
-            { "parentSlotIndex",   b->parentSlotIndex }
+            { "parentSlotIndex",   b->parentSlotIndex },
+            { "viewMode",          int(b->viewMode) }
         });
     }
     doc["blocks"] = std::move(blocksArr);
@@ -347,6 +349,13 @@ bool loadProjectFromFile(EditorState& state, const std::string& filePath)
             b.returnTypeName    = tmplt->returnTypeName;
             b.needsParentheses  = tmplt->needsParentheses;
             b.mutatorKind       = tmplt->mutatorKind;
+            b.viewMode          = static_cast<ContainerViewMode>(std::clamp(item.value("viewMode", 0), 0, 2));
+            if (b.viewMode == ContainerViewMode::Inline)
+            {
+                b.viewMode = ContainerViewMode::Expanded;
+                if (!b.branches.empty())
+                    b.branches[0].isInline = true;
+            }
             if (item.contains("returnType"))
                 b.returnType = static_cast<ValueType>(std::clamp(item.value("returnType", int(tmplt->returnType)), 0, int(ValueType::List)));
             if (item.contains("returnNumericKind"))
@@ -418,6 +427,7 @@ bool loadProjectFromFile(EditorState& state, const std::string& filePath)
                         br.blockOpen    = jBr.value("blockOpen", std::string(" {"));
                         br.blockClose   = jBr.value("blockClose", std::string("}"));
                         br.firstChildId = jBr.value("firstChildId", -1);
+                        br.isInline     = jBr.value("isInline", false);
                         if (jBr.contains("slots") && jBr["slots"].is_array())
                         {
                             for (const json& js : jBr["slots"])
