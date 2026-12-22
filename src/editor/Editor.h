@@ -5,6 +5,7 @@
 #include "Compiler.h"
 #include "CuteeUtils.h"
 #include "CuteeTheme.h"
+#include "Localization.h"
 #include "ProjectIO.h"
 #include "Tutorial.h"
 #include "Packs.h"
@@ -386,6 +387,10 @@ struct EditorState
     int  savedWindowH = 720;
     bool savedWindowMaximized = true; // First-ever launch starts maximized
     EditorMode editorMode = EditorMode::Real;
+    std::vector<LanguagePack> languages;
+    std::string languageId = "en";
+    bool firstLaunchDone = false;
+    bool firstLaunchModalOpen = false;
 
     CuteeThemeState theme;
     bool showCanvasGrid = true;

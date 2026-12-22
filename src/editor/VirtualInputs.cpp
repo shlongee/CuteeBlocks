@@ -44,7 +44,7 @@ static int nextUtf8Index(const std::string& text, int pos)
 
 static bool isWordChar(unsigned char ch)
 {
-    return std::isalnum(ch) || ch == '_';
+    return std::isalnum(ch) || ch == '_' || ch >= 0x80;
 }
 
 static int prevWordIndex(const std::string& text, int pos)

@@ -1436,6 +1436,111 @@ static void drawCodePaneWindow(EditorState& state)
 
 #pragma region Modals (Welcome, Unsaved Changes, Settings, Setup Download)
 
+static void drawFirstLaunchModal(EditorState& state)
+{
+    if (!state.firstLaunchModalOpen)
+        return;
+
+    ImGui::OpenPopup("FirstLaunchSetupModal");
+
+    const CuteeColors& tc = state.theme.colors;
+    float s = ImGui::GetStyle().FontScaleDpi;
+    ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+    ImGui::SetNextWindowPos(center, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(480.0f * s, 0.0f));
+
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,    ImVec2(20.0f * s, 18.0f * s));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,   10.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.5f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,      ImVec2(10.0f * s, 10.0f * s));
+
+    if (ImGui::BeginPopupModal("FirstLaunchSetupModal", nullptr,
+                               ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoTitleBar))
+    {
+        ImGui::TextColored(tc.accent, "%s", tr(state, "first_launch.title", "Welcome to CuteeBlocks! :3"));
+        ImGui::TextWrapped("%s", tr(state, "first_launch.subtitle", "Pick your language, theme, and mode:"));
+        ImGui::Separator();
+
+        // 1. Language picker (automatically lists any *.json dropped in languages/!)
+        ImGui::TextUnformatted(tr(state, "first_launch.language", "Language"));
+        float langW = std::max(100.0f * s, (ImGui::GetContentRegionAvail().x - 10.0f * s) * 0.5f);
+        for (size_t i = 0; i < state.languages.size(); i++)
+        {
+            const LanguagePack& lp = state.languages[i];
+            if (i % 2 == 1) ImGui::SameLine();
+            bool active = (state.languageId == lp.id);
+            if (active)
+            {
+                ImGui::PushStyleColor(ImGuiCol_Button,        tc.toggleActiveBg);
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, tc.toggleActiveHovered);
+            }
+            if (ImGui::Button((lp.name + "##FL_Lang_" + lp.id).c_str(), ImVec2(langW, 34.0f * s)))
+                state.languageId = lp.id;
+            if (active) ImGui::PopStyleColor(2);
+        }
+
+        // 2. Theme picker (live preview!)
+        ImGui::Spacing();
+        ImGui::TextUnformatted(tr(state, "first_launch.theme", "Theme"));
+        float halfW = (ImGui::GetContentRegionAvail().x - 10.0f * s) * 0.5f;
+        bool isDark = (state.theme.preset != ThemePreset::CuteeLight);
+
+        if (isDark) { ImGui::PushStyleColor(ImGuiCol_Button, tc.toggleActiveBg); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, tc.toggleActiveHovered); }
+        if (ImGui::Button(tr(state, "first_launch.theme_dark", "Twilight Dark"), ImVec2(halfW, 34.0f * s)))
+        {
+            state.theme.preset = ThemePreset::TwilightDark;
+            state.theme.colors = makeTwilightDarkColors();
+            applyCuteeTheme(state);
+        }
+        if (isDark) ImGui::PopStyleColor(2);
+
+        ImGui::SameLine();
+        if (!isDark) { ImGui::PushStyleColor(ImGuiCol_Button, tc.toggleActiveBg); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, tc.toggleActiveHovered); }
+        if (ImGui::Button(tr(state, "first_launch.theme_light", "Cutee Light"), ImVec2(halfW, 34.0f * s)))
+        {
+            state.theme.preset = ThemePreset::CuteeLight;
+            state.theme.colors = makeCuteeLightColors();
+            applyCuteeTheme(state);
+        }
+        if (!isDark) ImGui::PopStyleColor(2);
+
+        // 3. Block Mode picker
+        ImGui::Spacing();
+        ImGui::TextUnformatted(tr(state, "first_launch.mode", "Starting Block Mode"));
+        bool isEasy = (state.editorMode == EditorMode::Easy);
+
+        if (isEasy) { ImGui::PushStyleColor(ImGuiCol_Button, tc.toggleActiveBg); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, tc.toggleActiveHovered); }
+        if (ImGui::Button(tr(state, "first_launch.mode_easy", "Easy Blocks"), ImVec2(halfW, 34.0f * s)))
+            state.editorMode = EditorMode::Easy;
+        if (isEasy) ImGui::PopStyleColor(2);
+
+        ImGui::SameLine();
+        if (!isEasy) { ImGui::PushStyleColor(ImGuiCol_Button, tc.toggleActiveBg); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, tc.toggleActiveHovered); }
+        if (ImGui::Button(tr(state, "first_launch.mode_real", "Real Blocks"), ImVec2(halfW, 34.0f * s)))
+            state.editorMode = EditorMode::Real;
+        if (!isEasy) ImGui::PopStyleColor(2);
+
+        ImGui::Separator();
+
+        ImGui::PushStyleColor(ImGuiCol_Button,        tc.okButton);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, tc.okButtonHovered);
+        if (ImGui::Button(tr(state, "first_launch.start", "Let's Go! :3"), ImVec2(-1.0f, 38.0f * s)))
+        {
+            state.firstLaunchDone = true;
+            state.firstLaunchModalOpen = false;
+            state.welcomeModalOpen = true;
+            refreshAllBlocksForMode(state);
+            saveAppSettings(state);
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::PopStyleColor(2);
+
+        ImGui::EndPopup();
+    }
+
+    ImGui::PopStyleVar(4);
+}
+
 static void drawWelcomeModal(EditorState& state)
 {
     if (!state.welcomeModalOpen)
@@ -2123,7 +2228,7 @@ void renderEditorUI(EditorState& state)
     state.fieldPopup.pillClickedThisFrame = false;
 
     ImGuiIO& io = ImGui::GetIO();
-    bool anyModalOpen = state.settingsModalOpen || state.welcomeModalOpen || state.unsavedModalOpen || state.detailsModalOpen ||
+    bool anyModalOpen = state.settingsModalOpen || state.welcomeModalOpen || state.unsavedModalOpen || state.detailsModalOpen || state.firstLaunchModalOpen ||
                         (state.setupDownload.mode != SetupPlaqueMode::None);
 
     // Global project shortcuts (Ctrl+S, Ctrl+Shift+S, Ctrl+O, Ctrl+N, Ctrl+R)
@@ -2303,6 +2408,7 @@ void renderEditorUI(EditorState& state)
             ImGui::BringWindowToDisplayFront(fpWin);
     }
 
+    drawFirstLaunchModal(state);
     drawWelcomeModal(state);
     drawUnsavedChangesModal(state);
     drawSettingsModal(state);

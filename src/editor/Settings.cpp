@@ -90,6 +90,8 @@ void loadAppSettings(EditorState& state)
 
     state.theme.preset = ThemePreset::TwilightDark;
     state.theme.colors = makeTwilightDarkColors();
+    state.languageId = "en";
+    state.firstLaunchDone = false;
 
     filesystem::path settingsPath = findAppRootDir() / "settings.json";
     std::error_code ec;
@@ -119,6 +121,8 @@ void loadAppSettings(EditorState& state)
         state.codeFontSize       = std::clamp(doc.value("codeFontSize",  state.codeFontSize),  10.0f, 36.0f);
         state.tutorialCompleted  = doc.value("tutorialCompleted", state.tutorialCompleted);
         state.lastProjectPath    = doc.value("lastProjectPath", std::string(""));
+        state.languageId         = doc.value("languageId", state.languageId);
+        state.firstLaunchDone    = doc.value("firstLaunchDone", state.firstLaunchDone);
 
         if (doc.contains("windowW") && doc.contains("windowH"))
         {
@@ -174,6 +178,8 @@ bool saveAppSettings(const EditorState& state)
     doc["tutorialCompleted"]  = state.tutorialCompleted;
     doc["lastProjectPath"]    = state.lastProjectPath;
     doc["themePreset"]        = presetToString(state.theme.preset);
+    doc["languageId"]         = state.languageId;
+    doc["firstLaunchDone"]    = state.firstLaunchDone;
 
     if (state.hasSavedWindowPlacement)
     {

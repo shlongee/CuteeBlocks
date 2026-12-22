@@ -1550,8 +1550,12 @@ static void parseSingleParam(std::string param, std::string& outType, std::strin
 
     size_t nameEnd = param.size();
     size_t nameStart = nameEnd;
-    while (nameStart > 0 && (std::isalnum(static_cast<unsigned char>(param[nameStart - 1])) || param[nameStart - 1] == '_'))
+    while (nameStart > 0 && (std::isalnum(static_cast<unsigned char>(param[nameStart - 1])) ||
+                             param[nameStart - 1] == '_' ||
+                             static_cast<unsigned char>(param[nameStart - 1]) >= 0x80))
+    {
         nameStart--;
+    }
 
     if (nameStart == nameEnd)
         return;
@@ -1969,15 +1973,45 @@ static bool isValidCppIdentifier(const std::string& name)
 {
     if (name.empty())
         return false;
-    unsigned char first = static_cast<unsigned char>(name[0]);
-    if (!std::isalpha(first) && first != '_')
-        return false;
-    for (size_t i = 1; i < name.size(); i++)
+
+    size_t i = 0;
+    while (i < name.size())
     {
         unsigned char c = static_cast<unsigned char>(name[i]);
-        if (!std::isalnum(c) && c != '_')
-            return false;
+        if (c < 0x80)
+        {
+            if (i == 0)
+            {
+                if (!std::isalpha(c) && c != '_')
+                    return false;
+            }
+            else
+            {
+                if (!std::isalnum(c) && c != '_')
+                    return false;
+            }
+            i++;
+        }
+        else
+        {
+            // Validate multi-byte UTF-8 sequence (Cyrillic, Greek, Latin-Ext, CJK, etc.)
+            size_t seqLen = 0;
+            if ((c & 0xE0) == 0xC0)      seqLen = 2;
+            else if ((c & 0xF0) == 0xE0) seqLen = 3;
+            else if ((c & 0xF8) == 0xF0) seqLen = 4;
+            else return false;
+
+            if (i + seqLen > name.size())
+                return false;
+            for (size_t k = 1; k < seqLen; k++)
+            {
+                if ((static_cast<unsigned char>(name[i + k]) & 0xC0) != 0x80)
+                    return false;
+            }
+            i += seqLen;
+        }
     }
+
     static const char* kKeywords[] = {
         "if", "else", "for", "while", "do", "switch", "case", "default", "break", "continue",
         "return", "int", "float", "double", "bool", "char", "void", "struct", "enum", "class",

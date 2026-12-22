@@ -1,0 +1,376 @@
+{
+  "id": "ru",
+  "name": "Русский",
+  "order": 2,
+  "osLocalePrefixes": [ "ru" ],
+  "ui": {
+    "first_launch.title": "Добро пожаловать в CuteeBlocks! :3",
+    "first_launch.subtitle": "Выберите язык, тему и режим блоков (всё можно поменять позже в Настройках):",
+    "first_launch.language": "Язык",
+    "first_launch.theme": "Тема оформления",
+    "first_launch.theme_dark": "Сумеречная тёмная",
+    "first_launch.theme_light": "Светлая Cutee",
+    "first_launch.mode": "Начальный режим блоков",
+    "first_launch.mode_easy": "Простые блоки (для новичков)",
+    "first_launch.mode_real": "Реальные блоки (C++ / Raylib)",
+    "first_launch.start": "Поехали! :3",
+
+    "toolbar.file": "Файл",
+    "toolbar.mode_easy": "Режим: Простой",
+    "toolbar.mode_real": "Режим: Реальный",
+    "toolbar.mode_tip": "Переключение между простыми и реальными C++ блоками",
+    "toolbar.undo_tip": "Отменить (Ctrl+Z)",
+    "toolbar.redo_tip": "Повторить (Ctrl+Shift+Z / Ctrl+Y)",
+    "toolbar.settings_tip": "Настройки",
+    "toolbar.run_tip": "Запустить (Ctrl+R)",
+
+    "menu.new": "Новый пустой проект",
+    "menu.open": "Открыть проект...",
+    "menu.save": "Сохранить",
+    "menu.save_as": "Сохранить как...",
+    "menu.starter": "Загрузить стартовую мини-игру",
+    "menu.open_folder": "Открыть папку игры",
+    "menu.exit": "Выход",
+
+    "welcome.subtitle": "Выберите, с чего начать:",
+    "welcome.continue": "Продолжить",
+    "welcome.tutorial_kitty": "Урок 1: Создаём игру с котиком!",
+    "welcome.tutorial_bridge": "Урок 2: От простых блоков к C++ и Raylib",
+    "welcome.new_blank": "Новый пустой проект",
+    "welcome.open": "Открыть проект...",
+    "welcome.starter": "Загрузить стартовую игру (Котик и монетки!)",
+
+    "sidebar.title": "Шаблоны блоков",
+    "sidebar.search_hint": "Поиск блоков...",
+    "sidebar.all": "Все",
+    "sidebar.clear_search": "Очистить поиск",
+    "sidebar.expand_all": "Развернуть все папки",
+    "sidebar.collapse_all": "Свернуть все папки",
+    "sidebar.reset_filter": "Сбросить фильтр на \"Все\"",
+    "sidebar.scroll_top": "Прокрутить вверх",
+    "sidebar.switch_to_easy": "Переключить в простой режим",
+    "sidebar.switch_to_real": "Переключить в реальный режим",
+    "sidebar.reset_zoom": "Сбросить масштаб списка (100%)",
+    "sidebar.open_packs": "Открыть папку packs/",
+    "sidebar.open_langs": "Открыть папку languages/",
+    "sidebar.drag_tip": "Перетащите на холст или нажмите дважды :3",
+    "sidebar.sym_drag_tip": "Перетащите на холст или внутрь поля!",
+
+    "settings.title": "Настройки CuteeBlocks!",
+    "settings.tab_general": "Основные",
+    "settings.tab_themes": "Темы и цвета",
+    "settings.language": "Язык",
+    "settings.open_langs": "Открыть папку languages/",
+    "settings.mouse_keys": "Экранные клавиши (калькулятор и клавиатура)",
+    "settings.grid": "Показывать сетку точек",
+    "settings.undo_blocks": "Шаги отмены блоков",
+    "settings.undo_text": "Шаги отмены текста",
+    "settings.sidebar_scale": "Масштаб списка блоков",
+    "settings.code_font_size": "Размер шрифта кода",
+    "settings.reset_defaults": "Сбросить настройки",
+    "settings.replay_kitty": "Повторить урок с котиком",
+    "settings.replay_bridge": "Урок: Простой -> Реальный",
+    "settings.saved_note": "Сохраняется автоматически в settings.json",
+    "settings.close": "Закрыть",
+
+    "status.read_more": "Нажмите здесь, чтобы прочитать всё",
+    "status.dismiss": "[Скрыть]",
+    "status.tip": "Совет: Тяните по пустому полю для рамки | ПКМ — меню | Двойной клик + перенос — отделить"
+  },
+  "packs": {
+    "cpp": "C++ Ядро",
+    "easy_raylib": "Простой Raylib",
+    "raylib": "Raylib"
+  },
+  "categories": {
+    "My Variables & Functions": "Мои переменные и функции",
+    "Entry": "Запуск",
+    "Control": "Управление",
+    "Variables": "Переменные",
+    "Console & Notes": "Консоль и заметки",
+    "Values - Math": "Значения - Математика",
+    "Values - Logic": "Значения - Логика",
+    "Values - Text": "Значения - Текст",
+    "Functions": "Функции",
+    "Structs & Enums": "Структуры и перечисления",
+    "Lists": "Списки",
+    "Advanced": "Продвинутое",
+    "Window": "Окно",
+    "Game Loop": "Игровой цикл",
+    "Drawing": "Отрисовка",
+    "Shapes": "Фигуры",
+    "Text": "Текст",
+    "Textures": "Текстуры",
+    "Audio": "Звук",
+    "Camera & 3D": "Камера и 3D",
+    "Values - Input": "Значения - Управление",
+    "Values - Screen & Time": "Значения - Экран и время",
+    "Values - Colors & Vectors": "Значения - Цвета и векторы",
+    "Values - Collisions": "Значения - Столкновения"
+  },
+  "blocks": {
+    "cpp.on_launch": {
+      "easyFormat": "Когда программа запускается",
+      "info": "Главная точка входа (int main)! Блоки снизу выполняются по порядку сверху вниз."
+    },
+    "cpp.if": {
+      "easyFormat": "если {}",
+      "info": "Выполняет блоки внутри, если условие истинно. Нажмите [+ else if] или [+ else], чтобы расширить!"
+    },
+    "cpp.switch": {
+      "easyFormat": "выбор по {}",
+      "info": "Переключатель состояний! Добавляйте случаи [+ case] и запасной вариант [+ default]."
+    },
+    "cpp.repeat": {
+      "easyFormat": "повторить {} раз",
+      "info": "Повторяет внутренние блоки заданное число раз!"
+    },
+    "cpp.while": {
+      "easyFormat": "пока {}",
+      "info": "Повторяет внутренние блоки, пока условие истинно!"
+    },
+    "cpp.wait_seconds": {
+      "easyFormat": "ждать {} сек",
+      "info": "Ставит выполнение на паузу на N секунд."
+    },
+    "cpp.break": {
+      "easyFormat": "выйти из цикла",
+      "info": "Мгновенно завершает текущий цикл (тупиковый блок: снизу ничего не крепится)."
+    },
+    "cpp.continue": {
+      "easyFormat": "к следующему шагу цикла",
+      "info": "Пропускает оставшиеся блоки и переходит к следующей итерации цикла."
+    },
+    "cpp.var_typed": {
+      "easyFormat": "создать {} переменную {} = {}",
+      "info": "Создаёт локальную переменную (int — целое, float/double — дробное, bool — да/нет, std::string — текст)!"
+    },
+    "cpp.compound_assign": {
+      "easyFormat": "изменить {} {} {}",
+      "info": "Меняет значение переменной (=, +=, -=, *=, /=, %=)!"
+    },
+    "cpp.print_text": {
+      "easyFormat": "написать \"{}\"",
+      "info": "Выводит текст в консоль!"
+    },
+    "cpp.print_value": {
+      "easyFormat": "вывести значение {}",
+      "info": "Выводит переменную или число в консоль!"
+    },
+    "cpp.read_input": {
+      "easyFormat": "спросить ввод в {}",
+      "info": "Ждёт ввода из консоли и сохраняет ответ в переменную!"
+    },
+    "cpp.seed_random": {
+      "easyFormat": "перемешать генератор случайных чисел",
+      "info": "Задаёт начальное значение случайных чисел по времени."
+    },
+    "cpp.comment": {
+      "easyFormat": "заметка: {}",
+      "info": "Добавляет комментарий // (игнорируется компилятором)."
+    },
+    "cpp.val_math_fn": {
+      "easyFormat": "{} от {}",
+      "info": "Математическая функция (abs, sqrt, round, floor, ceil, sin, cos, tan)."
+    },
+    "cpp.val_clamp": {
+      "easyFormat": "ограничить {} от {} до {}",
+      "info": "Удерживает число в заданном диапазоне (отлично для границ экрана!)."
+    },
+    "cpp.val_lerp": {
+      "easyFormat": "плавно от {} к {} на {}",
+      "info": "Плавное смешивание двух чисел (std::lerp)."
+    },
+    "cpp.val_random": {
+      "easyFormat": "случайно {} шт. от {}",
+      "info": "Случайное целое число без Raylib."
+    },
+    "cpp.val_not": {
+      "easyFormat": "не {}",
+      "info": "Переворачивает истину (true) в ложь (false) и наоборот."
+    },
+    "cpp.val_text": {
+      "easyFormat": "текст \"{}\"",
+      "info": "Переносимый блок текстовой строки!"
+    },
+    "cpp.val_join_text": {
+      "easyFormat": "соединить {} и {}",
+      "info": "Склеивает две строки текста!"
+    },
+    "cpp.val_to_string": {
+      "easyFormat": "число {} как текст",
+      "info": "Превращает число в текст (std::string)!"
+    },
+    "easy_raylib.create_window": {
+      "easyFormat": "Создать окно шир. {}, выс. {}, заголовок \"{}\", фон {}",
+      "info": "Открывает окно Raylib (60 FPS) и сам запускает игровой цикл, очистку экрана и закрытие!"
+    },
+    "raylib.set_target_fps": {
+      "easyFormat": "ограничить скорость до {} FPS",
+      "info": "Фиксирует скорость игры (например, 60 кадров в секунду)."
+    },
+    "raylib.set_window_title": {
+      "easyFormat": "заголовок окна \"{}\"",
+      "info": "Меняет название окна!"
+    },
+    "raylib.set_window_size": {
+      "easyFormat": "размер окна {} x {}",
+      "info": "Меняет размер окна в пикселях!"
+    },
+    "raylib.draw_circle": {
+      "easyFormat": "круг x {}, y {}, радиус {}, цвет {}",
+      "info": "Рисует закрашенный круг!"
+    },
+    "raylib.draw_circle_lines": {
+      "easyFormat": "контур круга x {}, y {}, радиус {}, цвет {}",
+      "info": "Рисует контур круга!"
+    },
+    "raylib.draw_rectangle": {
+      "easyFormat": "прямоугольник x {}, y {}, шир. {}, выс. {}, цвет {}",
+      "info": "Рисует закрашенный прямоугольник!"
+    },
+    "raylib.draw_rectangle_lines": {
+      "easyFormat": "контур прямоугольника x {}, y {}, шир. {}, выс. {}, цвет {}",
+      "info": "Рисует рамку прямоугольника!"
+    },
+    "raylib.draw_line": {
+      "easyFormat": "линия от ({}, {}) до ({}, {}), цвет {}",
+      "info": "Рисует прямую линию!"
+    },
+    "raylib.draw_text": {
+      "easyFormat": "текст \"{}\" в x {}, y {}, размер {}, цвет {}",
+      "info": "Рисует текст на экране!"
+    },
+    "raylib.draw_text_number": {
+      "easyFormat": "надпись \"{}\", число {}, x {}, y {}, размер {}, цвет {}",
+      "info": "Рисует живое целое число (например, счёт)!"
+    },
+    "raylib.draw_fps": {
+      "easyFormat": "показать FPS в x {}, y {}",
+      "info": "Рисует счётчик кадров в секунду!"
+    },
+    "raylib.init_audio": {
+      "easyFormat": "включить звук",
+      "info": "Запускает звуковую систему!"
+    },
+    "raylib.close_audio": {
+      "easyFormat": "выключить звук",
+      "info": "Выключает звуковую систему при выходе."
+    },
+    "raylib.set_master_volume": {
+      "easyFormat": "громкость {}",
+      "info": "Задаёт общую громкость (0..1)."
+    },
+    "raylib.load_sound": {
+      "easyFormat": "загрузить звук {} из \"{}\"",
+      "info": "Загружает звуковой эффект из папки проекта!"
+    },
+    "raylib.play_sound": {
+      "easyFormat": "проиграть звук {}",
+      "info": "Воспроизводит загруженный звук!"
+    },
+    "raylib.val_key_down": {
+      "easyFormat": "клавиша {} нажата?",
+      "info": "Истина, пока клавиша удерживается."
+    },
+    "raylib.val_key_pressed": {
+      "easyFormat": "клавиша {} только нажата?",
+      "info": "Истина один раз в момент нажатия клавиши."
+    },
+    "raylib.val_mouse_down": {
+      "easyFormat": "кнопка мыши {} нажата?",
+      "info": "Истина, пока кнопка мыши удерживается."
+    },
+    "raylib.val_mouse_pressed": {
+      "easyFormat": "клик кнопкой мыши {}?",
+      "info": "Истина один раз при клике."
+    },
+    "raylib.val_mouse_x": {
+      "easyFormat": "мышь X",
+      "info": "Горизонтальная координата курсора!"
+    },
+    "raylib.val_mouse_y": {
+      "easyFormat": "мышь Y",
+      "info": "Вертикальная координата курсора!"
+    },
+    "raylib.val_screen_width": {
+      "easyFormat": "ширина окна",
+      "info": "Текущая ширина окна в пикселях!"
+    },
+    "raylib.val_screen_height": {
+      "easyFormat": "высота окна",
+      "info": "Текущая высота окна в пикселях!"
+    },
+    "raylib.val_frame_time": {
+      "easyFormat": "время кадра (dt)",
+      "info": "Секунды с прошлого кадра (для плавного движения!)."
+    },
+    "raylib.val_time": {
+      "easyFormat": "прошедшее время",
+      "info": "Сколько секунд работает окно."
+    },
+    "raylib.val_random": {
+      "easyFormat": "случайное число от {} до {}",
+      "info": "Случайное целое число в заданном диапазоне!"
+    },
+    "raylib.val_color": {
+      "easyFormat": "цвет {}",
+      "info": "Блок цвета Raylib!"
+    },
+    "raylib.val_color_hsv": {
+      "easyFormat": "радужный цвет h {}, s {}, v {}",
+      "info": "Создаёт цвет из оттенка, насыщенности и яркости!"
+    },
+    "raylib.val_color_fade": {
+      "easyFormat": "прозрачность {} до {}",
+      "info": "Делает цвет полупрозрачным!"
+    },
+    "raylib.val_col_circles": {
+      "easyFormat": "круг в {} r {} касается круга в {} r {}?",
+      "info": "Истина, если два круга пересекаются!"
+    },
+    "raylib.val_col_recs": {
+      "easyFormat": "рамка ({}, {}, {}, {}) касается ({}, {}, {}, {})?",
+      "info": "Истина, если два прямоугольника пересекаются!"
+    },
+    "raylib.val_col_circle_rec": {
+      "easyFormat": "круг ({}, {}) r {} касается рамки ({}, {}, {}, {})?",
+      "info": "Истина, если круг касается прямоугольника!"
+    },
+    "raylib.val_col_point_rec": {
+      "easyFormat": "точка ({}, {}) внутри рамки ({}, {}, {}, {})?",
+      "info": "Истина, если точка внутри прямоугольника!"
+    },
+    "raylib.val_col_point_circle": {
+      "easyFormat": "точка ({}, {}) внутри круга ({}, {}) r {}?",
+      "info": "Истина, если точка внутри круга!"
+    }
+  },
+  "starter": {
+    "window_title": "Котик и монетки! :3",
+    "tab_main": "Главная",
+    "tab_player": "Котик",
+    "tab_world": "Монетки и UI",
+    "menu_title": "КОТИК И МОНЕТКИ",
+    "menu_hint": "Нажми ENTER или ПРОБЕЛ!",
+    "hud_score": "Счёт",
+    "hud_move": "WASD — движение | R — заново",
+    "gameover_title": "Время вышло!",
+    "gameover_hint": "Нажми R чтобы сыграть снова!",
+    "var_state": "состояние",
+    "var_player": "котик",
+    "var_coins": "монетки",
+    "var_score": "счёт",
+    "var_timer": "время",
+    "var_dt": "дельта",
+    "var_tex0": "котикКадр0",
+    "var_tex1": "котикКадр1",
+    "var_facing": "смотритВправо",
+    "func_update_player": "ОбновитьКотика",
+    "func_spawn_coin": "СоздатьМонетку",
+    "func_clamp": "Ограничить",
+    "struct_coin": "Монетка",
+    "struct_player": "Котик"
+  },
+  "tutorials": {}
+}

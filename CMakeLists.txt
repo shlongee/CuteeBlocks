@@ -45,10 +45,12 @@ endfunction()
 set(EMBEDDED_ASSETS "")
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/assets/JetBrainsMono-Regular.ttf" kJetBrainsMonoTtf          EmbeddedJetBrainsMono)
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/assets/Nunito-SemiBold.ttf"       kNunitoTtf                 EmbeddedNunito)
-embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/assets/Fredoka-Medium.ttf"        kUiFontTtf                 EmbeddedUiFont)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/assets/Rubik-Medium.ttf"		   kUiFontTtf				  EmbeddedUiFont)
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/cpp_core.pack.json"         kDefaultCppPackJson        EmbeddedCppPack)
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/raylib.pack.json"           kDefaultRaylibPackJson     EmbeddedRaylibPack)
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/easy_raylib.pack.json"	   kDefaultEasyRaylibPackJson EmbeddedEasyRaylibPack)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/languages/en.json"				   kDefaultLangEnJson		  EmbeddedLangEn)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/languages/ru.json"				   kDefaultLangRuJson		  EmbeddedLangRu)
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/block_sdf.vert"           kBlockSdfVertSource        EmbeddedBlockSdfVert)
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/block_sdf.frag"           kBlockSdfFragSource        EmbeddedBlockSdfFrag)
 
@@ -133,6 +135,8 @@ add_executable (CuteeBlocks
 	"src/editor/Editor.h"
 	"src/editor/CuteeTheme.cpp"
 	"src/editor/CuteeTheme.h"
+	"src/editor/Localization.cpp"
+	"src/editor/Localization.h"
 	"src/editor/Settings.cpp"
 	"src/editor/Settings.h"
 	"src/editor/ProjectIO.cpp"
