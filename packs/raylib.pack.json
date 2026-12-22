@@ -2638,7 +2638,7 @@
 
     {
       "id": "raylib.val_color",
-      "category": "Values - Colors & Vectors",
+      "category": "Values - Colors",
       "kind": "reporter",
       "returnType": "color",
       "order": 1000,
@@ -2659,7 +2659,7 @@
     },
     {
       "id": "raylib.val_color_hsv",
-      "category": "Values - Colors & Vectors",
+      "category": "Values - Colors",
       "kind": "reporter",
       "returnType": "color",
       "order": 1005,
@@ -2688,7 +2688,7 @@
     },
     {
       "id": "raylib.val_color_fade",
-      "category": "Values - Colors & Vectors",
+      "category": "Values - Colors",
       "kind": "reporter",
       "returnType": "color",
       "order": 1010,
@@ -2713,7 +2713,7 @@
     },
     {
       "id": "raylib.val_vec2",
-      "category": "Values - Colors & Vectors",
+      "category": "Values - Vectors",
       "kind": "reporter",
       "returnType": "vec2",
       "easyHidden": true,

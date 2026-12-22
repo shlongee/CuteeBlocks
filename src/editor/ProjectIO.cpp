@@ -36,7 +36,7 @@ static void resetEditorForProjectSwitch(EditorState& state)
     state.blocks.clear();
     state.zOrder.clear();
     state.nextId = 0;
-    state.tabs = { { 0, "Main", 0.0f, 0.0f, 1.0f } };
+    state.tabs = { { 0, tr(state, "tab.main", "Main"), 0.0f, 0.0f, 1.0f } };
     state.activeTabId = 0;
     state.nextTabId = 1;
     state.renamingTabId = -1;
@@ -556,7 +556,7 @@ void createNewBlankProject(EditorState& state)
     rebuildCodeCacheIfNeeded(state);
 
     state.currentProjectPath.clear();
-    state.projectDisplayName = "Untitled";
+    state.projectDisplayName = tr(state, "project.untitled", "Untitled");
     state.projectDirty = false;
     state.welcomeModalOpen = false;
     state.suppressDirtyTracking = false;
@@ -577,7 +577,7 @@ void loadStarterMiniGameProject(EditorState& state)
     rebuildCodeCacheIfNeeded(state);
 
     state.currentProjectPath.clear();
-    state.projectDisplayName = "Starter Mini-Game";
+    state.projectDisplayName = tr(state, "project.starter_name", "Starter Game");
     state.projectDirty = false;
     state.welcomeModalOpen = false;
     state.suppressDirtyTracking = false;

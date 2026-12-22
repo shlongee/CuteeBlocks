@@ -92,6 +92,8 @@ void loadAppSettings(EditorState& state)
     state.theme.colors = makeTwilightDarkColors();
     state.languageId = "en";
     state.firstLaunchDone = false;
+    state.activeSavedThemePath.clear();
+    state.activeSavedThemeModified = false;
 
     filesystem::path settingsPath = findAppRootDir() / "settings.json";
     std::error_code ec;
@@ -147,7 +149,10 @@ void loadAppSettings(EditorState& state)
         state.settingsColorsScrollY  = std::max(0.0f, doc.value("settingsColorsScrollY",  0.0f));
 
         if (doc.contains("themePreset") && doc["themePreset"].is_string())
+        {
             state.theme.preset = stringToPreset(doc["themePreset"].get<std::string>());
+            state.activeSavedThemePath = doc.value("activeSavedThemePath", std::string(""));
+        }
 
         if (state.theme.preset == ThemePreset::CuteeLight)
             state.theme.colors = makeCuteeLightColors();
@@ -161,6 +166,7 @@ void loadAppSettings(EditorState& state)
     {
         SDL_Log("Failed to parse settings.json: %s", ex.what());
     }
+    refreshSavedThemesList(state);
 }
 
 bool saveAppSettings(const EditorState& state)
@@ -168,18 +174,19 @@ bool saveAppSettings(const EditorState& state)
     filesystem::path settingsPath = findAppRootDir() / "settings.json";
 
     json doc = json::object();
-    doc["mouseInputsEnabled"] = state.mouseInputsEnabled;
-    doc["maxBlockUndoSteps"]  = state.maxBlockUndoSteps;
-    doc["maxTextUndoSteps"]   = state.maxTextUndoSteps;
-    doc["showCanvasGrid"]     = state.showCanvasGrid;
-    doc["editorMode"]         = (state.editorMode == EditorMode::Easy) ? "easy" : "real";
-    doc["templateScale"]      = state.templateScale;
-    doc["codeFontSize"]       = state.codeFontSize;
-    doc["tutorialCompleted"]  = state.tutorialCompleted;
-    doc["lastProjectPath"]    = state.lastProjectPath;
-    doc["themePreset"]        = presetToString(state.theme.preset);
-    doc["languageId"]         = state.languageId;
-    doc["firstLaunchDone"]    = state.firstLaunchDone;
+    doc["mouseInputsEnabled"]   = state.mouseInputsEnabled;
+    doc["maxBlockUndoSteps"]    = state.maxBlockUndoSteps;
+    doc["maxTextUndoSteps"]     = state.maxTextUndoSteps;
+    doc["showCanvasGrid"]       = state.showCanvasGrid;
+    doc["editorMode"]           = (state.editorMode == EditorMode::Easy) ? "easy" : "real";
+    doc["templateScale"]        = state.templateScale;
+    doc["codeFontSize"]         = state.codeFontSize;
+    doc["tutorialCompleted"]    = state.tutorialCompleted;
+    doc["lastProjectPath"]      = state.lastProjectPath;
+    doc["themePreset"]          = presetToString(state.theme.preset);
+    doc["activeSavedThemePath"] = state.activeSavedThemePath;
+    doc["languageId"]           = state.languageId;
+    doc["firstLaunchDone"]      = state.firstLaunchDone;
 
     if (state.hasSavedWindowPlacement)
     {
@@ -215,6 +222,81 @@ bool saveAppSettings(const EditorState& state)
 #pragma endregion
 
 #pragma region Shareable Theme Files & Native Dialogs
+
+void refreshSavedThemesList(EditorState& state)
+{
+    state.savedThemes.clear();
+    filesystem::path themesDir = findAppRootDir() / "Themes";
+    std::error_code ec;
+    if (!filesystem::is_directory(themesDir, ec))
+        return;
+
+    std::vector<filesystem::path> files;
+    for (const auto& entry : filesystem::directory_iterator(themesDir, ec))
+    {
+        if (entry.is_regular_file(ec) && entry.path().extension() == ".json")
+            files.push_back(entry.path());
+    }
+    std::sort(files.begin(), files.end());
+
+    for (const filesystem::path& fp : files)
+    {
+        std::ifstream in(fp, std::ios::binary);
+        if (!in) continue;
+        try
+        {
+            std::ostringstream ss;
+            ss << in.rdbuf();
+            json doc = json::parse(ss.str());
+            if (!doc.is_object() || !doc.contains("colors") || !doc["colors"].is_object())
+                continue;
+
+            SavedThemeEntry entry;
+            entry.name = toUtf8(fp.stem());
+            entry.filePath = toUtf8(fp);
+            std::string baseStr = doc.value("basePreset", std::string("twilight_dark"));
+            entry.basePreset = (baseStr == "cutee_light") ? ThemePreset::CuteeLight : ThemePreset::TwilightDark;
+            entry.colors = (entry.basePreset == ThemePreset::CuteeLight) ? makeCuteeLightColors() : makeTwilightDarkColors();
+            applyColorsFromJsonObject(doc["colors"], entry.colors);
+            state.savedThemes.push_back(std::move(entry));
+        }
+        catch (...) {}
+    }
+}
+
+bool saveThemeOverwriteActive(EditorState& state, std::string& outError)
+{
+    if (state.activeSavedThemePath.empty())
+    {
+        outError = "No active saved theme selected :c";
+        return false;
+    }
+
+    if (!exportThemeToFile(state, state.activeSavedThemePath, outError))
+        return false;
+
+    state.activeSavedThemeModified = false;
+    refreshSavedThemesList(state);
+    saveAppSettings(state);
+    return true;
+}
+
+bool revertActiveSavedTheme(EditorState& state, std::string& outError)
+{
+    if (state.activeSavedThemePath.empty())
+    {
+        outError = "No active saved theme selected :c";
+        return false;
+    }
+
+    if (!importThemeFromFile(state, state.activeSavedThemePath, outError))
+        return false;
+
+    state.activeSavedThemeModified = false;
+    refreshSavedThemesList(state);
+    saveAppSettings(state);
+    return true;
+}
 
 bool exportThemeToFile(const EditorState& state, const std::string& filePath, std::string& outError)
 {
@@ -359,6 +441,9 @@ void pollThemeDialogs(EditorState& state)
             state.buildStatusText      = "Loaded custom theme! :D";
             state.buildStatusError     = false;
             state.buildStatusTimestamp = SDL_GetTicks();
+            state.activeSavedThemePath = path;
+            state.activeSavedThemeModified = false;
+            refreshSavedThemesList(state);
         }
         else
         {
@@ -375,6 +460,13 @@ void pollThemeDialogs(EditorState& state)
             state.buildStatusText      = "Exported theme! :D";
             state.buildStatusError     = false;
             state.buildStatusTimestamp = SDL_GetTicks();
+            filesystem::path savedPath = fromUtf8(path.c_str());
+            if (savedPath.extension().empty())
+                savedPath.replace_extension(".json");
+            state.activeSavedThemePath = toUtf8(savedPath);
+            state.activeSavedThemeModified = false;
+            refreshSavedThemesList(state);
+            saveAppSettings(state);
         }
         else
         {

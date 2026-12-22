@@ -1,0 +1,4 @@
+root = true
+
+[*.{json,cpp,h,frag,vert,md,txt}]
+charset = utf-8

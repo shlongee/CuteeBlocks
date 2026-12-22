@@ -1,4 +1,5 @@
 {
+  "activeSavedThemePath": "",
   "codeFontSize": 21.0,
   "editorMode": "real",
   "firstLaunchDone": true,
@@ -8,19 +9,19 @@
   "maxTextUndoSteps": 50,
   "mouseInputsEnabled": true,
   "settingsActiveTab": 0,
-  "settingsColorsScrollY": 1800.0,
+  "settingsColorsScrollY": 2513.0,
   "settingsGeneralScrollY": 0.0,
   "settingsWinH": 350.0,
-  "settingsWinW": 750.0,
-  "settingsWinX": 756.0,
-  "settingsWinY": 23.0,
+  "settingsWinW": 814.0,
+  "settingsWinX": 791.0,
+  "settingsWinY": 30.0,
   "showCanvasGrid": true,
   "templateScale": 1.0,
   "themePreset": "twilight_dark",
   "tutorialCompleted": true,
-  "windowH": 458,
+  "windowH": 449,
   "windowMaximized": false,
   "windowW": 1808,
-  "windowX": -48,
-  "windowY": 397
+  "windowX": 50,
+  "windowY": 553
 }

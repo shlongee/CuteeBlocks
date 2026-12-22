@@ -550,6 +550,37 @@ void applyCompilerErrorMarkers(EditorState& state, const std::string& fullLog)
     }
 }
 
+static std::string translateCommonCompilerError(const EditorState& state, const std::string& rawStatus)
+{
+    std::string lineNum = "?";
+    size_t linePos = rawStatus.find("Line ");
+    if (linePos != std::string::npos)
+    {
+        size_t colon = rawStatus.find(':', linePos + 5);
+        if (colon != std::string::npos)
+            lineNum = rawStatus.substr(linePos + 5, colon - (linePos + 5));
+    }
+
+    auto extractQuoted = [](const std::string& s) -> std::string {
+        size_t q1 = s.find('\'');
+        size_t q2 = (q1 != std::string::npos) ? s.find('\'', q1 + 1) : std::string::npos;
+        return (q1 != std::string::npos && q2 != std::string::npos) ? s.substr(q1 + 1, q2 - q1 - 1) : "";
+    };
+
+    if (rawStatus.find("was not declared in this scope") != std::string::npos)
+        return buildBlockCode(tr(state, "gcc.undeclared", "Line {}: '{}' was not declared"), { lineNum, extractQuoted(rawStatus) });
+    if (rawStatus.find("redeclaration of") != std::string::npos)
+        return buildBlockCode(tr(state, "gcc.redeclared", "Line {}: '{}' is already declared"), { lineNum, extractQuoted(rawStatus) });
+    if (rawStatus.find("expected ';'") != std::string::npos)
+        return buildBlockCode(tr(state, "gcc.expected_semi", "Line {}: Missing ';' or syntax typo!"), { lineNum });
+    if (rawStatus.find("cannot convert") != std::string::npos)
+        return buildBlockCode(tr(state, "gcc.cannot_convert", "Line {}: Incompatible value types!"), { lineNum });
+    if (rawStatus.find("no matching function") != std::string::npos)
+        return buildBlockCode(tr(state, "gcc.no_match_fn", "Line {}: Wrong arguments passed to a function!"), { lineNum });
+
+    return rawStatus;
+}
+
 void triggerBuildAndRun(EditorState& state)
 {
     std::vector<std::string> usedPackIds = collectUsedPackIds(state);
@@ -585,7 +616,9 @@ void triggerBuildAndRun(EditorState& state)
     config.windowedApp  = requirements.windowedApp;
 
     BuildResult result = buildAndRunCpp(config, state.runningGameProcess);
-    state.buildStatusText      = result.statusText;
+    state.buildStatusText = result.success
+        ? result.statusText
+        : translateCommonCompilerError(state, result.statusText);
     state.buildStatusError     = !result.success;
     state.buildStatusFullLog   = result.fullLog;
     state.buildStatusTimestamp = SDL_GetTicks();

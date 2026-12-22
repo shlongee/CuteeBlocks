@@ -89,9 +89,52 @@ void markCodeNeedToUpdate(EditorState& state)
 
 const std::string& getBlockDisplayFormat(const EditorState& state, const Block& b)
 {
-    if (state.editorMode == EditorMode::Easy && !b.easyFormat.empty())
-        return b.easyFormat;
+    if (state.editorMode == EditorMode::Easy)
+    {
+        if (const LocalizedBlockText* loc = findLocalizedBlock(state, b.templateId);
+            loc && !loc->easyFormat.empty())
+        {
+            return loc->easyFormat;
+        }
+        if (!b.easyFormat.empty())
+            return b.easyFormat;
+    }
     return b.codeFormat;
+}
+
+const std::string& getActiveTemplateFormat(const EditorState& state, const BlockTemplate& tmplt)
+{
+    if (state.editorMode == EditorMode::Easy)
+    {
+        if (const LocalizedBlockText* loc = findLocalizedBlock(state, tmplt.id);
+            loc && !loc->easyFormat.empty())
+        {
+            return loc->easyFormat;
+        }
+        if (!tmplt.easyFormat.empty())
+            return tmplt.easyFormat;
+    }
+    return tmplt.codeFormat;
+}
+
+const std::string& getActiveBlockInfo(const EditorState& state, const Block& b)
+{
+    if (const LocalizedBlockText* loc = findLocalizedBlock(state, b.templateId);
+        loc && !loc->info.empty())
+    {
+        return loc->info;
+    }
+    return b.info;
+}
+
+const std::string& getActiveTemplateInfo(const EditorState& state, const BlockTemplate& tmplt)
+{
+    if (const LocalizedBlockText* loc = findLocalizedBlock(state, tmplt.id);
+        loc && !loc->info.empty())
+    {
+        return loc->info;
+    }
+    return tmplt.info;
 }
 
 std::string getSlotPreviewText(const EditorState& state, const Block& b, int slotIndex)
@@ -2128,6 +2171,13 @@ static void gatherEnclosingScopeVars(
     }
 }
 
+static std::string trWarn(const EditorState& state, const char* key, const char* fallback,
+    const std::vector<std::string>& args = {})
+{
+    const char* fmt = tr(state, key, fallback);
+    return args.empty() ? std::string(fmt) : buildBlockCode(fmt, args);
+}
+
 void rebuildDynamicSymbolsAndWarnings(EditorState& state)
 {
     state.dynamicSymbols.clear();
@@ -2165,7 +2215,7 @@ void rebuildDynamicSymbolsAndWarnings(EditorState& state)
             if (!funcName.empty())
             {
                 if (!isValidCppIdentifier(funcName))
-                    b->warningText = "Invalid C++ function name '" + funcName + "'!";
+                    b->warningText = trWarn(state, "warn.invalid_func_name", "Invalid C++ function name '{}'!", { funcName });
 
                 DynamicSymbolItem item;
                 item.name = funcName;
@@ -2266,7 +2316,7 @@ void rebuildDynamicSymbolsAndWarnings(EditorState& state)
         if (!varName.empty())
         {
             if (!isValidCppIdentifier(varName))
-                b->warningText = "Invalid C++ variable name '" + varName + "' (use letters, numbers, underscores, and don't start with a digit)!";
+                b->warningText = trWarn(state, "warn.invalid_var_name", "Invalid C++ variable name '{}'!", { varName });
 
             knownVarNames.insert(varName);
             varTypeMap[varName] = vt;
@@ -2275,7 +2325,7 @@ void rebuildDynamicSymbolsAndWarnings(EditorState& state)
 
             std::string scopeKey = std::to_string(b->tabId) + ":" + std::to_string(findRootId(state, b->id)) + ":" + varName;
             if (++scopeDeclCounts[scopeKey] > 1 && b->warningText.empty())
-                b->warningText = "Duplicate variable '" + varName + "' in the same stack! Rename one to avoid a C++ error.";
+                b->warningText = trWarn(state, "warn.duplicate_var", "Duplicate variable '{}' in the same stack!", { varName });
 
             DynamicSymbolItem item;
             item.name = varName;
@@ -2359,22 +2409,33 @@ void rebuildDynamicSymbolsAndWarnings(EditorState& state)
                 if (const Block* rep = findBlock(state, slot.reporterBlockId))
                 {
                     if (!areValueTypesCompatible(slot.expectedType, slot.expectedTypeName,
-                                                 rep->returnType, rep->returnTypeName))
+                        rep->returnType, rep->returnTypeName))
                     {
-                        b->warningText = "Type mismatch: '" + rep->label + "' doesn't match the expected slot type!";
+                        b->warningText = trWarn(state, "warn.type_mismatch", "Type mismatch: '{}' doesn't match the expected slot type!", { rep->label });
                         break;
                     }
                 }
                 continue;
             }
 
-            if (slot.expectedType != ValueType::Number || slot.reporterBlockId != -1 || !slot.acceptsReporter)
+            if (slot.expectedType == ValueType::Bool && slot.acceptsReporter)
+            {
+                const std::string& val = slot.literal;
+                if (val != "true" && val != "false" && isValidNumericLiteral(val))
+                {
+                    b->warningText = trWarn(state, "warn.bool_number",
+                        "Heads up: assigning a number to bool converts 0 to false and anything else to true. Prefer true or false!");
+                    break;
+                }
+            }
+
+            if (slot.expectedType != ValueType::Number || !slot.acceptsReporter)
                 continue;
 
             const std::string& val = slot.literal;
             if (val.empty())
             {
-                b->warningText = "Empty number value! Type a number or pick a variable.";
+                b->warningText = trWarn(state, "warn.empty_number", "Empty number value!");
                 break;
             }
             if (isValidNumericLiteral(val))
@@ -2391,13 +2452,13 @@ void rebuildDynamicSymbolsAndWarnings(EditorState& state)
             {
                 if (itType->second != ValueType::Number && itType->second != ValueType::Bool && itType->second != ValueType::Any)
                 {
-                    b->warningText = "'" + val + "' is not a number and cannot be used in a number slot!";
+                    b->warningText = trWarn(state, "warn.not_a_number", "'{}' is not a number!", { val });
                     break;
                 }
             }
             else
             {
-                b->warningText = "Invalid number '" + val + "' (not a valid number or declared variable)!";
+                b->warningText = trWarn(state, "warn.invalid_number", "Invalid number '{}'!", { val });
                 break;
             }
         }
@@ -2405,20 +2466,16 @@ void rebuildDynamicSymbolsAndWarnings(EditorState& state)
             continue;
 
         if (b->templateId == "cpp.var_int" && b->slots.size() >= 2 && slotProducesDecimal(state, b->slots[1], scopedNums))
-        {
-            b->warningText = "Precision warning: decimal value assigned to whole-number (int) '" + b->slots[0].literal + "' will lose its decimals!";
-        }
+            b->warningText = trWarn(state, "warn.precision_int_var", "Precision warning: decimal value assigned to int '{}'!", { b->slots[0].literal });
         else if ((b->templateId == "cpp.var_typed" || b->templateId == "cpp.global_var") &&
             b->slots.size() >= 3 && cleanTypeName(b->slots[0].literal) == "int" &&
             slotProducesDecimal(state, b->slots[2], scopedNums))
-        {
-            b->warningText = "Precision warning: decimal value assigned to whole-number (int) '" + b->slots[1].literal + "' will lose its decimals!";
-        }
+            b->warningText = trWarn(state, "warn.precision_int_var", "Precision warning: decimal value assigned to int '{}'!", { b->slots[1].literal });
         else if (b->templateId == "cpp.assign" && b->slots.size() >= 2)
         {
             auto it = scopedNums.find(b->slots[0].literal);
             if (it != scopedNums.end() && it->second == NumericKind::Int && slotProducesDecimal(state, b->slots[1], scopedNums))
-                b->warningText = "Precision warning: assigning a decimal into int '" + b->slots[0].literal + "' drops the fractional part!";
+                b->warningText = trWarn(state, "warn.precision_int_assign", "Precision warning: decimal into int '{}'!", { b->slots[0].literal });
         }
         else if (b->templateId == "cpp.compound_assign" && b->slots.size() >= 3)
         {
@@ -2426,9 +2483,7 @@ void rebuildDynamicSymbolsAndWarnings(EditorState& state)
             if (it != scopedNums.end() && it->second == NumericKind::Int &&
                 (b->slots[1].literal == "=" || b->slots[1].literal == "+=" || b->slots[1].literal == "-=") &&
                 slotProducesDecimal(state, b->slots[2], scopedNums))
-            {
-                b->warningText = "Precision warning: storing a decimal into int '" + b->slots[0].literal + "' drops the fractional part!";
-            }
+                b->warningText = trWarn(state, "warn.precision_int_assign", "Precision warning: decimal into int '{}'!", { b->slots[0].literal });
         }
         else if (b->kind == BlockKind::Reporter && b->slots.size() >= 3)
         {
@@ -2436,24 +2491,19 @@ void rebuildDynamicSymbolsAndWarnings(EditorState& state)
             if (op == "/" &&
                 slotProducesWholeNumber(state, b->slots[0], scopedNums) &&
                 slotProducesWholeNumber(state, b->slots[2], scopedNums))
-            {
-                b->warningText = "Whole-number division drops decimals (e.g. 5 / 2 == 2). Use a decimal like 2.0 to keep fractions!";
-            }
+                b->warningText = trWarn(state, "warn.int_division", "Whole-number division drops decimals!");
             else if (op == "%" &&
                 (slotProducesDecimal(state, b->slots[0], scopedNums) ||
                     slotProducesDecimal(state, b->slots[2], scopedNums)))
-            {
-                b->warningText = "Modulo (%) only works on whole numbers (int) in C++!";
-            }
+                b->warningText = trWarn(state, "warn.float_modulo", "Modulo (%) only works on whole numbers (int)!");
         }
         else if (b->templateId == "builtin.var_get" && !b->slots.empty())
         {
             const std::string& vName = b->slots[0].literal;
             if (!vName.empty() && !scopedNames.contains(vName))
-                b->warningText = "Variable '" + vName + "' isn't declared yet.";
+                b->warningText = trWarn(state, "warn.undeclared_var", "Variable '{}' isn't declared yet.", { vName });
         }
     }
-
     state.dynamicSymbolsDirty = false;
 }
 
@@ -2524,7 +2574,17 @@ int createScriptTab(EditorState& state, const std::string& name)
     int newId = state.nextTabId++;
     std::string finalName = name;
     if (finalName.empty())
-        finalName = "Script " + std::to_string(state.tabs.size() + 1);
+    {
+        std::string prefix = tr(state, "tab.default_prefix", "Script");
+        std::unordered_set<std::string> usedNames;
+        for (const ScriptTab& tab : state.tabs)
+            usedNames.insert(tab.name);
+
+        int num = 1;
+        while (usedNames.contains(prefix + " " + std::to_string(num)))
+            num++;
+        finalName = prefix + " " + std::to_string(num);
+    }
 
     state.tabs.push_back({ newId, finalName, 0.0f, 0.0f, 1.0f });
     switchActiveTab(state, newId);
@@ -2555,7 +2615,7 @@ int duplicateScriptTab(EditorState& state, int sourceTabId)
     pushCurrentUndoSnapshot(state);
     syncActiveTabCamera(state);
 
-    std::string newName = sourceTab->name + " Copy";
+    std::string newName = sourceTab->name + " " + tr(state, "tab.copy_suffix", "Copy");
     float copyCamX = sourceTab->camX;
     float copyCamY = sourceTab->camY;
     float copyZoom = sourceTab->zoom;

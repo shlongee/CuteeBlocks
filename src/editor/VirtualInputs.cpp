@@ -192,14 +192,14 @@ static std::vector<std::string> filterChipsForQuery(const std::vector<std::strin
     return prefixMatches;
 }
 
-static const char* getChipHeaderLabel(const FieldSpec& field)
+static const char* getChipHeaderLabel(const FieldSpec& field, const VirtualInputStrings& str)
 {
-    if (field.suggest == "funcs")   return "Funcs:";
-    if (field.suggest == "types")   return "Types:";
-    if (field.suggest == "lists")   return "Lists:";
-    if (field.suggest == "structs") return "Structs:";
-    if (field.suggest == "colors")  return "Colors:";
-    return "Vars:";
+    if (field.suggest == "funcs")   return str.funcs;
+    if (field.suggest == "types")   return str.types;
+    if (field.suggest == "lists")   return str.lists;
+    if (field.suggest == "structs") return str.structs;
+    if (field.suggest == "colors")  return str.colors;
+    return str.vars;
 }
 
 static void pushTextUndoSnapshot(FieldPopupState& popup, const std::string& value, int maxUndoSteps)
@@ -753,8 +753,34 @@ static std::string formatRaylibColorLiteral(const float rgba[4])
         std::to_string(b) + ", " + std::to_string(a) + " }";
 }
 
+static void splitDropdownLabel(const std::string& raw, std::string& outMain, std::string& outDesc)
+{
+    outMain = raw;
+    outDesc.clear();
+
+    // Split at 2+ consecutive spaces (e.g. "int         (whole number)" or "+=  Add by")
+    size_t dblSpace = raw.find("  ");
+    if (dblSpace != std::string::npos)
+    {
+        outMain = raw.substr(0, dblSpace);
+        size_t descStart = dblSpace;
+        while (descStart < raw.size() && raw[descStart] == ' ')
+            descStart++;
+        outDesc = raw.substr(descStart);
+        return;
+    }
+
+    // Fallback: split right before " (" if present
+    size_t paren = raw.find(" (");
+    if (paren != std::string::npos)
+    {
+        outMain = raw.substr(0, paren);
+        outDesc = raw.substr(paren + 1);
+    }
+}
+
 static bool drawDropdownContent(FieldPopupState& popup, const FieldSpec& field, std::string& value,
-    const CuteeColors& colors, int maxUndoSteps, bool& outValueEdited)
+    const CuteeColors& colors, int maxUndoSteps, const VirtualInputStrings& str, bool& outValueEdited)
 {
     bool keepOpen = true;
     float s = ImGui::GetStyle().FontScaleDpi;
@@ -767,10 +793,44 @@ static bool drawDropdownContent(FieldPopupState& popup, const FieldSpec& field, 
     bool hasSwatches = std::any_of(field.options.begin(), field.options.end(),
         [](const DropdownOption& o) { return o.hasSwatch; });
 
-    ImGui::TextColored(colors.accent, "%s", field.label.empty() ? "Choose Option" : field.label.c_str());
-    float switchW = ImGui::CalcTextSize("Custom").x + 16.0f * s;
-    ImGui::SameLine(std::max(140.0f * s, 250.0f * s - switchW));
-    if (ImGui::SmallButton("Custom"))
+    // Pre-filter and measure exact widths so popup hugs its contents cleanly!
+    struct FilteredOpt { int idx; std::string main; std::string desc; };
+    std::vector<FilteredOpt> visibleOpts;
+    float rowH = ImGui::GetFrameHeight();
+    float swatchSq = rowH - 8.0f * s;
+    float swatchReserve = hasSwatches ? (swatchSq + 8.0f * s) : 0.0f;
+    float leftPad = 10.0f * s;
+    float colGap = 16.0f * s;
+    float rightPad = 14.0f * s;
+    float maxMainW = 0.0f;
+    float maxDescW = 0.0f;
+
+    for (int i = 0; i < int(field.options.size()); i++)
+    {
+        const DropdownOption& opt = field.options[i];
+        if (!containsIgnoreCase(opt.label, popup.searchFilter) &&
+            !containsIgnoreCase(opt.value, popup.searchFilter))
+            continue;
+
+        FilteredOpt fo;
+        fo.idx = i;
+        splitDropdownLabel(opt.label, fo.main, fo.desc);
+        maxMainW = std::max(maxMainW, ImGui::CalcTextSize(fo.main.c_str()).x);
+        if (!fo.desc.empty())
+            maxDescW = std::max(maxDescW, ImGui::CalcTextSize(fo.desc.c_str()).x);
+        visibleOpts.push_back(std::move(fo));
+    }
+
+    const char* titleTxt = field.label.empty() ? str.chooseOption : field.label.c_str();
+    float headerMinW = ImGui::CalcTextSize(titleTxt).x + ImGui::CalcTextSize(str.custom).x + 36.0f * s;
+    float contentW = leftPad + swatchReserve + maxMainW + (maxDescW > 0.0f ? (colGap + maxDescW) : 0.0f) + rightPad;
+    float minPopupW = (colorPickerMode && hasSwatches) ? (260.0f * s) : (180.0f * s);
+    float popupW = std::clamp(std::max(contentW, headerMinW), minPopupW, 440.0f * s);
+
+    ImGui::TextColored(colors.accent, "%s", titleTxt);
+    float switchW = ImGui::CalcTextSize(str.custom).x + 16.0f * s;
+    ImGui::SameLine(popupW - switchW + ImGui::GetStyle().WindowPadding.x);
+    if (ImGui::SmallButton(str.custom))
     {
         colorPickerMode = false;
         popup.forceKeyboard = true;
@@ -779,13 +839,14 @@ static bool drawDropdownContent(FieldPopupState& popup, const FieldSpec& field, 
 
     if (colorPickerMode && hasSwatches)
     {
-        ImGui::SetNextItemWidth(250.0f * s);
+        ImGui::SetNextItemWidth(popupW);
         ImGui::ColorPicker4("##CustomRaylibColor", pickedRgba,
             ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_DisplayRGB | ImGuiColorEditFlags_DisplayHex);
 
+        float halfW = (popupW - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
         ImGui::PushStyleColor(ImGuiCol_Button, colors.okButton);
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, colors.okButtonHovered);
-        if (ImGui::Button("Apply Color", ImVec2(140.0f * s, 28.0f * s)))
+        if (ImGui::Button(str.applyColor, ImVec2(halfW, 28.0f * s)))
         {
             replaceAllText(popup, value, formatRaylibColorLiteral(pickedRgba), maxUndoSteps, outValueEdited);
             colorPickerMode = false;
@@ -794,7 +855,7 @@ static bool drawDropdownContent(FieldPopupState& popup, const FieldSpec& field, 
         ImGui::PopStyleColor(2);
 
         ImGui::SameLine();
-        if (ImGui::Button("Back", ImVec2(102.0f * s, 28.0f * s)))
+        if (ImGui::Button(str.back, ImVec2(halfW, 28.0f * s)))
             colorPickerMode = false;
 
         return keepOpen;
@@ -802,7 +863,7 @@ static bool drawDropdownContent(FieldPopupState& popup, const FieldSpec& field, 
 
     if (hasSwatches)
     {
-        if (ImGui::Button("Custom Color Picker...", ImVec2(250.0f * s, 0.0f)))
+        if (ImGui::Button(str.colorPicker, ImVec2(popupW, 0.0f)))
         {
             if (!parseColorLiteralRgba(value, pickedRgba))
             {
@@ -822,59 +883,69 @@ static bool drawDropdownContent(FieldPopupState& popup, const FieldSpec& field, 
         }
     }
 
-    ImGui::SetNextItemWidth(250.0f * s);
-    ImGui::InputTextWithHint("##DropdownSearch", "Filter...", &popup.searchFilter);
+    // Only show search bar when there are > 6 options (keeps compact dropdowns like Type / Ops super sleek!)
+    if (field.options.size() > 6 || !popup.searchFilter.empty())
+    {
+        ImGui::SetNextItemWidth(popupW);
+        ImGui::InputTextWithHint("##DropdownSearch", str.filter, &popup.searchFilter);
+    }
 
-    float scrollH = std::min(240.0f * s, std::max(72.0f * s, float(field.options.size()) * 32.0f * s + 8.0f * s));
-    ImGui::BeginChild("##DropdownScroll", ImVec2(250.0f * s, scrollH), false);
+    float itemStep = rowH + 2.0f * s;
+    float desiredH = float(visibleOpts.size()) * itemStep + 4.0f * s;
+    float scrollH = std::min(260.0f * s, std::max(rowH + 4.0f * s, desiredH));
+    float scrollW = popupW + ((desiredH > 260.0f * s) ? ImGui::GetStyle().ScrollbarSize : 0.0f);
+
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 2.0f * s));
+    ImGui::BeginChild("##DropdownScroll", ImVec2(scrollW, scrollH), false);
     ImDrawList* dl = ImGui::GetWindowDrawList();
 
-    for (int optIdx = 0; optIdx < int(field.options.size()); optIdx++)
+    for (const FilteredOpt& fo : visibleOpts)
     {
-        const DropdownOption& opt = field.options[optIdx];
-
-        if (!containsIgnoreCase(opt.label, popup.searchFilter) &&
-            !containsIgnoreCase(opt.value, popup.searchFilter))
-            continue;
-
-        ImGui::PushID(optIdx);
+        const DropdownOption& opt = field.options[fo.idx];
+        ImGui::PushID(fo.idx);
 
         bool selected = (value == opt.value);
         if (selected)
             ImGui::PushStyleColor(ImGuiCol_Header, colors.frameHovered);
 
-        if (opt.hasSwatch)
-        {
-            ImVec2 pos = ImGui::GetCursorScreenPos();
-            float rowH = ImGui::GetFrameHeight();
-            float sq = rowH - 8.0f * s;
-            ImGui::Dummy(ImVec2(sq + 4.0f * s, rowH));
-            dl->AddRectFilled(
-                ImVec2(pos.x + 2.0f * s, pos.y + 4.0f * s),
-                ImVec2(pos.x + 2.0f * s + sq, pos.y + 4.0f * s + sq),
-                IM_COL32(opt.swatch.r, opt.swatch.g, opt.swatch.b, opt.swatch.a), 3.0f
-            );
-            dl->AddRect(
-                ImVec2(pos.x + 2.0f * s, pos.y + 4.0f * s),
-                ImVec2(pos.x + 2.0f * s + sq, pos.y + 4.0f * s + sq),
-                vec4ToU32(colors.textPrimary), 3.0f
-            );
-            ImGui::SameLine();
-        }
-
-        if (ImGui::Selectable(opt.label.c_str(), selected))
+        ImVec2 rowMin = ImGui::GetCursorScreenPos();
+        if (ImGui::Selectable("##OptRow", selected, ImGuiSelectableFlags_None, ImVec2(0.0f, rowH)))
         {
             replaceAllText(popup, value, opt.value, maxUndoSteps, outValueEdited);
             keepOpen = false;
         }
-
         if (selected)
             ImGui::PopStyleColor();
+
+        float textY = rowMin.y + (rowH - ImGui::GetTextLineHeight()) * 0.5f;
+        if (opt.hasSwatch)
+        {
+            dl->AddRectFilled(
+                ImVec2(rowMin.x + leftPad, rowMin.y + 4.0f * s),
+                ImVec2(rowMin.x + leftPad + swatchSq, rowMin.y + 4.0f * s + swatchSq),
+                IM_COL32(opt.swatch.r, opt.swatch.g, opt.swatch.b, opt.swatch.a), 3.0f
+            );
+            dl->AddRect(
+                ImVec2(rowMin.x + leftPad, rowMin.y + 4.0f * s),
+                ImVec2(rowMin.x + leftPad + swatchSq, rowMin.y + 4.0f * s + swatchSq),
+                vec4ToU32(colors.textPrimary), 3.0f
+            );
+        }
+
+        float mainX = rowMin.x + leftPad + swatchReserve;
+        dl->AddText(ImVec2(mainX, textY), vec4ToU32(colors.textPrimary), fo.main.c_str());
+
+        if (!fo.desc.empty())
+        {
+            float descX = mainX + maxMainW + colGap;
+            dl->AddText(ImVec2(descX, textY), vec4ToU32(colors.textDisabled), fo.desc.c_str());
+        }
 
         ImGui::PopID();
     }
 
     ImGui::EndChild();
+    ImGui::PopStyleVar();
     return keepOpen;
 }
 
@@ -883,12 +954,13 @@ static bool drawDropdownContent(FieldPopupState& popup, const FieldSpec& field, 
 #pragma region Calculator Keypad (Numbers + Quick Vars)
 
 static bool drawCalculatorKeypad(FieldPopupState& popup, const FieldSpec& field, std::string& value,
-    const CuteeColors& colors, int maxUndoSteps, const std::vector<std::string>& declaredVars, bool& outValueEdited)
+    const CuteeColors& colors, int maxUndoSteps, const std::vector<std::string>& declaredVars,
+    const VirtualInputStrings& str, bool& outValueEdited)
 {
     bool keepOpen = true;
     float s = ImGui::GetStyle().FontScaleDpi;
 
-    ImGui::TextColored(colors.accent, "%s", field.label.empty() ? "Number" : field.label.c_str());
+    ImGui::TextColored(colors.accent, "%s", field.label.empty() ? str.number : field.label.c_str());
     float abcW = ImGui::CalcTextSize("abc").x + 16.0f * s;
     ImGui::SameLine(std::max(140.0f * s, 196.0f * s - abcW));
     if (ImGui::SmallButton("abc"))
@@ -900,10 +972,10 @@ static bool drawCalculatorKeypad(FieldPopupState& popup, const FieldSpec& field,
     float varsPaneW = 0.0f;
     if (!declaredVars.empty())
     {
-        float maxChipTextW = ImGui::CalcTextSize("Vars:").x;
+        float maxChipTextW = ImGui::CalcTextSize(getChipHeaderLabel(field, str)).x;
         for (const std::string& v : declaredVars)
             maxChipTextW = std::max(maxChipTextW, ImGui::CalcTextSize(v.c_str()).x);
-        varsPaneW = std::clamp(maxChipTextW + 26.0f * s, 96.0f * s, 210.0f * s);
+        varsPaneW = std::clamp(maxChipTextW + 26.0f * s, 102.0f * s, 210.0f * s);
     }
 
     float readoutW = declaredVars.empty() ? (196.0f * s) : (196.0f * s + ImGui::GetStyle().ItemSpacing.x + varsPaneW);
@@ -931,20 +1003,19 @@ static bool drawCalculatorKeypad(FieldPopupState& popup, const FieldSpec& field,
         { "7", "8", "9", "<-" },
         { "4", "5", "6", "C" },
         { "1", "2", "3", "+/-" },
-        { "0", ".", "-", "OK" }
+        { "0", ".", "-", str.ok }
     };
 
     for (int r = 0; r < 4; r++)
     {
         for (int c = 0; c < 4; c++)
         {
-            if (c > 0)
-                ImGui::SameLine();
+            if (c > 0) ImGui::SameLine();
 
             const char* key = rows[r][c];
-            bool isOk = (key[0] == 'O');
-            bool isClear = (key[0] == 'C');
-            bool isDel = (std::string(key) == "<-");
+            bool isOk = (r == 3 && c == 3);
+            bool isClear = (r == 1 && c == 3);
+            bool isDel = (r == 0 && c == 3);
 
             int pushedCols = 0;
             if (isOk)
@@ -962,61 +1033,38 @@ static bool drawCalculatorKeypad(FieldPopupState& popup, const FieldSpec& field,
 
             if (ImGui::Button(key, ImVec2(keyW, keyH)))
             {
-                if (isOk)
-                {
-                    keepOpen = false;
-                }
-                else if (isClear)
-                {
-                    replaceAllText(popup, value, "", maxUndoSteps, outValueEdited);
-                }
-                else if (isDel)
-                {
-                    deleteSelectionOrBackspace(popup, value, maxUndoSteps, false, outValueEdited);
-                }
-                else if (std::string(key) == "+/-")
+                if (isOk) keepOpen = false;
+                else if (isClear) replaceAllText(popup, value, "", maxUndoSteps, outValueEdited);
+                else if (isDel) deleteSelectionOrBackspace(popup, value, maxUndoSteps, false, outValueEdited);
+                else if (r == 2 && c == 3)
                 {
                     pushTextUndoSnapshot(popup, value, maxUndoSteps);
                     int delta = 0;
-                    if (!value.empty() && value[0] == '-')
-                    {
-                        value.erase(0, 1);
-                        delta = -1;
-                    }
-                    else
-                    {
-                        value.insert(value.begin(), '-');
-                        delta = 1;
-                    }
+                    if (!value.empty() && value[0] == '-') { value.erase(0, 1); delta = -1; }
+                    else { value.insert(value.begin(), '-'); delta = 1; }
                     popup.cursorPos = clampToUtf8Boundary(value, popup.cursorPos + delta);
                     popup.selAnchor = clampToUtf8Boundary(value, popup.selAnchor + delta);
                     popup.lastEditTime = ImGui::GetTime();
                     outValueEdited = true;
                 }
-                else if (std::string(key) == ".")
+                else if (r == 3 && c == 1)
                 {
                     int selMin = std::min(popup.cursorPos, popup.selAnchor);
                     int selMax = std::max(popup.cursorPos, popup.selAnchor);
                     bool dotOutsideSelection =
                         (value.substr(0, selMin).find('.') != std::string::npos) ||
                         (value.substr(selMax).find('.') != std::string::npos);
-
                     if (!dotOutsideSelection)
                         insertOrReplaceSelection(popup, value, ".", maxUndoSteps, outValueEdited);
                 }
-                else
-                {
-                    insertOrReplaceSelection(popup, value, key, maxUndoSteps, outValueEdited);
-                }
+                else insertOrReplaceSelection(popup, value, key, maxUndoSteps, outValueEdited);
             }
 
-            if (pushedCols > 0)
-                ImGui::PopStyleColor(pushedCols);
+            if (pushedCols > 0) ImGui::PopStyleColor(pushedCols);
         }
     }
     ImGui::EndGroup();
 
-    // Quick variable chips next to keypad (width stays stable; chips filter live as you type a token)
     if (!declaredVars.empty())
     {
         std::string filterQuery = getActiveAutocompleteQuery(popup, value);
@@ -1024,11 +1072,11 @@ static bool drawCalculatorKeypad(FieldPopupState& popup, const FieldSpec& field,
 
         ImGui::SameLine();
         ImGui::BeginChild("##CalcVarsList", ImVec2(varsPaneW, keyH * 4.0f + ImGui::GetStyle().ItemSpacing.y * 3.0f), false);
-        ImGui::TextColored(colors.varChipText, "%s", getChipHeaderLabel(field));
+        ImGui::TextColored(colors.varChipText, "%s", getChipHeaderLabel(field, str));
 
         if (visibleChips.empty())
         {
-            ImGui::TextDisabled("(no match)");
+            ImGui::TextDisabled("%s", str.noMatch);
         }
         else
         {
@@ -1038,7 +1086,7 @@ static bool drawCalculatorKeypad(FieldPopupState& popup, const FieldSpec& field,
                 const std::string& varName = visibleChips[vi];
                 ImGui::PushID(vi);
                 ImGui::PushStyleColor(ImGuiCol_Button, colors.varChipBg);
-                ImGui::PushStyleColor(ImGuiCol_Text,   colors.varChipText);
+                ImGui::PushStyleColor(ImGuiCol_Text, colors.varChipText);
                 if (ImGui::Button(varName.c_str(), ImVec2(-1.0f, 26.0f * s)))
                     applyChipAutocomplete(popup, value, varName, maxUndoSteps, outValueEdited);
                 ImGui::PopStyleColor(2);
@@ -1046,7 +1094,6 @@ static bool drawCalculatorKeypad(FieldPopupState& popup, const FieldSpec& field,
             }
             ImGui::PopID();
         }
-
         ImGui::EndChild();
     }
 
@@ -1058,18 +1105,20 @@ static bool drawCalculatorKeypad(FieldPopupState& popup, const FieldSpec& field,
 #pragma region Floating Keyboard (Text / Variables / Custom Code)
 
 static bool drawCuteKeyboard(FieldPopupState& popup, const FieldSpec& field, std::string& value,
-    const CuteeColors& colors, int maxUndoSteps, const std::vector<std::string>& declaredVars, bool& outValueEdited)
+    const CuteeColors& colors, int maxUndoSteps, const std::vector<std::string>& declaredVars,
+    const VirtualInputStrings& str, bool& outValueEdited)
 {
     bool keepOpen = true;
     float s = ImGui::GetStyle().FontScaleDpi;
+    bool isLight = (colors.windowBg.x + colors.windowBg.y + colors.windowBg.z) > 1.5f;
 
-    ImGui::TextColored(colors.accent, "%s", field.label.empty() ? "Keyboard" : field.label.c_str());
+    ImGui::TextColored(colors.accent, "%s", field.label.empty() ? str.keyboard : field.label.c_str());
 
     if (field.kind == FieldKind::Number || field.kind == FieldKind::Dropdown)
     {
-        const char* backLbl = (field.kind == FieldKind::Number) ? "123 Pad" : "Options";
+        const char* backLbl = (field.kind == FieldKind::Number) ? str.numPad : str.options;
         float backW = ImGui::CalcTextSize(backLbl).x + 16.0f * s;
-        ImGui::SameLine(std::max(240.0f * s, 390.0f * s - backW));
+        ImGui::SameLine(std::max(240.0f * s, 404.0f * s - backW));
         if (ImGui::SmallButton(backLbl))
             popup.forceKeyboard = false;
     }
@@ -1083,20 +1132,17 @@ static bool drawCuteKeyboard(FieldPopupState& popup, const FieldSpec& field, std
     kbReadoutStyle.selectionColor = vec4ToU32(colors.pillSelectionBg);
     kbReadoutStyle.caretColor = vec4ToU32(colors.pillCaret);
     bool roHovered = false, roActive = false;
-    drawInteractiveReadout(popup, "##KbPreview", ImVec2(390.0f * s, 32.0f * s), value,
+    drawInteractiveReadout(popup, "##KbPreview", ImVec2(404.0f * s, 32.0f * s), value,
         popup.readoutScrollX, kbReadoutStyle, roHovered, roActive);
     popup.draggingSelection = roActive;
 
-    // Quick Variable / Function / Type / Color / List / Struct Chips row (filtered live as you type)
     if (!declaredVars.empty() && field.suggest != "none")
     {
         std::string filterQuery = getActiveAutocompleteQuery(popup, value);
         std::vector<std::string> visibleChips = filterChipsForQuery(declaredVars, filterQuery);
 
         if (visibleChips.empty())
-        {
-            ImGui::Dummy(ImVec2(1.0f, 25.0f * s)); // Keeps keyboard height stable when filtering
-        }
+            ImGui::Dummy(ImVec2(1.0f, 25.0f * s));
         else
         {
             float xCursor = 0.0f;
@@ -1106,10 +1152,8 @@ static bool drawCuteKeyboard(FieldPopupState& popup, const FieldSpec& field, std
                 ImGui::PushID(i);
                 const std::string& v = visibleChips[i];
                 float chipW = ImGui::CalcTextSize(v.c_str()).x + 18.0f * s;
-                if (i > 0 && xCursor + chipW < 390.0f * s)
-                    ImGui::SameLine();
-                else
-                    xCursor = 0.0f;
+                if (i > 0 && xCursor + chipW < 404.0f * s) ImGui::SameLine();
+                else xCursor = 0.0f;
 
                 ImGui::PushStyleColor(ImGuiCol_Button, colors.varChipBg);
                 ImGui::PushStyleColor(ImGuiCol_Text,   colors.varChipText);
@@ -1120,10 +1164,7 @@ static bool drawCuteKeyboard(FieldPopupState& popup, const FieldSpec& field, std
                         replaceAllText(popup, value, v, maxUndoSteps, outValueEdited);
                         keepOpen = false;
                     }
-                    else
-                    {
-                        applyChipAutocomplete(popup, value, v, maxUndoSteps, outValueEdited);
-                    }
+                    else applyChipAutocomplete(popup, value, v, maxUndoSteps, outValueEdited);
                 }
                 ImGui::PopStyleColor(2);
                 xCursor += chipW + 6.0f * s;
@@ -1136,6 +1177,7 @@ static bool drawCuteKeyboard(FieldPopupState& popup, const FieldSpec& field, std
     float keyW = 33.0f * s;
     float keyH = 30.0f * s;
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f * s, 4.0f * s));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(2.0f * s, 0.0f)); // Perfectly centers Shift/CAPS/keys!
 
     bool physicalShift = ImGui::GetIO().KeyShift;
     bool effectiveUpper = (popup.capsLock != (popup.keyboardShift || physicalShift));
@@ -1163,7 +1205,7 @@ static bool drawCuteKeyboard(FieldPopupState& popup, const FieldSpec& field, std
                 ImGui::PushStyleColor(ImGuiCol_Button, colors.dangerButton);
                 ImGui::PushStyleColor(ImGuiCol_ButtonHovered, colors.dangerButtonHovered);
             }
-            if (ImGui::Button(kDigitRow[i], ImVec2(isDel ? 44.0f * s : keyW, keyH)))
+            if (ImGui::Button(kDigitRow[i], ImVec2(isDel ? 50.0f * s : keyW, keyH)))
             {
                 if (isDel) deleteSelectionOrBackspace(popup, value, maxUndoSteps, false, outValueEdited);
                 else       insertOrReplaceSelection(popup, value, kDigitRow[i], maxUndoSteps, outValueEdited);
@@ -1177,47 +1219,43 @@ static bool drawCuteKeyboard(FieldPopupState& popup, const FieldSpec& field, std
             {
                 bool wasCaps = popup.capsLock;
                 bool wasShift = (popup.keyboardShift || physicalShift);
-                const char* shiftLbl = wasCaps ? "CAPS##ShiftKey" : "Shift##ShiftKey";
+                std::string shiftLbl = std::string(wasCaps ? str.caps : str.shift) + "##ShiftKey";
 
                 int pushedCols = 0;
                 if (wasCaps)
                 {
-                    ImGui::PushStyleColor(ImGuiCol_Button, colors.capsBg);
-                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, colors.capsHovered);
-                    ImGui::PushStyleColor(ImGuiCol_Text, colors.capsText);
+                    ImGui::PushStyleColor(ImGuiCol_Button,        colors.okButton);
+                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, colors.okButtonHovered);
+                    ImGui::PushStyleColor(ImGuiCol_Text,          hexVec4(0xFFFFFF));
                     pushedCols = 3;
                 }
                 else if (wasShift)
                 {
-                    ImGui::PushStyleColor(ImGuiCol_Button, colors.shiftActiveBg);
-                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, colors.shiftActiveHovered);
-                    pushedCols = 2;
+                    ImGui::PushStyleColor(ImGuiCol_Button,        colors.toggleActiveBg);
+                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, colors.toggleActiveHovered);
+                    ImGui::PushStyleColor(ImGuiCol_Text,          isLight ? hexVec4(0xFFFFFF) : hexVec4(0xFFFFFF));
+                    pushedCols = 3;
                 }
 
-                bool clickedShift = ImGui::Button(shiftLbl, ImVec2(44.0f * s, keyH));
-                bool dblClickedShift = ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
-                if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("Click: Shift | Double-click: CAPS LOCK");
+                bool clickedShift    = ImGui::Button(shiftLbl.c_str(), ImVec2(50.0f * s, keyH));
+                bool hoveredShift    = ImGui::IsItemHovered();
+                bool dblClickedShift = hoveredShift && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
 
                 if (pushedCols > 0)
-                    ImGui::PopStyleColor(pushedCols);
+                    ImGui::PopStyleColor(pushedCols); // Pop BEFORE tooltip so tooltip text is never tinted!
 
-                if (dblClickedShift)
+                if (hoveredShift)
                 {
-                    popup.capsLock = true;
-                    popup.keyboardShift = false;
+                    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f * s, 6.0f * s));
+                    ImGui::SetTooltip("%s", str.shiftTip);
+                    ImGui::PopStyleVar();
                 }
+
+                if (dblClickedShift) { popup.capsLock = true; popup.keyboardShift = false; }
                 else if (clickedShift)
                 {
-                    if (popup.capsLock)
-                    {
-                        popup.capsLock = false;
-                        popup.keyboardShift = false;
-                    }
-                    else
-                    {
-                        popup.keyboardShift = !popup.keyboardShift;
-                    }
+                    if (popup.capsLock) { popup.capsLock = false; popup.keyboardShift = false; }
+                    else popup.keyboardShift = !popup.keyboardShift;
                 }
 
                 ImGui::SameLine();
@@ -1257,7 +1295,7 @@ static bool drawCuteKeyboard(FieldPopupState& popup, const FieldSpec& field, std
                     ImGui::PushStyleColor(ImGuiCol_Button, colors.dangerButton);
                     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, colors.dangerButtonHovered);
                 }
-                if (ImGui::Button(sym, ImVec2(35.0f * s, keyH)))
+                if (ImGui::Button(sym, ImVec2(36.0f * s, keyH)))
                 {
                     if (isDel) deleteSelectionOrBackspace(popup, value, maxUndoSteps, false, outValueEdited);
                     else       insertOrReplaceSelection(popup, value, sym, maxUndoSteps, outValueEdited);
@@ -1267,13 +1305,12 @@ static bool drawCuteKeyboard(FieldPopupState& popup, const FieldSpec& field, std
         }
     }
 
-    // Bottom action row: [!@# / ABC]  [Clear]  [Space]  [OK]
     bool wasSymbols = popup.keyboardSymbols;
     const char* modeLbl = wasSymbols ? "ABC" : "!@#";
     if (wasSymbols)
     {
-        ImGui::PushStyleColor(ImGuiCol_Button, colors.shiftActiveBg);
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, colors.shiftActiveHovered);
+        ImGui::PushStyleColor(ImGuiCol_Button, colors.toggleActiveBg);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, colors.toggleActiveHovered);
     }
     if (ImGui::Button(modeLbl, ImVec2(54.0f * s, keyH)))
         popup.keyboardSymbols = !popup.keyboardSymbols;
@@ -1282,22 +1319,22 @@ static bool drawCuteKeyboard(FieldPopupState& popup, const FieldSpec& field, std
     ImGui::SameLine();
     ImGui::PushStyleColor(ImGuiCol_Button, colors.dangerButton);
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, colors.dangerButtonHovered);
-    if (ImGui::Button("Clear", ImVec2(62.0f * s, keyH)))
+    if (ImGui::Button(str.clear, ImVec2(74.0f * s, keyH)))
         replaceAllText(popup, value, "", maxUndoSteps, outValueEdited);
     ImGui::PopStyleColor(2);
 
     ImGui::SameLine();
-    if (ImGui::Button("Space", ImVec2(174.0f * s, keyH)))
+    if (ImGui::Button(str.space, ImVec2(174.0f * s, keyH)))
         insertOrReplaceSelection(popup, value, " ", maxUndoSteps, outValueEdited);
 
     ImGui::SameLine();
     ImGui::PushStyleColor(ImGuiCol_Button, colors.okButton);
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, colors.okButtonHovered);
-    if (ImGui::Button("OK", ImVec2(88.0f * s, keyH)))
+    if (ImGui::Button(str.ok, ImVec2(90.0f * s, keyH)))
         keepOpen = false;
     ImGui::PopStyleColor(2);
 
-    ImGui::PopStyleVar();
+    ImGui::PopStyleVar(2);
     return keepOpen;
 }
 
@@ -1307,7 +1344,8 @@ static bool drawCuteKeyboard(FieldPopupState& popup, const FieldSpec& field, std
 
 bool drawFloatingFieldPopup(FieldPopupState& popup, const FieldSpec& field, std::string& value,
     const CuteeColors& colors, bool mouseInputsEnabled, int maxUndoSteps,
-    const std::vector<std::string>& declaredVars, bool& outValueEdited)
+    const std::vector<std::string>& declaredVars, bool& outValueEdited,
+    const VirtualInputStrings& strings)
 {
     outValueEdited = false;
 
@@ -1326,7 +1364,7 @@ bool drawFloatingFieldPopup(FieldPopupState& popup, const FieldSpec& field, std:
     {
         const ImGuiViewport* vp = ImGui::GetMainViewport();
         float s = ImGui::GetStyle().FontScaleDpi;
-        float estW = (isDropdown ? 250.0f : ((field.kind == FieldKind::Number && !popup.forceKeyboard) ? 310.0f : 410.0f)) * s;
+        float estW = (isDropdown ? 260.0f : ((field.kind == FieldKind::Number && !popup.forceKeyboard) ? 320.0f : 424.0f)) * s;
         float estH = 265.0f * s;
 
         ImVec2 pos(popup.anchorMin.x, popup.anchorMax.y + 6.0f);
@@ -1368,16 +1406,16 @@ bool drawFloatingFieldPopup(FieldPopupState& popup, const FieldSpec& field, std:
             }
             else
             {
-                keepOpen = drawDropdownContent(popup, field, value, colors, maxUndoSteps, outValueEdited);
+                keepOpen = drawDropdownContent(popup, field, value, colors, maxUndoSteps, strings, outValueEdited);
             }
         }
         else if (field.kind == FieldKind::Number && !popup.forceKeyboard)
         {
-            keepOpen = drawCalculatorKeypad(popup, field, value, colors, maxUndoSteps, declaredVars, outValueEdited);
+            keepOpen = drawCalculatorKeypad(popup, field, value, colors, maxUndoSteps, declaredVars, strings, outValueEdited);
         }
         else
         {
-            keepOpen = drawCuteKeyboard(popup, field, value, colors, maxUndoSteps, declaredVars, outValueEdited);
+            keepOpen = drawCuteKeyboard(popup, field, value, colors, maxUndoSteps, declaredVars, strings, outValueEdited);
         }
 
         bool hoveredWin = ImGui::IsWindowHovered(

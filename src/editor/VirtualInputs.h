@@ -100,6 +100,33 @@ void handleActivePillKeyboardInput(
 	int& outTabDirection
 );
 
+struct VirtualInputStrings
+{
+	const char* chooseOption = "Choose Option";
+	const char* custom = "Custom";
+	const char* colorPicker = "Custom Color Picker...";
+	const char* applyColor = "Apply Color";
+	const char* back = "Back";
+	const char* filter = "Filter...";
+	const char* number = "Number";
+	const char* keyboard = "Keyboard";
+	const char* numPad = "123 Pad";
+	const char* options = "Options";
+	const char* noMatch = "(no match)";
+	const char* vars = "Vars:";
+	const char* funcs = "Funcs:";
+	const char* types = "Types:";
+	const char* lists = "Lists:";
+	const char* structs = "Structs:";
+	const char* colors = "Colors:";
+	const char* shift = "Shift";
+	const char* caps = "CAPS";
+	const char* shiftTip = "Click: Shift | Double-click: CAPS LOCK";
+	const char* clear = "Clear";
+	const char* space = "Space";
+	const char* ok = "OK";
+};
+
 // Draws the floating Calculator Keypad, QWERTY Keyboard, or Dropdown Picker right under the clicked pill
 // Returns false when the popup wants to close (e.g. user clicked OK, picked a dropdown item, or hit Escape)
 bool drawFloatingFieldPopup(
@@ -110,7 +137,8 @@ bool drawFloatingFieldPopup(
 	bool mouseInputsEnabled,
 	int maxUndoSteps,
 	const std::vector<std::string>& declaredVars,
-	bool& outValueEdited
+	bool& outValueEdited,
+	const VirtualInputStrings& strings = VirtualInputStrings{}
 );
 
 #pragma endregion

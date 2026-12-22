@@ -173,7 +173,8 @@ enum class ActiveTextTarget
 {
     None,
     BlockPill,
-    TemplateSearch
+    TemplateSearch,
+    TabRename
 };
 
 struct BlockHistoryEntry
@@ -249,6 +250,14 @@ struct SlotSnapTarget
     SDL_FRect worldRect{};
     ValueType expectedType = ValueType::Any;
     float bestScore = 999999.0f;
+};
+
+struct SavedThemeEntry
+{
+    std::string name;        // Filename without .json, e.g. "Ocean Sunset"
+    std::string filePath;    // Full path inside Themes/
+    ThemePreset basePreset = ThemePreset::TwilightDark;
+    CuteeColors colors{};
 };
 
 // Holds all live IDE state in one struct so it can be passed cleanly to every UI module
@@ -393,6 +402,9 @@ struct EditorState
     bool firstLaunchModalOpen = false;
 
     CuteeThemeState theme;
+    std::vector<SavedThemeEntry> savedThemes;
+    std::string activeSavedThemePath; // Non-empty when editing a theme loaded from Themes/
+    bool activeSavedThemeModified = false;
     bool showCanvasGrid = true;
     std::string lastProjectPath;
     bool settingsModalOpen = false;

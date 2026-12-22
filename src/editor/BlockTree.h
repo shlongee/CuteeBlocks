@@ -63,6 +63,9 @@ const Block* findBlock(const EditorState& state, int id);
 
 const FieldSpec* getBlockFieldSpec(const EditorState& state, const Block& b, int argIndex);
 const std::string& getBlockDisplayFormat(const EditorState& state, const Block& b);
+const std::string& getActiveTemplateFormat(const EditorState& state, const BlockTemplate& tmplt);
+const std::string& getActiveBlockInfo(const EditorState& state, const Block& b);
+const std::string& getActiveTemplateInfo(const EditorState& state, const BlockTemplate& tmplt);
 const std::string& getBranchDisplayFormat(const EditorState& state, const BlockBranch& br);
 std::string getSlotPreviewText(const EditorState& state, const Block& b, int slotIndex);
 std::vector<std::string> collectSlotTexts(const EditorState& state, const std::vector<ArgSlot>& slots);

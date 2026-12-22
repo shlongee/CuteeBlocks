@@ -280,11 +280,12 @@ static void drawRowTextAndPills(ImDrawList* drawList, EditorState& state, const 
 
         const FieldSpec* field = isBranchRow ? nullptr : getBlockFieldSpec(state, b, i);
         bool isDropdown = (field && field->kind == FieldKind::Dropdown);
+        bool isBoolDropdown = (slot.expectedType == ValueType::Bool && slot.acceptsReporter && !isDropdown);
 
         bool isEditingThis = (state.editingBlockId == b.id &&
                               state.editingBranchIndex == branchIndex &&
                               state.editingArgumentIndex == i);
-        bool isUnifiedTextPill = isEditingThis && (!isDropdown || state.fieldPopup.forceKeyboard);
+        bool isUnifiedTextPill = isEditingThis && ((!isDropdown && !isBoolDropdown) || state.fieldPopup.forceKeyboard);
         if (isUnifiedTextPill)
             continue;
 
@@ -797,7 +798,6 @@ static void drawCanvasContextMenu(EditorState& state)
 
     int selectedCount = countSelectedBlocks(state);
 
-    // Case 1: Right-clicked a single block
     if (state.contextBlockId != -1 && selectedCount <= 1)
     {
         Block* b = findBlock(state, state.contextBlockId);
@@ -809,27 +809,35 @@ static void drawCanvasContextMenu(EditorState& state)
 
         if (!b->slots.empty())
         {
-            if (ImGui::MenuItem("Edit Value..."))
+            if (ImGui::MenuItem(tr(state, "canvas.edit_value", "Edit Value...")))
                 openBlockPillForEdit(state, b->id, 0);
             ImGui::Separator();
         }
 
-        if (ImGui::MenuItem("Select Stack"))
+        if (ImGui::MenuItem(tr(state, "canvas.select_stack", "Select Stack")))
             selectWholeStack(state, b->id);
 
         if (b->kind == BlockKind::Container)
         {
-            if (ImGui::MenuItem(b->viewMode == ContainerViewMode::Folded ? "Unfold Container" : "Fold Container"))
+            if (ImGui::MenuItem(b->viewMode == ContainerViewMode::Folded
+                ? tr(state, "canvas.unfold", "Unfold Container")
+                : tr(state, "canvas.fold", "Fold Container")))
+            {
                 toggleContainerFold(state, b->id);
+            }
+            if (b->viewMode == ContainerViewMode::Expanded && !b->branches.empty() &&
+                (b->branches[0].isInline || canContainerUseInlineMode(state, *b)))
+            {
+                if (ImGui::MenuItem(b->branches[0].isInline
+                    ? tr(state, "canvas.inline_disable", "Expand to C-Shape")
+                    : tr(state, "canvas.inline_enable", "Inline (1-Line Mode)")))
+                {
+                    toggleContainerInline(state, b->id);
+                }
+            }
         }
 
-        if (b->viewMode == ContainerViewMode::Inline || canContainerUseInlineMode(state, *b))
-        {
-            if (ImGui::MenuItem(b->viewMode == ContainerViewMode::Inline ? "Expand to C-Shape" : "Inline (1-Line Mode)"))
-                toggleContainerInline(state, b->id);
-        }
-
-        if (state.tabs.size() > 1 && ImGui::BeginMenu("Move Stack to Tab"))
+        if (state.tabs.size() > 1 && ImGui::BeginMenu(tr(state, "canvas.move_stack_tab", "Move Stack to Tab")))
         {
             for (const ScriptTab& tab : state.tabs)
             {
@@ -849,56 +857,55 @@ static void drawCanvasContextMenu(EditorState& state)
         bool connectedBelow = (b->nextId != -1);
         if (connectedAbove || connectedBelow)
         {
-            if (ImGui::MenuItem("Pull Out (1 Block)"))
+            if (ImGui::MenuItem(tr(state, "canvas.pull_out_one", "Pull Out (1 Block)")))
                 pullOutSingleBlock(state, b->id);
         }
         if (connectedAbove && connectedBelow)
         {
-            if (ImGui::MenuItem("Split Stack Here"))
+            if (ImGui::MenuItem(tr(state, "canvas.split_here", "Split Stack Here")))
                 splitStackAbove(state, b->id);
         }
 
         ImGui::Separator();
 
-        if (ImGui::MenuItem("Duplicate Block", "Ctrl+D"))
+        if (ImGui::MenuItem(tr(state, "canvas.dup_block", "Duplicate Block"), "Ctrl+D"))
             duplicateSingleBlock(state, b->id, &state.contextWorldPos);
-        if (ImGui::MenuItem("Duplicate Stack", "Ctrl+Shift+D"))
+        if (ImGui::MenuItem(tr(state, "canvas.dup_stack", "Duplicate Stack"), "Ctrl+Shift+D"))
             duplicateBlockStack(state, b->id, &state.contextWorldPos);
 
-        if (ImGui::MenuItem("Copy Single Block", "Ctrl+C"))
+        if (ImGui::MenuItem(tr(state, "canvas.copy_block", "Copy Single Block"), "Ctrl+C"))
             copySingleBlock(state, b->id);
-        if (ImGui::MenuItem("Copy Block Stack", "Ctrl+Shift+C"))
+        if (ImGui::MenuItem(tr(state, "canvas.copy_stack", "Copy Block Stack"), "Ctrl+Shift+C"))
             copyBlockStack(state, b->id);
 
-        if (ImGui::MenuItem("Paste Here", "Ctrl+V", false, !state.clipboard.empty()))
-            pasteClipboard(state, { b->rect.x + 36.0f, b->rect.y + 36.0f });
+        if (ImGui::MenuItem(tr(state, "canvas.paste_here", "Paste Here"), "Ctrl+V", false, !state.clipboard.empty()))
+            pasteClipboard(state, state.contextWorldPos);
 
         if (!b->docUrl.empty())
         {
             ImGui::Separator();
-            if (ImGui::MenuItem("Open Docs", "Alt+Click"))
+            if (ImGui::MenuItem(tr(state, "canvas.open_docs", "Open Docs"), "Alt+Click"))
                 SDL_OpenURL(b->docUrl.c_str());
         }
 
         ImGui::Separator();
 
         ImGui::PushStyleColor(ImGuiCol_Text, state.theme.colors.statusError);
-        if (ImGui::MenuItem("Delete Single (Keep Stack)", "Backspace"))
+        if (ImGui::MenuItem(tr(state, "canvas.del_single", "Delete Single (Keep Stack)"), "Backspace"))
             deleteSelectedBlocks(state, false);
-        if (ImGui::MenuItem("Delete Stack(s)", "Delete"))
+        if (ImGui::MenuItem(tr(state, "canvas.del_stack", "Delete Stack(s)"), "Delete"))
             deleteSelectedBlocks(state, true);
         ImGui::PopStyleColor();
     }
-    // Case 2: Right-clicked inside a multi-block selection
     else if (state.contextBlockId != -1 && selectedCount > 1)
     {
-        ImGui::TextDisabled("%d blocks selected", selectedCount);
+        ImGui::TextDisabled(tr(state, "canvas.selected_count", "%d blocks selected"), selectedCount);
         ImGui::Separator();
 
-        if (ImGui::MenuItem("Pull Out Selected"))
+        if (ImGui::MenuItem(tr(state, "canvas.pull_out_sel", "Pull Out Selected")))
             pullOutSelectedBlocks(state);
 
-        if (state.tabs.size() > 1 && ImGui::BeginMenu("Move Selected to Tab"))
+        if (state.tabs.size() > 1 && ImGui::BeginMenu(tr(state, "canvas.move_sel_tab", "Move Selected to Tab")))
         {
             for (const ScriptTab& tab : state.tabs)
             {
@@ -914,51 +921,54 @@ static void drawCanvasContextMenu(EditorState& state)
             ImGui::EndMenu();
         }
 
-        if (ImGui::MenuItem("Copy Selected", "Ctrl+C"))
+        if (ImGui::MenuItem(tr(state, "canvas.copy_sel", "Copy Selected"), "Ctrl+C"))
             copySelectedBlocks(state);
-        if (ImGui::MenuItem("Copy Selected Stack(s)", "Ctrl+Shift+C"))
+        if (ImGui::MenuItem(tr(state, "canvas.copy_sel_stacks", "Copy Selected Stack(s)"), "Ctrl+Shift+C"))
             copySelectedStacks(state);
-        if (ImGui::MenuItem("Duplicate Selected", "Ctrl+D"))
+        if (ImGui::MenuItem(tr(state, "canvas.dup_sel", "Duplicate Selected"), "Ctrl+D"))
             duplicateSelectedBlocks(state, &state.contextWorldPos);
-        if (ImGui::MenuItem("Duplicate Selected Stack(s)", "Ctrl+Shift+D"))
+        if (ImGui::MenuItem(tr(state, "canvas.dup_sel_stacks", "Duplicate Selected Stack(s)"), "Ctrl+Shift+D"))
             duplicateSelectedStacks(state, &state.contextWorldPos);
-        if (ImGui::MenuItem("Paste Here", "Ctrl+V", false, !state.clipboard.empty()))
+        if (ImGui::MenuItem(tr(state, "canvas.paste_here", "Paste Here"), "Ctrl+V", false, !state.clipboard.empty()))
             pasteClipboard(state, state.contextWorldPos);
 
         ImGui::Separator();
 
         ImGui::PushStyleColor(ImGuiCol_Text, state.theme.colors.statusError);
-        if (ImGui::MenuItem("Delete Selected (Keep Inside)", "Backspace"))
+        if (ImGui::MenuItem(tr(state, "canvas.del_sel_keep", "Delete Selected (Keep Inside)"), "Backspace"))
             deleteSelectedBlocks(state, false);
-        if (ImGui::MenuItem("Delete Selected (+ Inside)", "Delete"))
+        if (ImGui::MenuItem(tr(state, "canvas.del_sel_all", "Delete Selected (+ Inside)"), "Delete"))
             deleteSelectedBlocks(state, true);
         ImGui::PopStyleColor();
     }
-    // Case 3: Right-clicked blank canvas space
     else
     {
-        if (ImGui::MenuItem("Undo", "Ctrl+Z", false, canUndoBlockHistory(state)))
+        if (ImGui::MenuItem(tr(state, "canvas.undo", "Undo"), "Ctrl+Z", false, canUndoBlockHistory(state)))
             undoBlockHistory(state);
-        if (ImGui::MenuItem("Redo", "Ctrl+Shift+Z", false, canRedoBlockHistory(state)))
+        if (ImGui::MenuItem(tr(state, "canvas.redo", "Redo"), "Ctrl+Shift+Z", false, canRedoBlockHistory(state)))
             redoBlockHistory(state);
 
         ImGui::Separator();
 
-        if (ImGui::MenuItem("Paste Here", "Ctrl+V", false, !state.clipboard.empty()))
+        if (ImGui::MenuItem(tr(state, "canvas.paste_here", "Paste Here"), "Ctrl+V", false, !state.clipboard.empty()))
             pasteClipboard(state, state.contextWorldPos);
 
         ImGui::Separator();
 
-        if (ImGui::MenuItem("Select All", "Ctrl+A", false, !state.blocks.empty()))
+        if (ImGui::MenuItem(tr(state, "canvas.select_all", "Select All"), "Ctrl+A", false, !state.blocks.empty()))
             selectAllBlocks(state);
-        if (ImGui::MenuItem("Clear Selection", nullptr, false, selectedCount > 0))
+        if (ImGui::MenuItem(tr(state, "canvas.clear_sel", "Clear Selection"), nullptr, false, selectedCount > 0))
             clearSelection(state);
 
         ImGui::Separator();
 
-        if (ImGui::MenuItem(state.mouseInputsEnabled ? "Mouse Keys: ON" : "Mouse Keys: OFF"))
+        if (ImGui::MenuItem(state.mouseInputsEnabled
+            ? tr(state, "canvas.mouse_keys_on", "Mouse Keys: ON")
+            : tr(state, "canvas.mouse_keys_off", "Mouse Keys: OFF")))
+        {
             state.mouseInputsEnabled = !state.mouseInputsEnabled;
-        if (ImGui::MenuItem("Reset View (100%)"))
+        }
+        if (ImGui::MenuItem(tr(state, "canvas.reset_view", "Reset View (100%)")))
         {
             state.camX = 0.0f;
             state.camY = 0.0f;
@@ -966,13 +976,13 @@ static void drawCanvasContextMenu(EditorState& state)
             syncActiveTabCamera(state);
         }
 
-        if (ImGui::MenuItem("Reset Layout"))
+        if (ImGui::MenuItem(tr(state, "canvas.reset_layout", "Reset Layout")))
             state.resetLayoutRequested = true;
 
         ImGui::Separator();
 
         ImGui::PushStyleColor(ImGuiCol_Text, state.theme.colors.statusSuccess);
-        if (ImGui::MenuItem("Run (Build & Launch)", "Ctrl+R"))
+        if (ImGui::MenuItem(tr(state, "canvas.run", "Run (Build & Launch)"), "Ctrl+R"))
             triggerBuildAndRun(state);
         ImGui::PopStyleColor();
     }
@@ -1576,26 +1586,98 @@ static void drawScriptTabBar(EditorState& state)
             bool justStarted = tabRenameJustStarted;
             tabRenameJustStarted = false;
 
-            float editW = std::clamp(
-                ImGui::CalcTextSize(state.tabRenameBuffer.c_str()).x + 28.0f * s,
-                84.0f * s, 220.0f * s
-            );
-            ImGui::SetCursorPosY((tabBarH - ImGui::GetFrameHeight()) * 0.5f);
-            ImGui::SetNextItemWidth(editW);
+            float textW = state.uiFont
+                ? state.uiFont->CalcTextSizeA(ImGui::GetFontSize(), FLT_MAX, 0.0f, state.tabRenameBuffer.c_str()).x
+                : ImGui::CalcTextSize(state.tabRenameBuffer.c_str()).x;
+            float slotW = std::clamp(textW + 30.0f * s, 84.0f * s, 210.0f * s);
+
+            // Reserve full tab height cleanly so "+" button never shifts vertically!
+            ImVec2 slotMin = ImGui::GetCursorScreenPos();
+            ImVec2 slotMax(slotMin.x + slotW, slotMin.y + btnH);
+            ImGui::Dummy(ImVec2(slotW, btnH));
+
+            dl->AddRectFilled(slotMin, slotMax, vec4ToU32(tc.tabSelected));
+            dl->AddLine(ImVec2(slotMax.x - 0.5f, slotMin.y), ImVec2(slotMax.x - 0.5f, slotMax.y), vec4ToU32(tc.border), 1.0f);
+
+            // Inset readout cleanly inside the tab slot (never hits left/right separators!)
+            float insetX = 4.0f * s;
+            float insetY = 3.0f * s;
+            ImVec2 editMin(slotMin.x + insetX, slotMin.y + insetY);
+            ImVec2 editSize(std::max(40.0f * s, slotW - insetX * 2.0f), btnH - insetY * 2.0f);
+            ImVec2 editMax(editMin.x + editSize.x, editMin.y + editSize.y);
+
             if (justStarted)
-                ImGui::SetKeyboardFocusHere();
+            {
+                state.activeTextTarget                = ActiveTextTarget::TabRename;
+                state.editingJustStarted              = true;
+                state.fieldPopup                      = FieldPopupState{};
+                state.fieldPopup.justOpened           = true;
+                state.fieldPopup.anchorMin            = editMin;
+                state.fieldPopup.anchorMax            = editMax;
+                state.fieldPopup.pillClickedThisFrame = true;
+                state.fieldPopup.selAnchor            = 0;
+                state.fieldPopup.cursorPos            = int(state.tabRenameBuffer.size());
+                state.fieldPopup.lastEditTime         = ImGui::GetTime();
+                ensurePillTextInputActive();
+            }
+            else if (state.activeTextTarget == ActiveTextTarget::TabRename)
+            {
+                state.fieldPopup.anchorMin = editMin;
+                state.fieldPopup.anchorMax = editMax;
 
-            bool enterPressed = ImGui::InputText(
-                "##TabRenameInput", &state.tabRenameBuffer,
-                ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll
+                if (state.editingJustStarted)
+                {
+                    state.editingJustStarted = false;
+                    ensurePillTextInputActive();
+                }
+                else
+                {
+                    bool kbEdited = false, closeRequested = false;
+                    int tabDir = 0;
+                    handleActivePillKeyboardInput(
+                        state.fieldPopup, state.tabRenameBuffer, state.maxTextUndoSteps,
+                        kbEdited, closeRequested, tabDir
+                    );
+                    if (closeRequested)
+                    {
+                        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+                            cancelRename = true;
+                        else
+                            commitRenameId = tab.id;
+                    }
+                }
+            }
+            else
+            {
+                // Closed externally (e.g. clicking OK on floating keyboard or clicking outside)
+                commitRenameId = tab.id;
+            }
+
+            ReadoutStyle tabEditStyle;
+            tabEditStyle.font              = state.uiFont;
+            tabEditStyle.fontSize          = ImGui::GetFontSize();
+            tabEditStyle.padX              = 6.0f * s;
+            tabEditStyle.rounding          = 3.0f * s;
+            tabEditStyle.bgColor           = vec4ToU32(tc.pillEditingBg);
+            tabEditStyle.borderColor       = vec4ToU32(tc.accent);
+            tabEditStyle.activeBorderColor = vec4ToU32(tc.accent);
+            tabEditStyle.textColor         = vec4ToU32(tc.panelHeaderText);
+            tabEditStyle.selectionColor    = vec4ToU32(tc.pillSelectionBg);
+            tabEditStyle.caretColor        = vec4ToU32(tc.pillCaret);
+            tabEditStyle.centerWhenFits    = true;
+            tabEditStyle.showCaret         = (state.activeTextTarget == ActiveTextTarget::TabRename);
+
+            ImGui::SetCursorScreenPos(editMin);
+            bool editHov = false, editAct = false;
+            drawInteractiveReadout(
+                state.fieldPopup, "##TabRenameReadout", editSize, state.tabRenameBuffer,
+                state.fieldPopup.readoutScrollX, tabEditStyle, editHov, editAct, true
             );
+            state.fieldPopup.pillHovered = editHov || editAct;
 
-            if (enterPressed)
-                commitRenameId = tab.id;
-            else if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
-                cancelRename = true;
-            else if (!justStarted && !ImGui::IsItemActive())
-                commitRenameId = tab.id;
+            // Restore exact row cursor so SameLine() puts the next tab / "+" dead-level!
+            ImGui::SetCursorScreenPos(slotMin);
+            ImGui::Dummy(ImVec2(slotW, btnH));
         }
         else
         {
@@ -1613,7 +1695,6 @@ static void drawScriptTabBar(EditorState& state)
             ImVec2 bMin = ImGui::GetItemRectMin();
             ImVec2 bMax = ImGui::GetItemRectMax();
 
-            // Subtle 1px divider between rectangular tabs
             dl->AddLine(ImVec2(bMax.x - 0.5f, bMin.y), ImVec2(bMax.x - 0.5f, bMax.y), vec4ToU32(tc.border), 1.0f);
 
             if (isActive)
@@ -1621,7 +1702,6 @@ static void drawScriptTabBar(EditorState& state)
                 dl->AddLine(ImVec2(bMin.x, bMax.y - 1.5f * s),
                             ImVec2(bMax.x, bMax.y - 1.5f * s),
                             vec4ToU32(tc.accent), 2.0f * s);
-
                 if (activeTabChangedExternally)
                     ImGui::SetScrollHereX(0.5f);
             }
@@ -1690,7 +1770,6 @@ static void drawScriptTabBar(EditorState& state)
         }
     }
 
-    // "+" New Script Tab rectangular button
     ImGui::SameLine();
     ImGui::PushStyleColor(ImGuiCol_Button,        tc.tabBg);
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, tc.tabHovered);
@@ -1711,7 +1790,7 @@ static void drawScriptTabBar(EditorState& state)
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,      ImVec2(8.0f * s, 5.0f * s));
         if (ImGui::BeginItemTooltip())
         {
-            ImGui::TextUnformatted("New Script Tab");
+            ImGui::TextUnformatted(tr(state, "tab.new_tip", "New Script Tab"));
             ImGui::EndTooltip();
         }
         ImGui::PopStyleVar(4);
@@ -1721,10 +1800,14 @@ static void drawScriptTabBar(EditorState& state)
     {
         renameScriptTab(state, commitRenameId, state.tabRenameBuffer);
         state.renamingTabId = -1;
+        if (state.activeTextTarget == ActiveTextTarget::TabRename)
+            stopEditingArgument(state);
     }
     else if (cancelRename)
     {
         state.renamingTabId = -1;
+        if (state.activeTextTarget == ActiveTextTarget::TabRename)
+            stopEditingArgument(state);
     }
 
     if (switchToTabId != -1 && switchToTabId != state.activeTabId)
@@ -1775,19 +1858,19 @@ static void drawScriptTabBar(EditorState& state)
         if (tabIdx != -1)
         {
             const ScriptTab& ctxTab = state.tabs[tabIdx];
-            if (ImGui::MenuItem("New Tab"))
+            if (ImGui::MenuItem(tr(state, "tab.menu_new", "New Tab")))
             {
                 stopEditingArgument(state);
                 createScriptTab(state);
             }
-            if (ImGui::MenuItem("Rename", "Double-Click"))
+            if (ImGui::MenuItem(tr(state, "tab.menu_rename", "Rename"), tr(state, "tab.hint_dblclick", "Double-Click")))
             {
                 stopEditingArgument(state);
                 state.renamingTabId   = ctxTab.id;
                 state.tabRenameBuffer = ctxTab.name;
                 tabRenameJustStarted  = true;
             }
-            if (ImGui::MenuItem("Duplicate Tab"))
+            if (ImGui::MenuItem(tr(state, "tab.menu_duplicate", "Duplicate Tab")))
             {
                 stopEditingArgument(state);
                 duplicateScriptTab(state, ctxTab.id);
@@ -1795,15 +1878,15 @@ static void drawScriptTabBar(EditorState& state)
 
             ImGui::Separator();
 
-            if (ImGui::MenuItem("Move Left", nullptr, false, tabIdx > 0))
+            if (ImGui::MenuItem(tr(state, "tab.menu_move_left", "Move Left"), nullptr, false, tabIdx > 0))
                 moveScriptTab(state, ctxTab.id, -1);
-            if (ImGui::MenuItem("Move Right", nullptr, false, tabIdx + 1 < int(state.tabs.size())))
+            if (ImGui::MenuItem(tr(state, "tab.menu_move_right", "Move Right"), nullptr, false, tabIdx + 1 < int(state.tabs.size())))
                 moveScriptTab(state, ctxTab.id, 1);
 
             ImGui::Separator();
 
             ImGui::PushStyleColor(ImGuiCol_Text, tc.statusError);
-            if (ImGui::MenuItem("Delete Tab", "Middle-Click", false, state.tabs.size() > 1))
+            if (ImGui::MenuItem(tr(state, "tab.menu_delete", "Delete Tab"), tr(state, "tab.hint_midclick", "Middle-Click"), false, state.tabs.size() > 1))
             {
                 stopEditingArgument(state);
                 deleteScriptTab(state, ctxTab.id);
@@ -1815,7 +1898,6 @@ static void drawScriptTabBar(EditorState& state)
     }
     ImGui::PopStyleVar(4);
 
-    // Bottom separator right along the bottom edge of the rectangular tabs
     ImVec2 barPos = ImGui::GetWindowPos();
     ImVec2 barSz  = ImGui::GetWindowSize();
     state.tutorial.scriptTabBarRect = ImVec4(barPos.x, barPos.y, barPos.x + barSz.x, barPos.y + barSz.y);
@@ -1956,96 +2038,104 @@ void drawBlockCanvasWindow(EditorState& state)
                 : ((state.editingBranchIndex > 0 && state.editingBranchIndex < int(editBlock->branches.size()))
                     ? &editBlock->branches[state.editingBranchIndex].slotLocalRects : nullptr);
 
-            bool isUnifiedTextPill = (activeField.kind != FieldKind::Dropdown || state.fieldPopup.forceKeyboard);
-            if (isUnifiedTextPill && editSlots && editRects &&
+            if (editSlots && editRects &&
                 state.editingArgumentIndex >= 0 &&
                 state.editingArgumentIndex < int(editSlots->size()) &&
                 state.editingArgumentIndex < int(editRects->size()))
             {
-                std::string& arg = (*editSlots)[state.editingArgumentIndex].literal;
+                ArgSlot& activeSlot = (*editSlots)[state.editingArgumentIndex];
+                bool isBoolDropdown = (activeSlot.expectedType == ValueType::Bool &&
+                    activeSlot.acceptsReporter &&
+                    activeField.kind != FieldKind::Dropdown);
+                bool isUnifiedTextPill = ((activeField.kind != FieldKind::Dropdown && !isBoolDropdown) ||
+                    state.fieldPopup.forceKeyboard);
 
-                bool kbEdited = false;
-                bool closeRequested = false;
-                int tabDir = 0;
-                if (state.editingJustStarted)
+                if (isUnifiedTextPill)
                 {
-                    state.editingJustStarted = false;
-                    ensurePillTextInputActive();
-                }
-                else
-                {
-                    handleActivePillKeyboardInput(
-                        state.fieldPopup, arg, state.maxTextUndoSteps,
-                        kbEdited, closeRequested, tabDir
+                    std::string& arg = activeSlot.literal;
+
+                    bool kbEdited = false;
+                    bool closeRequested = false;
+                    int tabDir = 0;
+                    if (state.editingJustStarted)
+                    {
+                        state.editingJustStarted = false;
+                        ensurePillTextInputActive();
+                    }
+                    else
+                    {
+                        handleActivePillKeyboardInput(
+                            state.fieldPopup, arg, state.maxTextUndoSteps,
+                            kbEdited, closeRequested, tabDir
+                        );
+                    }
+
+                    if (kbEdited)
+                    {
+                        activeSlot.shadowLiteral = arg;
+                        if (state.editingBranchIndex < 0)
+                            editBlock->label = buildBlockCode(getBlockDisplayFormat(state, *editBlock), collectSlotTexts(state, editBlock->slots));
+                        markBlockAndAncestorsDirty(state, editBlock->id);
+                        markCodeNeedToUpdate(state);
+                    }
+
+                    float ez = effectiveZoom(state);
+                    float originY = (state.editingBranchIndex < 0)
+                        ? editBlock->rect.y
+                        : (editBlock->rect.y + editBlock->branches[state.editingBranchIndex].localOffsetY -
+                            editBlock->branches[state.editingBranchIndex].headerHeight);
+                    const SDL_FRect& localPill = (*editRects)[state.editingArgumentIndex];
+                    ImVec2 blockScreen = worldToScreen(editBlock->rect.x, originY, state);
+                    ImVec2 pillPos(blockScreen.x + localPill.x * ez, blockScreen.y + localPill.y * ez);
+                    ImVec2 pillSize(localPill.w * ez, localPill.h * ez);
+
+                    bool isRoundPill = (activeSlot.expectedType != ValueType::String &&
+                        activeSlot.expectedType != ValueType::Color);
+                    ReadoutStyle pillStyle;
+                    pillStyle.font = state.blockFont;
+                    pillStyle.fontSize = std::max(6.0f, 16.0f * ez);
+                    pillStyle.padX = 7.0f * ez;
+                    pillStyle.rounding = isRoundPill ? (pillSize.y * 0.5f) : (4.0f * ez);
+                    const CuteeColors& tc = state.theme.colors;
+                    pillStyle.bgColor = vec4ToU32(tc.pillEditingBg);
+                    pillStyle.borderColor = vec4ToU32(tc.accent);
+                    pillStyle.activeBorderColor = vec4ToU32(tc.accent);
+                    pillStyle.textColor = vec4ToU32(tc.pillText);
+                    pillStyle.selectionColor = vec4ToU32(tc.pillSelectionBg);
+                    pillStyle.caretColor = vec4ToU32(tc.pillCaret);
+                    pillStyle.boldText = true;
+                    pillStyle.centerWhenFits = true;
+
+                    ImGui::SetCursorScreenPos(pillPos);
+                    ImGui::PushID(editBlock->id);
+                    ImGui::PushID(state.editingBranchIndex);
+                    ImGui::PushID(state.editingArgumentIndex);
+
+                    bool pillHovered = false, pillActive = false;
+                    drawInteractiveReadout(
+                        state.fieldPopup, "##ActiveCanvasPill", pillSize, arg,
+                        state.fieldPopup.pillScrollX, pillStyle, pillHovered, pillActive,
+                        !state.fieldPopup.pillClickedThisFrame
                     );
-                }
+                    state.fieldPopup.pillHovered = pillHovered || pillActive;
 
-                if (kbEdited)
-                {
-                    (*editSlots)[state.editingArgumentIndex].shadowLiteral = arg;
-                    if (state.editingBranchIndex < 0)
-                        editBlock->label = buildBlockCode(getBlockDisplayFormat(state, *editBlock), collectSlotTexts(state, editBlock->slots));
-                    markBlockAndAncestorsDirty(state, editBlock->id);
-                    markCodeNeedToUpdate(state);
-                }
+                    ImGui::PopID();
+                    ImGui::PopID();
+                    ImGui::PopID();
 
-                float ez = effectiveZoom(state);
-                float originY = (state.editingBranchIndex < 0)
-                    ? editBlock->rect.y
-                    : (editBlock->rect.y + editBlock->branches[state.editingBranchIndex].localOffsetY -
-                       editBlock->branches[state.editingBranchIndex].headerHeight);
-                const SDL_FRect& localPill = (*editRects)[state.editingArgumentIndex];
-                ImVec2 blockScreen = worldToScreen(editBlock->rect.x, originY, state);
-                ImVec2 pillPos(blockScreen.x + localPill.x * ez, blockScreen.y + localPill.y * ez);
-                ImVec2 pillSize(localPill.w * ez, localPill.h * ez);
-
-                bool isRoundPill = ((*editSlots)[state.editingArgumentIndex].expectedType != ValueType::String &&
-                                    (*editSlots)[state.editingArgumentIndex].expectedType != ValueType::Color);
-                ReadoutStyle pillStyle;
-                pillStyle.font = state.blockFont;
-                pillStyle.fontSize = std::max(6.0f, 16.0f * ez);
-                pillStyle.padX = 7.0f * ez;
-                pillStyle.rounding = isRoundPill ? (pillSize.y * 0.5f) : (4.0f * ez);
-                const CuteeColors& tc = state.theme.colors;
-                pillStyle.bgColor = vec4ToU32(tc.pillEditingBg);
-                pillStyle.borderColor = vec4ToU32(tc.accent);
-                pillStyle.activeBorderColor = vec4ToU32(tc.accent);
-                pillStyle.textColor = vec4ToU32(tc.pillText);
-                pillStyle.selectionColor = vec4ToU32(tc.pillSelectionBg);
-                pillStyle.caretColor = vec4ToU32(tc.pillCaret);
-                pillStyle.boldText = true;
-                pillStyle.centerWhenFits = true;
-
-                ImGui::SetCursorScreenPos(pillPos);
-                ImGui::PushID(editBlock->id);
-                ImGui::PushID(state.editingBranchIndex);
-                ImGui::PushID(state.editingArgumentIndex);
-
-                bool pillHovered = false, pillActive = false;
-                drawInteractiveReadout(
-                    state.fieldPopup, "##ActiveCanvasPill", pillSize, arg,
-                    state.fieldPopup.pillScrollX, pillStyle, pillHovered, pillActive,
-                    !state.fieldPopup.pillClickedThisFrame
-                );
-                state.fieldPopup.pillHovered = pillHovered || pillActive;
-
-                ImGui::PopID();
-                ImGui::PopID();
-                ImGui::PopID();
-
-                if (tabDir != 0 && !editSlots->empty())
-                {
-                    int count = int(editSlots->size());
-                    int nextArg = (state.editingArgumentIndex + tabDir + count) % count;
-                    openBlockPillForEdit(state, editBlock->id, nextArg, state.editingBranchIndex);
-                }
-                else if (closeRequested)
-                {
-                    stopEditingArgument(state);
+                    if (tabDir != 0 && !editSlots->empty())
+                    {
+                        int count = int(editSlots->size());
+                        int nextArg = (state.editingArgumentIndex + tabDir + count) % count;
+                        openBlockPillForEdit(state, editBlock->id, nextArg, state.editingBranchIndex);
+                    }
+                    else if (closeRequested)
+                    {
+                        stopEditingArgument(state);
+                    }
                 }
             }
         }
-
         ImGui::PopClipRect();
     }
 
