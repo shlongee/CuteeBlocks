@@ -356,6 +356,13 @@ void spawnStarterBlocks(EditorState& state)
     int bTex0 = makeBlock(state, "raylib.load_texture", 0, 0, { vTex0, "assets/kitty_0.png" });
     int bTex1 = makeBlock(state, "raylib.load_texture", 0, 0, { vTex1, "assets/kitty_1.png" });
 
+    int bBloom    = makeBlock(state, "vfx.bloom",        0, 0, { "0.68f", "0.42f", "1.8f" });
+    int bFlare    = makeBlock(state, "vfx.lens_flare",   0, 0, { "0.28f", "4" });
+    int bColAdj   = makeBlock(state, "vfx.color_adjust", 0, 0, { "0.06f", "1.06f", "1.14f", "-0.04f" });
+    int bTonemap  = makeBlock(state, "vfx.tonemap",      0, 0, { "1" });
+    int bVignette = makeBlock(state, "vfx.vignette",     0, 0, { "0.32f", "0.62f", cCard });
+    int bGrain    = makeBlock(state, "vfx.film_grain",   0, 0, { "0.14f" });
+
     int bPopBub = makeBlock(state, "cpp.repeat", 0, 0, { "22" });
     connectInsideSequence(state, bPopBub, { makeBlock(state, "cpp.call_func", 0, 0,{ fSpawnBubble, "" }) });
 
@@ -416,10 +423,12 @@ void spawnStarterBlocks(EditorState& state)
     connectSlot(state, bCol, 2, makeBlock(state, "raylib.val_vec2", 0, 0, { vFishes + "[i].x", vFishes + "[i].y" }));
     connectSlot(state, bIfCatch, 0, bCol);
     connectInsideBranch(state, bIfCatch, 0, {
-        makeBlock(state, "cpp.compound_assign", 0, 0,{ vScore, "+=", "1" }),
-        makeBlock(state, "cpp.list_remove_at", 0, 0,{ vFishes, vFishes, "i" }),
-        makeBlock(state, "cpp.call_func", 0, 0,{ fSpawnFish, "" })
-        });
+         makeBlock(state, "vfx.spawn_particles", 0, 0, { vFishes + "[i].x", vFishes + "[i].y", "18", cFishB, "150.0f", "0.55f" }),
+         makeBlock(state, "vfx.screen_shake", 0, 0, { "4.2f" }),
+         makeBlock(state, "cpp.compound_assign", 0, 0, { vScore, "+=", "1" }),
+         makeBlock(state, "cpp.list_remove_at", 0, 0, { vFishes, vFishes, "i" }),
+         makeBlock(state, "cpp.call_func", 0, 0, { fSpawnFish, "" })
+     });
     connectInsideSequence(state, bRevFish, { bIfCatch });
     connectInsideBranch(state, bSwitch, brPlay, { bCallKitty, bDecTime, bIfRestart, bIfTimeUp, bRevFish });
 
@@ -479,18 +488,24 @@ void spawnStarterBlocks(EditorState& state)
 
     int bDrawFps = makeBlock(state, "raylib.draw_fps", 0, 0, { "715", "16" });
     int bVScreen = makeBlock(state, "raylib.virtual_screen", 0, 0, { "800", "450" });
-    connectInsideSequence(state, bVScreen, {
-        bClear, bCallDrawOcean, bKittyAura, bIfAnim, bUiIf, bDrawFps
-    });
+    int bDrawPart = makeBlock(state, "vfx.draw_particles", 0, 0);
+     connectInsideSequence(state, bVScreen, {
+         bClear, bCallDrawOcean, bKittyAura, bIfAnim, bDrawPart, bUiIf, bDrawFps
+     });
 
-    connectInsideSequence(state, bWhile, { bDt, bCallOceanUpd, bSwitch, bVScreen });
+    int bUpdPart = makeBlock(state, "vfx.update_particles", 0, 0, { vDt });
+    connectInsideSequence(state, bWhile, { bDt, bCallOceanUpd, bUpdPart, bSwitch, bVScreen });
 
     int bUnTex0 = makeBlock(state, "raylib.unload_texture", 0, 0, { vTex0 });
     int bUnTex1 = makeBlock(state, "raylib.unload_texture", 0, 0, { vTex1 });
     int bUnFont = makeBlock(state, "raylib.unload_font", 0, 0, { vFont });
     int bClose = makeBlock(state, "raylib.close_window", 0, 0);
 
-    connectSequence(state, { bLaunch, bInit, bFps, bFont, bTex0, bTex1, bPopBub, bPopFish, bWhile, bUnTex0, bUnTex1, bUnFont, bClose });
+    connectSequence(state, {
+         bLaunch, bInit, bFps, bFont, bTex0, bTex1,
+         bBloom, bFlare, bColAdj, bTonemap, bVignette, bGrain,
+         bPopBub, bPopFish, bWhile, bUnTex0, bUnTex1, bUnFont, bClose
+     });
 
     bringStackToFront(state, eState);
     bringStackToFront(state, bLaunch);

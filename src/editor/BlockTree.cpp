@@ -164,7 +164,7 @@ std::vector<std::string> collectSlotTexts(const EditorState& state, const std::v
                 continue;
             }
         }
-        out.push_back(slot.literal);
+        out.push_back(formatSlotLiteralForDisplay(state, slot));
     }
     return out;
 }
@@ -221,6 +221,49 @@ bool tryResolvePillColorSwatch(const EditorState& state, const FieldSpec* field,
         }
     }
     return false;
+}
+
+static bool isPlainDecimalNumber(const std::string& raw)
+{
+    if (raw.empty()) return false;
+    size_t i = (raw[0] == '-' || raw[0] == '+') ? 1 : 0;
+    bool hasDigit = false, hasDot = false;
+    for (; i < raw.size(); i++)
+    {
+        unsigned char c = static_cast<unsigned char>(raw[i]);
+        if (std::isdigit(c)) hasDigit = true;
+        else if (c == '.' && !hasDot) hasDot = true;
+        else if ((c == 'f' || c == 'F') && i + 1 == raw.size() && hasDigit) return true;
+        else return false;
+    }
+    return hasDigit && hasDot;
+}
+
+std::string formatSlotLiteralForDisplay(const EditorState& state, const ArgSlot& slot)
+{
+    if (state.editorMode == EditorMode::Easy &&
+        slot.expectedType == ValueType::Number &&
+        slot.literal.size() >= 2 &&
+        (slot.literal.back() == 'f' || slot.literal.back() == 'F') &&
+        isPlainDecimalNumber(slot.literal))
+    {
+        return slot.literal.substr(0, slot.literal.size() - 1);
+    }
+    return slot.literal;
+}
+
+void normalizeNumericSlotOnCommit(ArgSlot& slot)
+{
+    if (slot.expectedType != ValueType::Number || !isPlainDecimalNumber(slot.literal))
+        return;
+
+    bool endsWithF = (slot.literal.back() == 'f' || slot.literal.back() == 'F');
+    if (slot.numericKind == NumericKind::Float && !endsWithF)
+        slot.literal.push_back('f');
+    else if ((slot.numericKind == NumericKind::Double || slot.numericKind == NumericKind::Int) && endsWithF)
+        slot.literal.pop_back();
+
+    slot.shadowLiteral = slot.literal;
 }
 
 void refreshAllBlocksForMode(EditorState& state)
@@ -1478,7 +1521,7 @@ static void measureFormattedRow(
         if (text.empty() || !blockFont)
             return 0.0f;
         return blockFont->CalcTextSizeA(16.0f, FLT_MAX, 0.0f, text.c_str(), text.c_str() + text.size()).x + 2.0f;
-        };
+    };
 
     std::vector<float> slotWidths(slots.size(), 28.0f);
     std::vector<float> slotHeights(slots.size(), defaultPillH);
@@ -1503,11 +1546,11 @@ static void measureFormattedRow(
         const FieldSpec* field = (ownerBlock != nullptr) ? getBlockFieldSpec(state, *ownerBlock, int(i)) : nullptr;
         bool isDropdown = (field && field->kind == FieldKind::Dropdown);
         SDL_Color dummySw{};
-        bool hasSwatch = (slot.expectedType == ValueType::Color) && tryResolvePillColorSwatch(state, field, slot.literal, dummySw);
+        bool hasSwatch = (slot.expectedType == ValueType::Color) && tryResolvePillColorSwatch(state, field, formatSlotLiteralForDisplay(state, slot), dummySw);
 
         float basePad = (slot.expectedType == ValueType::Bool) ? 24.0f : 14.0f;
         float extraW  = (isDropdown ? 16.0f : 0.0f) + (hasSwatch ? 14.0f : 0.0f);
-        slotWidths[i] = std::max(28.0f, measureWidth(slot.literal) + basePad + extraW);
+        slotWidths[i] = std::max(28.0f, measureWidth(formatSlotLiteralForDisplay(state, slot)) + basePad + extraW);
         slotHeights[i] = defaultPillH;
     }
 
@@ -1947,6 +1990,87 @@ std::vector<std::string> collectSuggestionsForField(const EditorState& state, co
     std::vector<std::string> out = sym.assignScalars;
     for (const std::string& ec : sym.enumConstants)
         out.push_back(ec);
+    return out;
+}
+
+static void makeBadgeForSymbol(const DynamicSymbolItem& sym, std::string& outBadge, ImU32& outCol)
+{
+    if (sym.kind == BlockKind::Statement)           { outBadge = "fn"; outCol = hexU32(0x7B4AE2); return; }
+    if (sym.returnType == ValueType::Number)
+    {
+        if (sym.numericKind == NumericKind::Float)  { outBadge = "f";  outCol = hexU32(0x3C9BDA); return; }
+        if (sym.numericKind == NumericKind::Double) { outBadge = "d";  outCol = hexU32(0x4AA3F0); return; }
+        outBadge = "i"; outCol = hexU32(0x34C175);
+        return;
+    }
+    if (sym.returnType == ValueType::Bool)     { outBadge = "b";  outCol = hexU32(0x1B9AAA); return; }
+    if (sym.returnType == ValueType::String)   { outBadge = "s";  outCol = hexU32(0x2E9E75); return; }
+    if (sym.returnType == ValueType::Color)    { outBadge = "c";  outCol = hexU32(0xE05A97); return; }
+    if (sym.returnType == ValueType::List)     { outBadge = "[]"; outCol = hexU32(0xD95F28); return; }
+    if (sym.returnType == ValueType::Resource) { outBadge = "R";  outCol = hexU32(0x9A32CC); return; }
+    outBadge = "{}"; outCol = hexU32(0x2A82A3);
+}
+
+std::vector<TypedSuggestionChip> collectTypedSuggestionsForField(
+    const EditorState& state, const FieldSpec& field, const ArgSlot* activeSlot)
+{
+    std::vector<std::string> names = collectSuggestionsForField(state, field);
+    if (names.empty())
+        return {};
+
+    // Build quick lookup from dynamicSymbols for type metadata
+    std::unordered_map<std::string, const DynamicSymbolItem*> symMap;
+    for (const DynamicSymbolItem& ds : state.dynamicSymbols)
+        symMap[ds.name] = &ds;
+
+    ValueType wantType = activeSlot ? activeSlot->expectedType : field.valueType;
+    NumericKind wantNum = activeSlot ? activeSlot->numericKind : field.numericKind;
+
+    struct RankedChip { int rank; TypedSuggestionChip chip; };
+    std::vector<RankedChip> ranked;
+    ranked.reserve(names.size());
+
+    for (const std::string& nm : names)
+    {
+        TypedSuggestionChip chip;
+        chip.name = nm;
+        chip.badge = "?";
+        chip.badgeColor = hexU32(0x6B789C);
+
+        int rank = 3;
+        if (auto it = symMap.find(nm); it != symMap.end())
+        {
+            const DynamicSymbolItem& sym = *it->second;
+            makeBadgeForSymbol(sym, chip.badge, chip.badgeColor);
+            if (sym.returnType == wantType)
+                rank = (wantType == ValueType::Number && wantNum != NumericKind::None && sym.numericKind == wantNum) ? 0 : 1;
+            else if (wantType == ValueType::Any || wantType == ValueType::Comparable)
+                rank = 1;
+        }
+        else if (nm.find('.') != std::string::npos || nm.find('[') != std::string::npos)
+        {
+            chip.badge = ".";
+            chip.badgeColor = hexU32(0x2A82A3);
+            rank = 2;
+        }
+        else if (nm.find("::") != std::string::npos)
+        {
+            chip.badge = "E";
+            chip.badgeColor = hexU32(0x2C8AA6);
+            rank = 2;
+        }
+
+        ranked.push_back({ rank, std::move(chip) });
+    }
+
+    std::stable_sort(ranked.begin(), ranked.end(), [](const RankedChip& a, const RankedChip& b) {
+        return a.rank < b.rank;
+    });
+
+    std::vector<TypedSuggestionChip> out;
+    out.reserve(ranked.size());
+    for (RankedChip& rc : ranked)
+        out.push_back(std::move(rc.chip));
     return out;
 }
 

@@ -194,6 +194,31 @@
     "vk.clear": "Clear",
     "vk.space": "Space",
     "vk.ok": "OK",
+    "vk.show_all_vars": "+%d",
+    "vk.fold_vars": "Less",
+
+    "field.Threshold (0..1)": "Threshold (0..1)",
+    "field.Intensity": "Intensity",
+    "field.Blur Radius": "Blur Radius",
+    "field.Exposure EV": "Exposure EV",
+    "field.Contrast": "Contrast",
+    "field.Saturation": "Saturation",
+    "field.Temperature (-1..1)": "Temperature (-1..1)",
+    "field.Shadows": "Shadows",
+    "field.Midtones": "Midtones",
+    "field.Highlights": "Highlights",
+    "field.Strength": "Strength",
+    "field.Tonemap Curve": "Tonemap Curve",
+    "field.Intensity (0..1)": "Intensity (0..1)",
+    "field.Smoothness (0..1)": "Smoothness (0..1)",
+    "field.Vignette Color": "Vignette Color",
+    "field.Ghosts (1..6)": "Ghosts (1..6)",
+    "field.Blend Mode": "Blend Mode",
+    "field.Count": "Count",
+    "field.Speed": "Speed",
+    "field.Life (sec)": "Life (sec)",
+    "field.Delta Time (dt)": "Delta Time (dt)",
+    "field.Shake Amount": "Shake Amount",
 
     "theme_cat.Windows & Text": "Windows & Text",
     "theme_cat.Buttons & Controls": "Buttons & Controls",
@@ -297,7 +322,8 @@
   "packs": {
     "cpp": "C++ Core",
     "easy_raylib": "Easy Raylib",
-    "raylib": "Raylib"
+    "raylib": "Raylib",
+    "vfx": "VFX & Juice"
   },
   "categories": {
     "My Variables & Functions": "My Variables & Functions",
@@ -324,7 +350,9 @@
     "Values - Screen & Time": "Values - Screen & Time",
     "Values - Colors": "Values - Colors",
     "Values - Vectors": "Values - Vectors",
-    "Values - Collisions": "Values - Collisions"
+    "Values - Collisions": "Values - Collisions",
+    "Post-Processing": "Post-Processing",
+    "Particles & Juice": "Particles & Juice"
   },
   "blocks": {},
   "starter": {

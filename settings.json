@@ -1,7 +1,7 @@
 {
   "activeSavedThemePath": "",
   "codeFontSize": 21.0,
-  "editorMode": "real",
+  "editorMode": "easy",
   "firstLaunchDone": true,
   "languageId": "ru",
   "lastProjectPath": "C:\\WORKS\\C++\\CuteeBlocks!\\Projects\\fifish.json",
@@ -20,8 +20,8 @@
   "themePreset": "twilight_dark",
   "tutorialCompleted": true,
   "windowH": 449,
-  "windowMaximized": true,
+  "windowMaximized": false,
   "windowW": 1808,
-  "windowX": 52,
-  "windowY": 572
+  "windowX": 65,
+  "windowY": 552
 }

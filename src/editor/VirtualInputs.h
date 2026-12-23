@@ -39,6 +39,13 @@ struct ReadoutStyle
 	bool showCaret = true;
 };
 
+struct TypedSuggestionChip
+{
+	std::string name;
+	std::string badge;       // e.g. "i", "f", "d", "b", "s", "c", "{}", "[]", "fn", "R"
+	ImU32 badgeColor = 0;
+};
+
 // Holds shared caret, selection, undo history, and keyboard/dropdown state for the active pill
 struct FieldPopupState
 {
@@ -51,6 +58,7 @@ struct FieldPopupState
 	bool pillHovered = false; // Prevents closing when clicking/dragging inside the canvas pill itself
 	bool pillClickedThisFrame = false; // Keeps popup open on the exact click that opened it
 	bool draggingSelection = false;
+	bool varsExpanded = false; // Single-line foldable chips row inside Virtual Inputs
 
 	int cursorPos = -1; // Byte offset of caret inside active text (-1 = initialize to end)
 	int selAnchor = -1; // Selection start byte offset (== cursorPos when nothing is selected)
@@ -125,6 +133,7 @@ struct VirtualInputStrings
 	const char* clear = "Clear";
 	const char* space = "Space";
 	const char* ok = "OK";
+	const char* foldVars = "Less";
 };
 
 // Draws the floating Calculator Keypad, QWERTY Keyboard, or Dropdown Picker right under the clicked pill
@@ -138,7 +147,8 @@ bool drawFloatingFieldPopup(
 	int maxUndoSteps,
 	const std::vector<std::string>& declaredVars,
 	bool& outValueEdited,
-	const VirtualInputStrings& strings = VirtualInputStrings{}
+	const VirtualInputStrings& strings = VirtualInputStrings{},
+	const std::vector<TypedSuggestionChip>& typedChips = {}
 );
 
 #pragma endregion

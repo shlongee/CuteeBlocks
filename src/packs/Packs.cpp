@@ -21,6 +21,9 @@ extern const std::size_t kDefaultRaylibPackJsonSize;
 extern const unsigned char kDefaultEasyRaylibPackJson[];
 extern const std::size_t kDefaultEasyRaylibPackJsonSize;
 
+extern const unsigned char kDefaultVfxPackJson[];
+extern const std::size_t   kDefaultVfxPackJsonSize;
+
 #pragma region Text & Path Helpers
 
 void splitFormatParts(const std::string& format, std::vector<std::string>& outStaticParts)
@@ -201,6 +204,7 @@ static filesystem::path preparePacksDir()
 			writeDefault("cpp_core.pack.json", kDefaultCppPackJson, kDefaultCppPackJsonSize);
 			writeDefault("raylib.pack.json", kDefaultRaylibPackJson, kDefaultRaylibPackJsonSize);
 			writeDefault("easy_raylib.pack.json", kDefaultEasyRaylibPackJson, kDefaultEasyRaylibPackJsonSize);
+			writeDefault("vfx.pack.json", kDefaultVfxPackJson, kDefaultVfxPackJsonSize);
 		}
 	}
 #endif
@@ -652,6 +656,7 @@ std::string loadBlockPacks(std::vector<BlockPack>& outPacks, std::vector<BlockTe
 		loadEmbedded("embedded:cpp_core", kDefaultCppPackJson, kDefaultCppPackJsonSize);
 		loadEmbedded("embedded:raylib", kDefaultRaylibPackJson, kDefaultRaylibPackJsonSize);
 		loadEmbedded("embedded:easy_raylib", kDefaultEasyRaylibPackJson, kDefaultEasyRaylibPackJsonSize);
+		loadEmbedded("embedded:vfx", kDefaultVfxPackJson, kDefaultVfxPackJsonSize);
 	}
 
 	if (!findTemplateById(outTemplates, "builtin.var_get"))

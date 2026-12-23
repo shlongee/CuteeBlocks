@@ -705,6 +705,29 @@ static void drawCategoryIcon(ImDrawList* dl, ImVec2 c, float r, ImU32 col, const
                 col, thick);
         }
     }
+    else if (has("Post-Processing")) // Radiant sun / bloom glow
+    {
+        dl->AddCircleFilled(pt(8, 8), r * 0.36f, col);
+        for (int i = 0; i < 8; i++)
+        {
+            float ang = float(i) * 0.785398f;
+            dl->AddLine(
+                ImVec2(c.x + std::cos(ang) * r * 0.54f, c.y + std::sin(ang) * r * 0.54f),
+                ImVec2(c.x + std::cos(ang) * r * 0.90f, c.y + std::sin(ang) * r * 0.90f),
+                col, thick);
+        }
+    }
+    else if (has("Particles")) // Triple sparkle burst
+    {
+        auto drawSpark = [&](float px, float py, float sr) {
+            ImVec2 ctr = pt(px, py);
+            dl->AddLine(ImVec2(ctr.x - sr, ctr.y), ImVec2(ctr.x + sr, ctr.y), col, thick * 0.85f);
+            dl->AddLine(ImVec2(ctr.x, ctr.y - sr), ImVec2(ctr.x, ctr.y + sr), col, thick * 0.85f);
+        };
+        drawSpark(5.5f, 6.0f, r * 0.42f);
+        drawSpark(12.0f, 4.5f, r * 0.28f);
+        drawSpark(11.0f, 11.5f, r * 0.34f);
+    }
     else
     {
         dl->AddRectFilled(ImVec2(c.x - r * 0.5f, c.y - r * 0.5f), ImVec2(c.x + r * 0.5f, c.y + r * 0.5f), col, 2.0f);
@@ -975,6 +998,72 @@ static void drawTemplateSidebar(EditorState& state)
     if (state.dynamicSymbolsDirty)
         rebuildDynamicSymbolsAndWarnings(state);
 
+    // Formats template default arguments for the active mode (hides trailing 'f' in Easy Mode!)
+    auto buildTemplatePreview = [&](const BlockTemplate& tmplt) -> std::string {
+        const std::string& fmt = getActiveTemplateFormat(state, tmplt);
+        if (state.editorMode != EditorMode::Easy)
+            return buildBlockCode(fmt, tmplt.defaultArguments);
+
+        std::vector<std::string> dispArgs = tmplt.defaultArguments;
+        for (size_t i = 0; i < dispArgs.size() && i < tmplt.fields.size(); i++)
+        {
+            const FieldSpec& f = tmplt.fields[i];
+            if (f.valueType == ValueType::Number && dispArgs[i].size() >= 2 &&
+                (dispArgs[i].back() == 'f' || dispArgs[i].back() == 'F'))
+            {
+                bool isDec = true;
+                size_t start = (dispArgs[i][0] == '-' || dispArgs[i][0] == '+') ? 1 : 0;
+                for (size_t k = start; k + 1 < dispArgs[i].size(); k++)
+                {
+                    unsigned char ch = static_cast<unsigned char>(dispArgs[i][k]);
+                    if (!std::isdigit(ch) && ch != '.') { isDec = false; break; }
+                }
+                if (isDec && dispArgs[i].size() - 1 > start)
+                    dispArgs[i].pop_back();
+            }
+        }
+        return buildBlockCode(fmt, dispArgs);
+    };
+
+    auto getSymbolShortBadge = [](const DynamicSymbolItem& sym) -> const char* {
+        if (sym.kind != BlockKind::Reporter) return "fn";
+        switch (sym.returnType)
+        {
+        case ValueType::Number:
+            if (sym.numericKind == NumericKind::Int)    return "int";
+            if (sym.numericKind == NumericKind::Double) return "dbl";
+            return "flt";
+        case ValueType::Bool:     return "bool";
+        case ValueType::String:   return "str";
+        case ValueType::Color:    return "clr";
+        case ValueType::Vector2:
+        case ValueType::Vector3:
+        case ValueType::Rect:     return "vec";
+        case ValueType::Struct:   return "obj";
+        case ValueType::List:     return "lst";
+        case ValueType::Resource: return "res";
+        default:                  return "val";
+        }
+    };
+
+    auto getSymbolSortRank = [](const DynamicSymbolItem& sym) -> int {
+        if (sym.kind != BlockKind::Reporter) return 90;
+        switch (sym.returnType)
+        {
+        case ValueType::Number:   return 10 + int(sym.numericKind);
+        case ValueType::Bool:     return 20;
+        case ValueType::String:   return 30;
+        case ValueType::Color:    return 40;
+        case ValueType::Vector2:
+        case ValueType::Vector3:
+        case ValueType::Rect:     return 50;
+        case ValueType::Struct:   return 60;
+        case ValueType::List:     return 70;
+        case ValueType::Resource: return 80;
+        default:                  return 85;
+        }
+    };
+
     auto beginStyledFolder = [&](const std::string& folderKey, const std::string& title,
                                  const std::string& packTag, const std::string& iconHint,
                                  SDL_Color rawAccent, int count,
@@ -1033,20 +1122,18 @@ static void drawTemplateSidebar(EditorState& state)
         char countBuf[16];
         std::snprintf(countBuf, sizeof(countBuf), "%d", count);
         float cFontSz = titleFontSz * 0.85f;
-        ImVec2 cSz = state.uiFont ? state.uiFont->CalcTextSizeA(cFontSz, FLT_MAX, 0.0f, countBuf) : ImGui::CalcTextSize(countBuf);
-        float badgeW = cSz.x + 12.0f * s;
-        float badgeH = cSz.y + 4.0f * s;
-        ImVec2 badgeMin(hdrMax.x - badgeW - 8.0f * s, hdrMin.y + (hdrH - badgeH) * 0.5f);
-        ImVec2 badgeMax(badgeMin.x + badgeW, badgeMin.y + badgeH);
+        ImVec2 cSz = ImGui::CalcTextSize(countBuf);
+        ImVec2 badgeMin(hdrMax.x - cSz.x - 16.0f * s, hdrMin.y + (hdrH - (cSz.y + 4.0f * s)) * 0.5f);
+        ImVec2 badgeMax(hdrMax.x - 8.0f * s, badgeMin.y + cSz.y + 4.0f * s);
         drawList->AddRectFilled(badgeMin, badgeMax, vec4ToU32(withAlpha(tc.windowBg, isLightTheme ? 0.55f : 0.42f)), 8.0f * s);
         drawList->AddText(state.uiFont, cFontSz,
-                          ImVec2(badgeMin.x + (badgeW - cSz.x) * 0.5f, badgeMin.y + (badgeH - cSz.y) * 0.5f),
+                          ImVec2(badgeMin.x + (badgeMax.x - badgeMin.x - cSz.x * 0.85f) * 0.5f,
+                                 badgeMin.y + (badgeMax.y - badgeMin.y - cFontSz) * 0.5f),
                           fgCol, countBuf);
 
-        // Subtle right-aligned pack tag in "All" view (auto-hides if sidebar is too narrow)
         if (!packTag.empty())
         {
-            float pFontSz = titleFontSz * 0.78f;
+            float pFontSz = titleFontSz * 0.80f;
             ImVec2 pSz = state.uiFont ? state.uiFont->CalcTextSizeA(pFontSz, FLT_MAX, 0.0f, packTag.c_str()) : ImVec2(40.0f, pFontSz);
             float tagRight = badgeMin.x - 7.0f * s;
             float titleRight = hdrMin.x + 48.0f * s + tSz.x + 10.0f * s;
@@ -1096,7 +1183,7 @@ static void drawTemplateSidebar(EditorState& state)
         ImGui::Dummy(ImVec2(1.0f, 4.0f * s));
     };
 
-    // 1. Live "My Variables & Functions" dynamic folder
+    // 1. Live "My Variables & Functions" dynamic folder (sorted by type + crisp right-aligned type badges!)
     if (!state.dynamicSymbols.empty() && state.activePackFilter.empty())
     {
         std::vector<int> visibleSyms;
@@ -1105,6 +1192,40 @@ static void drawTemplateSidebar(EditorState& state)
             if (containsIgnoreCase(state.dynamicSymbols[si].displayLabel, state.templateSearch))
                 visibleSyms.push_back(si);
         }
+
+        auto symSortOrder = [](const DynamicSymbolItem& sym) -> int {
+            if (sym.kind == BlockKind::Statement)           return 5; // Functions
+            if (sym.returnType == ValueType::Number ||
+                sym.returnType == ValueType::Bool ||
+                sym.returnType == ValueType::String)        return 0; // Primitives
+            if (sym.returnType == ValueType::Color)         return 1; // Colors
+            if (sym.returnType == ValueType::Struct ||
+                sym.returnType == ValueType::Vector2 ||
+                sym.returnType == ValueType::Vector3 ||
+                sym.returnType == ValueType::Rect)          return 2; // Structs
+            if (sym.returnType == ValueType::List)          return 3; // Lists
+            return 4;                                                 // Resources
+        };
+
+        std::stable_sort(visibleSyms.begin(), visibleSyms.end(), [&](int a, int b) {
+            return symSortOrder(state.dynamicSymbols[a]) < symSortOrder(state.dynamicSymbols[b]);
+        });
+
+        auto symBadgeLabel = [](const DynamicSymbolItem& sym) -> const char* {
+            if (sym.kind == BlockKind::Statement)           return "fn";
+            if (sym.returnType == ValueType::Number)
+            {
+                if (sym.numericKind == NumericKind::Float)  return "flt";
+                if (sym.numericKind == NumericKind::Double) return "dbl";
+                return "int";
+            }
+            if (sym.returnType == ValueType::Bool)          return "bool";
+            if (sym.returnType == ValueType::String)        return "str";
+            if (sym.returnType == ValueType::Color)         return "clr";
+            if (sym.returnType == ValueType::List)          return "lst";
+            if (sym.returnType == ValueType::Resource)      return "res";
+            return "obj";
+        };
 
         if (!visibleSyms.empty())
         {
@@ -1119,13 +1240,20 @@ static void drawTemplateSidebar(EditorState& state)
                 for (int si : visibleSyms)
                 {
                     const DynamicSymbolItem& sym = state.dynamicSymbols[si];
+                    const char* badgeTxt = symBadgeLabel(sym);
+                    float badgeFontSz = fontSize * 0.72f;
+                    ImVec2 badgeSz = state.uiFont
+                        ? state.uiFont->CalcTextSizeA(badgeFontSz, FLT_MAX, 0.0f, badgeTxt)
+                        : ImVec2(20.0f * scale, badgeFontSz);
+                    float badgeW = badgeSz.x + 10.0f * scale;
+
                     ImGui::PushID(100000 + si);
                     ImVec2 cardPos = ImGui::GetCursorScreenPos();
                     ImVec2 textSz = state.blockFont
                         ? state.blockFont->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, sym.displayLabel.c_str(), sym.displayLabel.c_str() + sym.displayLabel.size())
                         : ImVec2(60.0f * scale, fontSize);
 
-                    float cardW = std::max(54.0f * scale, textSz.x + padX * 2.0f);
+                    float cardW = std::max(72.0f * scale, textSz.x + padX * 2.0f + badgeW + 6.0f * scale);
                     float cardH = std::max(32.0f * scale, textSz.y + 10.0f * scale);
 
                     ImGui::InvisibleButton("##DynSymCard", ImVec2(cardW, cardH));
@@ -1146,6 +1274,15 @@ static void drawTemplateSidebar(EditorState& state)
 
                     ImVec2 textPos(cardPos.x + padX, cardPos.y + (cardH - textSz.y) * 0.5f);
                     drawBoldText(drawList, state.blockFont, fontSize, textPos, vec4ToU32(tc.blockText), sym.displayLabel);
+
+                    // Subtle right-aligned type badge inside the chip
+                    float bH = badgeSz.y + 4.0f * scale;
+                    ImVec2 bMin(cardMax.x - padX * 0.65f - badgeW, cardPos.y + (cardH - bH) * 0.5f);
+                    ImVec2 bMax(bMin.x + badgeW, bMin.y + bH);
+                    drawList->AddRectFilled(bMin, bMax, hexU32(0x000000, 0x48), 4.0f * scale);
+                    drawList->AddText(state.uiFont, badgeFontSz,
+                        ImVec2(bMin.x + (badgeW - badgeSz.x) * 0.5f, bMin.y + (bH - badgeSz.y) * 0.5f),
+                        hexU32(0xFFFFFF, 0xE6), badgeTxt);
 
                     if (hovered)
                     {
@@ -1209,7 +1346,7 @@ static void drawTemplateSidebar(EditorState& state)
             continue;
 
         std::string catTitle = trCategory(state, tmplt.category, tmplt.category);
-        std::string displayPreview = buildBlockCode(getActiveTemplateFormat(state, tmplt), tmplt.defaultArguments);
+        std::string displayPreview = buildTemplatePreview(tmplt);
         if (!containsIgnoreCase(displayPreview, state.templateSearch) &&
             !containsIgnoreCase(catTitle, state.templateSearch) &&
             !containsIgnoreCase(tmplt.category, state.templateSearch))
@@ -1226,7 +1363,7 @@ static void drawTemplateSidebar(EditorState& state)
                     pTag = trPackName(state, pk->id, pk->name);
             }
             groupMap[gKey] = groups.size();
-            groups.push_back({ gKey, std::move(catTitle), std::move(pTag), tmplt.category, tmplt.color, { i } });
+            groups.push_back({ gKey, catTitle, std::move(pTag), tmplt.category, tmplt.color, { i } });
         }
         else
         {
@@ -1247,7 +1384,7 @@ static void drawTemplateSidebar(EditorState& state)
         for (int i : grp.indices)
         {
             const BlockTemplate& tmplt = state.blockTemplates[i];
-            std::string displayPreview = buildBlockCode(getActiveTemplateFormat(state, tmplt), tmplt.defaultArguments);
+            std::string displayPreview = buildTemplatePreview(tmplt);
 
             ImGui::PushID(i);
             ImVec2 cardPos = ImGui::GetCursorScreenPos();
@@ -2580,6 +2717,7 @@ void renderEditorUI(EditorState& state)
          vs.clear        = tr(state, "vk.clear", vs.clear);
          vs.space        = tr(state, "vk.space", vs.space);
          vs.ok           = tr(state, "vk.ok", vs.ok);
+         vs.foldVars     = tr(state, "vk.fold_vars", vs.foldVars);
          return vs;
      };
      VirtualInputStrings vStr = buildVirtualStrings();
@@ -2631,13 +2769,14 @@ void renderEditorUI(EditorState& state)
             }
 
             std::vector<std::string> quickChips = collectSuggestionsForField(state, activeField);
+            std::vector<TypedSuggestionChip> typedChips = collectTypedSuggestionsForField(state, translatedField, &activeSlot);
 
             bool virtualEdited = false;
             bool keepOpen = drawFloatingFieldPopup(
                 state.fieldPopup, translatedField,
                 (*editSlots)[state.editingArgumentIndex].literal,
                 state.theme.colors,
-                state.mouseInputsEnabled, state.maxTextUndoSteps, quickChips, virtualEdited, vStr
+                state.mouseInputsEnabled, state.maxTextUndoSteps, quickChips, virtualEdited, vStr, typedChips
             );
 
             if (virtualEdited)

@@ -77,6 +77,11 @@ void refreshAllBlocksForMode(EditorState& state);
 void markBlockAndAncestorsDirty(EditorState& state, int blockId);
 void markCodeNeedToUpdate(EditorState& state);
 
+// Formats numeric literals cleanly per mode (hides trailing 'f' in Easy Mode, shows 'f' in Real Mode!)
+std::string formatSlotLiteralForDisplay(const EditorState& state, const ArgSlot& slot);
+// Normalizes trailing 'f' on commit: adds 'f' for float decimals, removes 'f' for double/int
+void normalizeNumericSlotOnCommit(ArgSlot& slot);
+
 #pragma endregion
 
 #pragma region Tree Queries, Hit Testing & Socket Snapping
@@ -117,6 +122,7 @@ std::vector<std::string> collectDeclaredVariables(const EditorState& state);
 std::vector<std::string> collectDeclaredFunctions(const EditorState& state);
 std::vector<std::string> collectDeclaredTypes(const EditorState& state);
 std::vector<std::string> collectSuggestionsForField(const EditorState& state, const FieldSpec& field);
+std::vector<TypedSuggestionChip> collectTypedSuggestionsForField(const EditorState& state, const FieldSpec& field, const ArgSlot* activeSlot);
 
 void rebuildDynamicSymbolsAndWarnings(EditorState& state);
 

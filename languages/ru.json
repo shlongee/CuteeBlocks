@@ -194,7 +194,31 @@
     "vk.clear": "Очистить",
     "vk.space": "Пробел",
     "vk.ok": "ОК",
+    "vk.show_all_vars": "+%d",
+    "vk.fold_vars": "Свернуть",
 
+    "field.Threshold (0..1)": "Порог (0..1)",
+    "field.Intensity": "Сила",
+    "field.Blur Radius": "Радиус свечения",
+    "field.Exposure EV": "Экспозиция EV",
+    "field.Contrast": "Контраст",
+    "field.Saturation": "Насыщенность",
+    "field.Temperature (-1..1)": "Температура (-1..1)",
+    "field.Shadows": "Тени",
+    "field.Midtones": "Средние тона",
+    "field.Highlights": "Света",
+    "field.Strength": "Сила эффекта",
+    "field.Tonemap Curve": "Кривая тонмаппинга",
+    "field.Intensity (0..1)": "Сила (0..1)",
+    "field.Smoothness (0..1)": "Мягкость (0..1)",
+    "field.Vignette Color": "Цвет виньетки",
+    "field.Ghosts (1..6)": "Блики (1..6)",
+    "field.Blend Mode": "Режим смешивания",
+    "field.Count": "Количество",
+    "field.Speed": "Скорость",
+    "field.Life (sec)": "Время жизни (сек)",
+    "field.Delta Time (dt)": "Время кадра (dt)",
+    "field.Shake Amount": "Сила тряски",
     "field.Type": "Тип",
     "field.Variable Name": "Имя переменной",
     "field.Start Value": "Начальное значение",
@@ -267,6 +291,12 @@
     "opt.std::max": "max (большее)",
     "opt.std::pow": "pow (степень)",
     "opt.std::fmod": "fmod (дробный остаток)",
+    "opt.1": "ACES Filmic  (кино)",
+    "opt.2": "Reinhard     (мягкий)",
+    "opt.0": "Без тонмаппинга",
+    "opt.BLEND_ADDITIVE": "BLEND_ADDITIVE    (свечение)",
+    "opt.BLEND_ALPHA": "BLEND_ALPHA       (обычный)",
+    "opt.BLEND_MULTIPLIED": "BLEND_MULTIPLIED  (тень)",
 
     "theme_cat.Windows & Text": "Окна и текст",
     "theme_cat.Buttons & Controls": "Кнопки и управление",
@@ -370,7 +400,8 @@
   "packs": {
     "cpp": "C++ Ядро",
     "easy_raylib": "Простой Raylib",
-    "raylib": "Raylib"
+    "raylib": "Raylib",
+    "vfx": "VFX и эффекты"
   },
   "categories": {
     "My Variables & Functions": "Мои переменные и функции",
@@ -397,7 +428,9 @@
     "Values - Screen & Time": "Значения - Экран и время",
     "Values - Colors": "Значения - Цвета",
     "Values - Vectors": "Значения - Векторы",
-    "Values - Collisions": "Значения - Столкновения"
+    "Values - Collisions": "Значения - Столкновения",
+    "Post-Processing": "Постобработка",
+    "Particles & Juice": "Частицы и эффекты"
   },
   "blocks": {
     "cpp.on_launch": {
@@ -780,6 +813,51 @@
     "raylib.virtual_screen": {
       "easyFormat": "масштаб экрана {} x {}",
       "info": "Масштабирует всё внутри под любой размер окна и полный экран (F11), сохраняя координаты и мышь!"
+    },
+
+    "vfx.bloom": {
+      "easyFormat": "свечение (bloom): порог {}, сила {}, радиус {}",
+      "info": "Двухпроходное размытие ярких участков (Bloom) — мягкое сияние солнца, магии и звёзд!"
+    },
+    "vfx.color_adjust": {
+      "easyFormat": "цветокорр.: экспоз. {}, контр. {}, насыщ. {}, тепло {}",
+      "info": "Настройка экспозиции (EV), контраста, насыщенности и температуры цвета."
+    },
+    "vfx.smh": { "info": "3-полосная цветокоррекция: Тени / Средние тона / Света (как в Unity и Unreal Engine!)." },
+    "vfx.tonemap": {
+      "easyFormat": "кино-тонмаппинг {}",
+      "info": "Кинематографичный ACES Filmic, мягкий Reinhard или линейный режим."
+    },
+    "vfx.vignette": {
+      "easyFormat": "виньетка: сила {}, мягкость {}, цвет {}",
+      "info": "Мягко затемняет или подкрашивает края экрана!"
+    },
+    "vfx.chromatic": { "info": "Тонкая хроматическая аберрация (разделение RGB) у краёв экрана." },
+    "vfx.lens_flare": {
+      "easyFormat": "блики линзы: сила {}, число {}",
+      "info": "Экранные блики и ореол от самых ярких точек сцены (использует Bloom-карту!)."
+    },
+    "vfx.film_grain": { "info": "Лёгкое зерно плёнки — убирает ступеньки на градиентах!" },
+    "vfx.reset": { "info": "Сбрасывает все параметры постобработки к нейтральным." },
+    "vfx.blend_mode": {
+      "easyFormat": "режим свечения {}",
+      "info": "Рисует всё внутри с аддитивным свечением, обычной прозрачностью или умножением!"
+    },
+    "vfx.spawn_particles": {
+      "easyFormat": "вспышка искр в ({}, {}), шт. {}, цвет {}, скор. {}, жизнь {}",
+      "info": "Создаёт пучок светящихся частиц (пул на 256 частиц без аллокаций памяти!)."
+    },
+    "vfx.update_particles": {
+      "easyFormat": "обновить искры с {}",
+      "info": "Двигает и затухает все активные частицы (вызывайте каждый кадр)."
+    },
+    "vfx.draw_particles": {
+      "easyFormat": "нарисовать искры",
+      "info": "Рисует все частицы с мягким аддитивным свечением!"
+    },
+    "vfx.screen_shake": {
+      "easyFormat": "тряска экрана {}",
+      "info": "Добавляет плавно затухающую тряску камеры в VirtualScreen / Easy Window!"
     }
   },
   "starter": {

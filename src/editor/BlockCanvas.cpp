@@ -84,7 +84,20 @@ void stopEditingArgument(EditorState& state)
 {
     if (state.editingBlockId != -1 || state.activeTextTarget != ActiveTextTarget::None)
     {
-        commitPillUndoTracking(state);
+        if (state.editingBlockId != -1)
+        {
+            if (std::vector<ArgSlot>* slots = getEditableSlotVector(state, state.editingBlockId, state.editingBranchIndex);
+                slots && state.editingArgumentIndex >= 0 && state.editingArgumentIndex < int(slots->size()))
+            {
+                ArgSlot& s = (*slots)[state.editingArgumentIndex];
+                if (s.reporterBlockId == -1)
+                {
+                    normalizeNumericSlotOnCommit(s);
+                    markBlockAndAncestorsDirty(state, state.editingBlockId);
+                }
+            }
+            commitPillUndoTracking(state);
+        }
 
         ImGui::ClearActiveID();
         state.activeTextTarget = ActiveTextTarget::None;
@@ -323,7 +336,7 @@ static void drawRowTextAndPills(ImDrawList* drawList, EditorState& state, const 
             leftPad += 14.0f * ez;
         }
 
-        const std::string& arg = slot.literal;
+        std::string arg = formatSlotLiteralForDisplay(state, slot);
         float argW = (state.blockFont && !arg.empty())
             ? state.blockFont->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, arg.c_str(), arg.c_str() + arg.size()).x + 0.7f
             : 0.0f;

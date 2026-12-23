@@ -169,7 +169,29 @@ static std::string buildCppWithSlotAwareness(
             }
         }
 
-        result += inStringLiteral ? escapeCppStringLiteral(slot.literal) : slot.literal;
+        if (inStringLiteral)
+        {
+            result += escapeCppStringLiteral(slot.literal);
+        }
+        else
+        {
+            std::string lit = slot.literal;
+            if (slot.expectedType == ValueType::Number && slot.numericKind == NumericKind::Float &&
+                !lit.empty() && lit.find('.') != std::string::npos &&
+                lit.back() != 'f' && lit.back() != 'F')
+            {
+                bool plainDec = true;
+                size_t start = (lit[0] == '-' || lit[0] == '+') ? 1 : 0;
+                for (size_t k = start; k < lit.size(); k++)
+                {
+                    unsigned char ch = static_cast<unsigned char>(lit[k]);
+                    if (!std::isdigit(ch) && ch != '.') { plainDec = false; break; }
+                }
+                if (plainDec && lit.size() > start)
+                    lit.push_back('f');
+            }
+            result += lit;
+        }
     }
 
     return result;

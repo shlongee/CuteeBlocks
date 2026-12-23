@@ -779,9 +779,49 @@ static void splitDropdownLabel(const std::string& raw, std::string& outMain, std
     }
 }
 
+static bool drawBadgedChipButton(const char* label, const char* badge, ImU32 badgeCol,
+    const CuteeColors& colors, float height, float s, float fixedW = 0.0f)
+{
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    bool hasBadge = badge && badge[0];
+    float fontSz = ImGui::GetFontSize();
+    float badgeFontSz = fontSz * 0.80f;
+    float bW = hasBadge ? (ImGui::CalcTextSize(badge).x * 0.80f + 10.0f * s) : 0.0f;
+    float tW = ImGui::CalcTextSize(label).x;
+    float chipW = (fixedW > 0.0f) ? fixedW : (bW + tW + (hasBadge ? 18.0f : 16.0f) * s);
+
+    ImVec2 pMin = ImGui::GetCursorScreenPos();
+    ImVec2 pMax(pMin.x + chipW, pMin.y + height);
+    bool clicked = ImGui::InvisibleButton("##BadgedChip", ImVec2(chipW, height));
+    bool hov = ImGui::IsItemHovered();
+
+    dl->AddRectFilled(pMin, pMax, vec4ToU32(hov ? colors.frameHovered : colors.varChipBg), 5.0f * s);
+    if (hov)
+        dl->AddRect(pMin, pMax, vec4ToU32(colors.accent), 5.0f * s, 0, 1.0f);
+
+    float curX = pMin.x + 5.0f * s;
+    if (hasBadge)
+    {
+        float bH = height - 6.0f * s;
+        ImVec2 bMin(curX, pMin.y + 3.0f * s);
+        ImVec2 bMax(bMin.x + bW, bMin.y + bH);
+        dl->AddRectFilled(bMin, bMax, badgeCol, 3.0f * s);
+        float bwText = ImGui::CalcTextSize(badge).x * 0.80f;
+        dl->AddText(ImGui::GetFont(), badgeFontSz,
+            ImVec2(bMin.x + (bW - bwText) * 0.5f, bMin.y + (bH - badgeFontSz) * 0.5f),
+            hexU32(0xFFFFFF), badge);
+        curX = bMax.x + 5.0f * s;
+    }
+
+    dl->AddText(ImVec2(curX, pMin.y + (height - ImGui::GetTextLineHeight()) * 0.5f),
+        vec4ToU32(colors.varChipText), label);
+
+    return clicked;
+}
+
 static bool drawDropdownContent(FieldPopupState& popup, const FieldSpec& field, std::string& value,
     const CuteeColors& colors, int maxUndoSteps, const VirtualInputStrings& str,
-    const std::vector<std::string>& declaredVars, bool openedThisFrame, bool& outValueEdited)
+    const std::vector<TypedSuggestionChip>& typedChips, bool openedThisFrame, bool& outValueEdited)
 {
     bool keepOpen = true;
     float s = ImGui::GetStyle().FontScaleDpi;
@@ -808,7 +848,6 @@ static bool drawDropdownContent(FieldPopupState& popup, const FieldSpec& field, 
         }
     }
 
-    // Specialized Color Picker plaque: Color Wheel first + Existing Color Vars + Preset Swatches!
     if (hasSwatches)
     {
         float panelW = 286.0f * s;
@@ -836,33 +875,71 @@ static bool drawDropdownContent(FieldPopupState& popup, const FieldSpec& field, 
         }
         ImGui::PopStyleColor(2);
 
-        // Quick chips for ALL existing Color variables declared in the project
-        if (!declaredVars.empty())
+        // Single-line foldable Color variable chips
+        if (!typedChips.empty())
         {
             ImGui::Separator();
             ImGui::TextColored(colors.varChipText, "%s", str.colors);
+
+            float toggleReserve = 48.0f * s;
             float xCur = 0.0f;
+            int shown = 0;
+            bool truncated = false;
+
             ImGui::PushID("ColorVarChips");
-            for (int vi = 0; vi < int(declaredVars.size()); vi++)
+            for (int vi = 0; vi < int(typedChips.size()); vi++)
             {
-                const std::string& vName = declaredVars[vi];
-                float chipW = ImGui::CalcTextSize(vName.c_str()).x + 16.0f * s;
-                if (vi > 0 && xCur + chipW < panelW)
+                const TypedSuggestionChip& ch = typedChips[vi];
+                bool hasBadge = !ch.badge.empty();
+                float bW = hasBadge ? (ImGui::CalcTextSize(ch.badge.c_str()).x * 0.80f + 10.0f * s) : 0.0f;
+                float chipW = bW + ImGui::CalcTextSize(ch.name.c_str()).x + (hasBadge ? 18.0f : 16.0f) * s;
+
+                if (!popup.varsExpanded)
+                {
+                    bool isLast = (vi + 1 == int(typedChips.size()));
+                    float limit = isLast ? panelW : (panelW - toggleReserve);
+                    if (shown > 0 && xCur + chipW > limit)
+                    {
+                        truncated = true;
+                        break;
+                    }
+                    if (shown > 0)
+                        ImGui::SameLine(0.0f, 4.0f * s);
+                }
+                else if (shown > 0 && xCur + chipW < panelW)
+                {
                     ImGui::SameLine(0.0f, 4.0f * s);
-                else
+                }
+                else if (shown > 0)
+                {
                     xCur = 0.0f;
+                }
 
                 ImGui::PushID(vi);
-                ImGui::PushStyleColor(ImGuiCol_Button, (value == vName) ? colors.frameActive : colors.varChipBg);
-                ImGui::PushStyleColor(ImGuiCol_Text,   colors.varChipText);
-                if (ImGui::Button(vName.c_str(), ImVec2(chipW, 24.0f * s)))
+                if (drawBadgedChipButton(ch.name.c_str(), ch.badge.c_str(), ch.badgeColor, colors, 24.0f * s, s))
                 {
-                    replaceAllText(popup, value, vName, maxUndoSteps, outValueEdited);
+                    replaceAllText(popup, value, ch.name, maxUndoSteps, outValueEdited);
                     keepOpen = false;
                 }
-                ImGui::PopStyleColor(2);
                 ImGui::PopID();
                 xCur += chipW + 4.0f * s;
+                shown++;
+            }
+
+            if (truncated)
+            {
+                char moreBuf[16];
+                std::snprintf(moreBuf, sizeof(moreBuf), "+%d", int(typedChips.size()) - shown);
+                ImGui::SameLine(0.0f, 4.0f * s);
+                if (ImGui::Button(moreBuf, ImVec2(42.0f * s, 24.0f * s)))
+                    popup.varsExpanded = true;
+            }
+            else if (popup.varsExpanded && int(typedChips.size()) > 2)
+            {
+                float fw = ImGui::CalcTextSize(str.foldVars).x + 14.0f * s;
+                if (xCur + fw < panelW) ImGui::SameLine(0.0f, 4.0f * s);
+                if (ImGui::Button(str.foldVars, ImVec2(fw, 24.0f * s)))
+                    popup.varsExpanded = false;
             }
             ImGui::PopID();
         }
@@ -996,7 +1073,7 @@ static bool drawDropdownContent(FieldPopupState& popup, const FieldSpec& field, 
 #pragma region Calculator Keypad (Numbers + Quick Vars)
 
 static bool drawCalculatorKeypad(FieldPopupState& popup, const FieldSpec& field, std::string& value,
-    const CuteeColors& colors, int maxUndoSteps, const std::vector<std::string>& declaredVars,
+    const CuteeColors& colors, int maxUndoSteps, const std::vector<TypedSuggestionChip>& typedChips,
     const VirtualInputStrings& str, bool& outValueEdited)
 {
     bool keepOpen = true;
@@ -1012,15 +1089,19 @@ static bool drawCalculatorKeypad(FieldPopupState& popup, const FieldSpec& field,
     }
 
     float varsPaneW = 0.0f;
-    if (!declaredVars.empty())
+    if (!typedChips.empty())
     {
-        float maxChipTextW = ImGui::CalcTextSize(getChipHeaderLabel(field, str)).x;
-        for (const std::string& v : declaredVars)
-            maxChipTextW = std::max(maxChipTextW, ImGui::CalcTextSize(v.c_str()).x);
-        varsPaneW = std::clamp(maxChipTextW + 26.0f * s, 102.0f * s, 210.0f * s);
+        float maxChipW = ImGui::CalcTextSize(getChipHeaderLabel(field, str)).x + 12.0f * s;
+        for (const TypedSuggestionChip& ch : typedChips)
+        {
+            float bW = !ch.badge.empty() ? (ImGui::CalcTextSize(ch.badge.c_str()).x * 0.80f + 10.0f * s) : 0.0f;
+            float w = bW + ImGui::CalcTextSize(ch.name.c_str()).x + 22.0f * s;
+            maxChipW = std::max(maxChipW, w);
+        }
+        varsPaneW = std::clamp(maxChipW + 10.0f * s, 118.0f * s, 230.0f * s);
     }
 
-    float readoutW = declaredVars.empty() ? (196.0f * s) : (196.0f * s + ImGui::GetStyle().ItemSpacing.x + varsPaneW);
+    float readoutW = typedChips.empty() ? (196.0f * s) : (196.0f * s + ImGui::GetStyle().ItemSpacing.x + varsPaneW);
 
     ReadoutStyle readoutStyle;
     readoutStyle.padX = 8.0f * s;
@@ -1055,9 +1136,9 @@ static bool drawCalculatorKeypad(FieldPopupState& popup, const FieldSpec& field,
             if (c > 0) ImGui::SameLine();
 
             const char* key = rows[r][c];
-            bool isOk = (r == 3 && c == 3);
+            bool isOk    = (r == 3 && c == 3);
             bool isClear = (r == 1 && c == 3);
-            bool isDel = (r == 0 && c == 3);
+            bool isDel   = (r == 0 && c == 3);
 
             int pushedCols = 0;
             if (isOk)
@@ -1107,10 +1188,15 @@ static bool drawCalculatorKeypad(FieldPopupState& popup, const FieldSpec& field,
     }
     ImGui::EndGroup();
 
-    if (!declaredVars.empty())
+    if (!typedChips.empty())
     {
         std::string filterQuery = getActiveAutocompleteQuery(popup, value);
-        std::vector<std::string> visibleChips = filterChipsForQuery(declaredVars, filterQuery);
+        std::vector<TypedSuggestionChip> visibleChips;
+        for (const TypedSuggestionChip& ch : typedChips)
+        {
+            if (filterQuery.empty() || containsIgnoreCase(ch.name, filterQuery))
+                visibleChips.push_back(ch);
+        }
 
         ImGui::SameLine();
         ImGui::BeginChild("##CalcVarsList", ImVec2(varsPaneW, keyH * 4.0f + ImGui::GetStyle().ItemSpacing.y * 3.0f), false);
@@ -1122,17 +1208,35 @@ static bool drawCalculatorKeypad(FieldPopupState& popup, const FieldSpec& field,
         }
         else
         {
+            int maxCollapsed = 3;
+            bool needToggle = (int(visibleChips.size()) > maxCollapsed) && filterQuery.empty();
+            int showCount = (!popup.varsExpanded && needToggle) ? maxCollapsed : int(visibleChips.size());
+            float chipW = std::max(60.0f * s, ImGui::GetContentRegionAvail().x);
+
             ImGui::PushID("CalcVars");
-            for (int vi = 0; vi < int(visibleChips.size()); vi++)
+            for (int vi = 0; vi < showCount; vi++)
             {
-                const std::string& varName = visibleChips[vi];
+                const TypedSuggestionChip& ch = visibleChips[vi];
                 ImGui::PushID(vi);
-                ImGui::PushStyleColor(ImGuiCol_Button, colors.varChipBg);
-                ImGui::PushStyleColor(ImGuiCol_Text, colors.varChipText);
-                if (ImGui::Button(varName.c_str(), ImVec2(-1.0f, 26.0f * s)))
-                    applyChipAutocomplete(popup, value, varName, maxUndoSteps, outValueEdited);
-                ImGui::PopStyleColor(2);
+                if (drawBadgedChipButton(ch.name.c_str(), ch.badge.c_str(), ch.badgeColor, colors, 26.0f * s, s, chipW))
+                    applyChipAutocomplete(popup, value, ch.name, maxUndoSteps, outValueEdited);
                 ImGui::PopID();
+            }
+
+            if (needToggle)
+            {
+                if (!popup.varsExpanded)
+                {
+                    char moreBuf[16];
+                    std::snprintf(moreBuf, sizeof(moreBuf), "+%d", int(visibleChips.size()) - showCount);
+                    if (ImGui::Button(moreBuf, ImVec2(chipW, 24.0f * s)))
+                        popup.varsExpanded = true;
+                }
+                else
+                {
+                    if (ImGui::Button(str.foldVars, ImVec2(chipW, 24.0f * s)))
+                        popup.varsExpanded = false;
+                }
             }
             ImGui::PopID();
         }
@@ -1147,12 +1251,11 @@ static bool drawCalculatorKeypad(FieldPopupState& popup, const FieldSpec& field,
 #pragma region Floating Keyboard (Text / Variables / Custom Code)
 
 static bool drawCuteKeyboard(FieldPopupState& popup, const FieldSpec& field, std::string& value,
-    const CuteeColors& colors, int maxUndoSteps, const std::vector<std::string>& declaredVars,
+    const CuteeColors& colors, int maxUndoSteps, const std::vector<TypedSuggestionChip>& typedChips,
     const VirtualInputStrings& str, bool& outValueEdited)
 {
     bool keepOpen = true;
     float s = ImGui::GetStyle().FontScaleDpi;
-    bool isLight = (colors.windowBg.x + colors.windowBg.y + colors.windowBg.z) > 1.5f;
 
     ImGui::TextColored(colors.accent, "%s", field.label.empty() ? str.keyboard : field.label.c_str());
 
@@ -1178,39 +1281,90 @@ static bool drawCuteKeyboard(FieldPopupState& popup, const FieldSpec& field, std
         popup.readoutScrollX, kbReadoutStyle, roHovered, roActive);
     popup.draggingSelection = roActive;
 
-    if (!declaredVars.empty() && field.suggest != "none")
+    // Single-line foldable type-badged chips row
+    if (!typedChips.empty() && field.suggest != "none")
     {
         std::string filterQuery = getActiveAutocompleteQuery(popup, value);
-        std::vector<std::string> visibleChips = filterChipsForQuery(declaredVars, filterQuery);
+        std::vector<TypedSuggestionChip> visibleChips;
+        for (const TypedSuggestionChip& ch : typedChips)
+        {
+            if (filterQuery.empty() || containsIgnoreCase(ch.name, filterQuery))
+                visibleChips.push_back(ch);
+        }
 
         if (visibleChips.empty())
+        {
             ImGui::Dummy(ImVec2(1.0f, 25.0f * s));
+        }
         else
         {
+            float maxRowW = 404.0f * s;
+            float toggleReserve = 48.0f * s;
             float xCursor = 0.0f;
+            int shown = 0;
+            bool truncated = false;
+
             ImGui::PushID("KbVars");
             for (int i = 0; i < int(visibleChips.size()); i++)
             {
-                ImGui::PushID(i);
-                const std::string& v = visibleChips[i];
-                float chipW = ImGui::CalcTextSize(v.c_str()).x + 18.0f * s;
-                if (i > 0 && xCursor + chipW < 404.0f * s) ImGui::SameLine();
-                else xCursor = 0.0f;
+                const TypedSuggestionChip& ch = visibleChips[i];
+                bool hasBadge = !ch.badge.empty();
+                float bW = hasBadge ? (ImGui::CalcTextSize(ch.badge.c_str()).x * 0.80f + 10.0f * s) : 0.0f;
+                float chipW = bW + ImGui::CalcTextSize(ch.name.c_str()).x + (hasBadge ? 18.0f : 16.0f) * s;
 
-                ImGui::PushStyleColor(ImGuiCol_Button, colors.varChipBg);
-                ImGui::PushStyleColor(ImGuiCol_Text,   colors.varChipText);
-                if (ImGui::Button(v.c_str(), ImVec2(chipW, 25.0f * s)))
+                if (!popup.varsExpanded && filterQuery.empty())
+                {
+                    bool isLast = (i + 1 == int(visibleChips.size()));
+                    float limit = isLast ? maxRowW : (maxRowW - toggleReserve);
+                    if (shown > 0 && xCursor + chipW > limit)
+                    {
+                        truncated = true;
+                        break;
+                    }
+                    if (shown > 0)
+                        ImGui::SameLine(0.0f, 5.0f * s);
+                }
+                else if (shown > 0 && xCursor + chipW < maxRowW)
+                {
+                    ImGui::SameLine(0.0f, 5.0f * s);
+                }
+                else if (shown > 0)
+                {
+                    xCursor = 0.0f;
+                }
+
+                ImGui::PushID(i);
+                if (drawBadgedChipButton(ch.name.c_str(), ch.badge.c_str(), ch.badgeColor, colors, 25.0f * s, s))
                 {
                     if (field.kind == FieldKind::Variable)
                     {
-                        replaceAllText(popup, value, v, maxUndoSteps, outValueEdited);
+                        replaceAllText(popup, value, ch.name, maxUndoSteps, outValueEdited);
                         keepOpen = false;
                     }
-                    else applyChipAutocomplete(popup, value, v, maxUndoSteps, outValueEdited);
+                    else
+                    {
+                        applyChipAutocomplete(popup, value, ch.name, maxUndoSteps, outValueEdited);
+                    }
                 }
-                ImGui::PopStyleColor(2);
-                xCursor += chipW + 6.0f * s;
                 ImGui::PopID();
+                xCursor += chipW + 5.0f * s;
+                shown++;
+            }
+
+            if (truncated)
+            {
+                char moreBuf[16];
+                std::snprintf(moreBuf, sizeof(moreBuf), "+%d", int(visibleChips.size()) - shown);
+                ImGui::SameLine(0.0f, 5.0f * s);
+                if (ImGui::Button(moreBuf, ImVec2(42.0f * s, 25.0f * s)))
+                    popup.varsExpanded = true;
+            }
+            else if (popup.varsExpanded && int(visibleChips.size()) > 2)
+            {
+                float fw = ImGui::CalcTextSize(str.foldVars).x + 14.0f * s;
+                if (xCursor + fw < maxRowW) ImGui::SameLine(0.0f, 5.0f * s);
+                if (ImGui::Button(str.foldVars, ImVec2(fw, 25.0f * s)))
+                    popup.varsExpanded = false;
             }
             ImGui::PopID();
         }
@@ -1219,7 +1373,7 @@ static bool drawCuteKeyboard(FieldPopupState& popup, const FieldSpec& field, std
     float keyW = 33.0f * s;
     float keyH = 30.0f * s;
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f * s, 4.0f * s));
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(2.0f * s, 0.0f)); // Perfectly centers Shift/CAPS/keys!
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(2.0f * s, 0.0f));
 
     bool physicalShift = ImGui::GetIO().KeyShift;
     bool effectiveUpper = (popup.capsLock != (popup.keyboardShift || physicalShift));
@@ -1275,7 +1429,7 @@ static bool drawCuteKeyboard(FieldPopupState& popup, const FieldSpec& field, std
                 {
                     ImGui::PushStyleColor(ImGuiCol_Button,        colors.toggleActiveBg);
                     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, colors.toggleActiveHovered);
-                    ImGui::PushStyleColor(ImGuiCol_Text,          isLight ? hexVec4(0xFFFFFF) : hexVec4(0xFFFFFF));
+                    ImGui::PushStyleColor(ImGuiCol_Text,          hexVec4(0xFFFFFF));
                     pushedCols = 3;
                 }
 
@@ -1284,7 +1438,7 @@ static bool drawCuteKeyboard(FieldPopupState& popup, const FieldSpec& field, std
                 bool dblClickedShift = hoveredShift && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
 
                 if (pushedCols > 0)
-                    ImGui::PopStyleColor(pushedCols); // Pop BEFORE tooltip so tooltip text is never tinted!
+                    ImGui::PopStyleColor(pushedCols);
 
                 if (hoveredShift)
                 {
@@ -1387,7 +1541,8 @@ static bool drawCuteKeyboard(FieldPopupState& popup, const FieldSpec& field, std
 bool drawFloatingFieldPopup(FieldPopupState& popup, const FieldSpec& field, std::string& value,
     const CuteeColors& colors, bool mouseInputsEnabled, int maxUndoSteps,
     const std::vector<std::string>& declaredVars, bool& outValueEdited,
-    const VirtualInputStrings& strings)
+    const VirtualInputStrings& strings,
+    const std::vector<TypedSuggestionChip>& typedChips)
 {
     outValueEdited = false;
 
@@ -1401,12 +1556,22 @@ bool drawFloatingFieldPopup(FieldPopupState& popup, const FieldSpec& field, std:
         return true;
     }
 
+    // Fallback: synthesize plain chips if caller only passed raw string names
+    std::vector<TypedSuggestionChip> fallbackChips;
+    const std::vector<TypedSuggestionChip>& chips = typedChips.empty() ? fallbackChips : typedChips;
+    if (typedChips.empty() && !declaredVars.empty())
+    {
+        fallbackChips.reserve(declaredVars.size());
+        for (const std::string& v : declaredVars)
+            fallbackChips.push_back({ v, "", 0 });
+    }
+
     bool openedThisFrame = popup.justOpened;
     if (popup.justOpened)
     {
         const ImGuiViewport* vp = ImGui::GetMainViewport();
         float s = ImGui::GetStyle().FontScaleDpi;
-        float estW = (isDropdown ? 260.0f : ((field.kind == FieldKind::Number && !popup.forceKeyboard) ? 320.0f : 424.0f)) * s;
+        float estW = (isDropdown ? 286.0f : ((field.kind == FieldKind::Number && !popup.forceKeyboard) ? 330.0f : 424.0f)) * s;
         float estH = 265.0f * s;
 
         ImVec2 pos(popup.anchorMin.x, popup.anchorMax.y + 6.0f);
@@ -1448,16 +1613,16 @@ bool drawFloatingFieldPopup(FieldPopupState& popup, const FieldSpec& field, std:
             }
             else
             {
-                keepOpen = drawDropdownContent(popup, field, value, colors, maxUndoSteps, strings, declaredVars, openedThisFrame, outValueEdited);
+                keepOpen = drawDropdownContent(popup, field, value, colors, maxUndoSteps, strings, chips, openedThisFrame, outValueEdited);
             }
         }
         else if (field.kind == FieldKind::Number && !popup.forceKeyboard)
         {
-            keepOpen = drawCalculatorKeypad(popup, field, value, colors, maxUndoSteps, declaredVars, strings, outValueEdited);
+            keepOpen = drawCalculatorKeypad(popup, field, value, colors, maxUndoSteps, chips, strings, outValueEdited);
         }
         else
         {
-            keepOpen = drawCuteKeyboard(popup, field, value, colors, maxUndoSteps, declaredVars, strings, outValueEdited);
+            keepOpen = drawCuteKeyboard(popup, field, value, colors, maxUndoSteps, chips, strings, outValueEdited);
         }
 
         bool hoveredWin = ImGui::IsWindowHovered(
