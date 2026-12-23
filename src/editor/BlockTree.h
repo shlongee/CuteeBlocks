@@ -69,6 +69,8 @@ const std::string& getActiveTemplateInfo(const EditorState& state, const BlockTe
 const std::string& getBranchDisplayFormat(const EditorState& state, const BlockBranch& br);
 std::string getSlotPreviewText(const EditorState& state, const Block& b, int slotIndex);
 std::vector<std::string> collectSlotTexts(const EditorState& state, const std::vector<ArgSlot>& slots);
+// Resolves a swatch color from Color{ r, g, b, a }, a preset (MAGENTA), or a declared Color variable (waterTop)
+bool tryResolvePillColorSwatch(const EditorState& state, const FieldSpec* field, const std::string& text, SDL_Color& outSwatch);
 std::vector<ArgSlot>* getEditableSlotVector(EditorState& state, int blockId, int branchIndex);
 const std::vector<ArgSlot>* getEditableSlotVector(const EditorState& state, int blockId, int branchIndex);
 void refreshAllBlocksForMode(EditorState& state);

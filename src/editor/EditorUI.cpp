@@ -2447,27 +2447,31 @@ void renderEditorUI(EditorState& state)
     bool anyModalOpen = state.settingsModalOpen || state.welcomeModalOpen || state.unsavedModalOpen || state.detailsModalOpen || state.firstLaunchModalOpen ||
                         (state.setupDownload.mode != SetupPlaqueMode::None);
 
-    // Global project shortcuts (Ctrl+S, Ctrl+Shift+S, Ctrl+O, Ctrl+N, Ctrl+R)
-    if (io.KeyCtrl && !anyModalOpen && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId))
+    // Global project shortcuts (F5 Run, Ctrl+S, Ctrl+Shift+S, Ctrl+O, Ctrl+N)
+    if (!anyModalOpen && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId))
     {
-        if (ImGui::IsKeyPressed(ImGuiKey_R, false))
+        if (ImGui::IsKeyPressed(ImGuiKey_F5, false))
         {
+            stopEditingArgument(state);
             triggerBuildAndRun(state);
         }
-        else if (ImGui::IsKeyPressed(ImGuiKey_S, false))
+        else if (io.KeyCtrl)
         {
-            stopEditingArgument(state);
-            openProjectSaveDialog(state, io.KeyShift);
-        }
-        else if (ImGui::IsKeyPressed(ImGuiKey_O, false))
-        {
-            stopEditingArgument(state);
-            requestProjectAction(state, PendingUnsavedAction::OpenProject);
-        }
-        else if (ImGui::IsKeyPressed(ImGuiKey_N, false))
-        {
-            stopEditingArgument(state);
-            requestProjectAction(state, PendingUnsavedAction::NewProject);
+            if (ImGui::IsKeyPressed(ImGuiKey_S, false))
+            {
+                stopEditingArgument(state);
+                openProjectSaveDialog(state, io.KeyShift);
+            }
+            else if (ImGui::IsKeyPressed(ImGuiKey_O, false))
+            {
+                stopEditingArgument(state);
+                requestProjectAction(state, PendingUnsavedAction::OpenProject);
+            }
+            else if (ImGui::IsKeyPressed(ImGuiKey_N, false))
+            {
+                stopEditingArgument(state);
+                requestProjectAction(state, PendingUnsavedAction::NewProject);
+            }
         }
     }
 
@@ -2639,6 +2643,8 @@ void renderEditorUI(EditorState& state)
             if (virtualEdited)
             {
                 (*editSlots)[state.editingArgumentIndex].shadowLiteral = (*editSlots)[state.editingArgumentIndex].literal;
+                measureBlockParts(state, *editBlock, state.blockFont); 
+                layoutAllBlocks(state);
                 if (state.editingBranchIndex < 0)
                     editBlock->label = buildBlockCode(getBlockDisplayFormat(state, *editBlock), collectSlotTexts(state, editBlock->slots));
                 markBlockAndAncestorsDirty(state, editBlock->id);

@@ -4,7 +4,7 @@
   "editorMode": "real",
   "firstLaunchDone": true,
   "languageId": "ru",
-  "lastProjectPath": "C:\\WORKS\\C++\\CuteeBlocks!\\Projects\\EnumTest.json",
+  "lastProjectPath": "C:\\WORKS\\C++\\CuteeBlocks!\\Projects\\fifish.json",
   "maxBlockUndoSteps": 100,
   "maxTextUndoSteps": 50,
   "mouseInputsEnabled": true,
@@ -20,8 +20,8 @@
   "themePreset": "twilight_dark",
   "tutorialCompleted": true,
   "windowH": 449,
-  "windowMaximized": false,
+  "windowMaximized": true,
   "windowW": 1808,
-  "windowX": 50,
-  "windowY": 553
+  "windowX": 52,
+  "windowY": 572
 }

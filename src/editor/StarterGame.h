@@ -1,7 +1,10 @@
-// StarterGame.h : Declares the function that spawns the default starter blocks when CuteeBlocks! boots up :3
+// StarterGame.h : Extracts embedded starter assets (kitty PNGs + Unicode font) and builds the showcase mini-game!
 #pragma once
 
 #include "Editor.h"
 
-// Builds the playable "Catch the Coin!" starter stack on the canvas so users aren't staring at an empty void :D
+// Writes embedded kitty_0.png, kitty_1.png & font.ttf into "Your Project/assets/" if missing or outdated
+void ensureStarterAssetsExtracted();
+
+// Builds the localized 3-tab "Kitty Coin Catcher!" showcase game across Main, Player, and Coins & UI tabs
 void spawnStarterBlocks(EditorState& state);

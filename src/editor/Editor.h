@@ -306,6 +306,7 @@ struct EditorState
     int pendingSymbolIndex = -1; // Dynamic symbol dragged from "My Variables & Functions"
     std::vector<MutatorHitRect> mutatorHitRects;
     std::vector<DynamicSymbolItem> dynamicSymbols;
+    std::unordered_map<std::string, SDL_Color> colorVarSwatches; // Live preview swatches for Color variables
     bool dynamicSymbolsDirty = true;
 
     bool boxSelectActive = false;

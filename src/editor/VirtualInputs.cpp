@@ -780,25 +780,133 @@ static void splitDropdownLabel(const std::string& raw, std::string& outMain, std
 }
 
 static bool drawDropdownContent(FieldPopupState& popup, const FieldSpec& field, std::string& value,
-    const CuteeColors& colors, int maxUndoSteps, const VirtualInputStrings& str, bool& outValueEdited)
+    const CuteeColors& colors, int maxUndoSteps, const VirtualInputStrings& str,
+    const std::vector<std::string>& declaredVars, bool openedThisFrame, bool& outValueEdited)
 {
     bool keepOpen = true;
     float s = ImGui::GetStyle().FontScaleDpi;
 
-    static bool colorPickerMode = false;
     static float pickedRgba[4] = { 1.0f, 0.3f, 0.8f, 1.0f };
-    if (popup.justOpened)
-        colorPickerMode = false;
-
     bool hasSwatches = std::any_of(field.options.begin(), field.options.end(),
         [](const DropdownOption& o) { return o.hasSwatch; });
 
-    // Pre-filter and measure exact widths so popup hugs its contents cleanly!
+    if (hasSwatches && openedThisFrame)
+    {
+        if (!parseColorLiteralRgba(value, pickedRgba))
+        {
+            for (const DropdownOption& opt : field.options)
+            {
+                if (opt.value == value && opt.hasSwatch)
+                {
+                    pickedRgba[0] = opt.swatch.r / 255.0f;
+                    pickedRgba[1] = opt.swatch.g / 255.0f;
+                    pickedRgba[2] = opt.swatch.b / 255.0f;
+                    pickedRgba[3] = opt.swatch.a / 255.0f;
+                    break;
+                }
+            }
+        }
+    }
+
+    // Specialized Color Picker plaque: Color Wheel first + Existing Color Vars + Preset Swatches!
+    if (hasSwatches)
+    {
+        float panelW = 286.0f * s;
+        const char* titleTxt = field.label.empty() ? str.chooseOption : field.label.c_str();
+        ImGui::TextColored(colors.accent, "%s", titleTxt);
+        float switchW = ImGui::CalcTextSize(str.custom).x + 16.0f * s;
+        ImGui::SameLine(panelW - switchW + ImGui::GetStyle().WindowPadding.x);
+        if (ImGui::SmallButton(str.custom))
+        {
+            popup.forceKeyboard = true;
+            popup.justOpened = true;
+        }
+
+        ImGui::SetNextItemWidth(panelW);
+        ImGui::ColorPicker4("##CustomRaylibColor", pickedRgba,
+            ImGuiColorEditFlags_PickerHueWheel | ImGuiColorEditFlags_AlphaBar |
+            ImGuiColorEditFlags_DisplayRGB | ImGuiColorEditFlags_DisplayHex | ImGuiColorEditFlags_NoSidePreview);
+
+        ImGui::PushStyleColor(ImGuiCol_Button, colors.okButton);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, colors.okButtonHovered);
+        if (ImGui::Button(str.applyColor, ImVec2(panelW, 28.0f * s)))
+        {
+            replaceAllText(popup, value, formatRaylibColorLiteral(pickedRgba), maxUndoSteps, outValueEdited);
+            keepOpen = false;
+        }
+        ImGui::PopStyleColor(2);
+
+        // Quick chips for ALL existing Color variables declared in the project
+        if (!declaredVars.empty())
+        {
+            ImGui::Separator();
+            ImGui::TextColored(colors.varChipText, "%s", str.colors);
+            float xCur = 0.0f;
+            ImGui::PushID("ColorVarChips");
+            for (int vi = 0; vi < int(declaredVars.size()); vi++)
+            {
+                const std::string& vName = declaredVars[vi];
+                float chipW = ImGui::CalcTextSize(vName.c_str()).x + 16.0f * s;
+                if (vi > 0 && xCur + chipW < panelW)
+                    ImGui::SameLine(0.0f, 4.0f * s);
+                else
+                    xCur = 0.0f;
+
+                ImGui::PushID(vi);
+                ImGui::PushStyleColor(ImGuiCol_Button, (value == vName) ? colors.frameActive : colors.varChipBg);
+                ImGui::PushStyleColor(ImGuiCol_Text,   colors.varChipText);
+                if (ImGui::Button(vName.c_str(), ImVec2(chipW, 24.0f * s)))
+                {
+                    replaceAllText(popup, value, vName, maxUndoSteps, outValueEdited);
+                    keepOpen = false;
+                }
+                ImGui::PopStyleColor(2);
+                ImGui::PopID();
+                xCur += chipW + 4.0f * s;
+            }
+            ImGui::PopID();
+        }
+
+        // Compact clickable Raylib preset swatch grid
+        ImGui::Separator();
+        float sq = 22.0f * s;
+        float xSw = 0.0f;
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        for (int oi = 0; oi < int(field.options.size()); oi++)
+        {
+            const DropdownOption& opt = field.options[oi];
+            if (!opt.hasSwatch) continue;
+            if (xSw > 0.0f && xSw + sq > panelW)
+                xSw = 0.0f;
+            else if (xSw > 0.0f)
+                ImGui::SameLine(0.0f, 4.0f * s);
+
+            ImGui::PushID(oi);
+            ImVec2 p = ImGui::GetCursorScreenPos();
+            if (ImGui::InvisibleButton("##SwatchBtn", ImVec2(sq, sq)))
+            {
+                replaceAllText(popup, value, opt.value, maxUndoSteps, outValueEdited);
+                keepOpen = false;
+            }
+            bool hov = ImGui::IsItemHovered();
+            dl->AddRectFilled(p, ImVec2(p.x + sq, p.y + sq),
+                IM_COL32(opt.swatch.r, opt.swatch.g, opt.swatch.b, opt.swatch.a), 4.0f * s);
+            dl->AddRect(p, ImVec2(p.x + sq, p.y + sq),
+                hov || value == opt.value ? vec4ToU32(colors.accent) : vec4ToU32(colors.border),
+                4.0f * s, 0, (hov || value == opt.value) ? 2.0f : 1.0f);
+            if (hov)
+                ImGui::SetTooltip("%s", opt.label.c_str());
+            ImGui::PopID();
+            xSw += sq + 4.0f * s;
+        }
+
+        return keepOpen;
+    }
+
+    // Standard auto-sized, column-aligned dropdown (Type, Operators, Keys, Booleans...)
     struct FilteredOpt { int idx; std::string main; std::string desc; };
     std::vector<FilteredOpt> visibleOpts;
     float rowH = ImGui::GetFrameHeight();
-    float swatchSq = rowH - 8.0f * s;
-    float swatchReserve = hasSwatches ? (swatchSq + 8.0f * s) : 0.0f;
     float leftPad = 10.0f * s;
     float colGap = 16.0f * s;
     float rightPad = 14.0f * s;
@@ -823,67 +931,18 @@ static bool drawDropdownContent(FieldPopupState& popup, const FieldSpec& field, 
 
     const char* titleTxt = field.label.empty() ? str.chooseOption : field.label.c_str();
     float headerMinW = ImGui::CalcTextSize(titleTxt).x + ImGui::CalcTextSize(str.custom).x + 36.0f * s;
-    float contentW = leftPad + swatchReserve + maxMainW + (maxDescW > 0.0f ? (colGap + maxDescW) : 0.0f) + rightPad;
-    float minPopupW = (colorPickerMode && hasSwatches) ? (260.0f * s) : (180.0f * s);
-    float popupW = std::clamp(std::max(contentW, headerMinW), minPopupW, 440.0f * s);
+    float contentW = leftPad + maxMainW + (maxDescW > 0.0f ? (colGap + maxDescW) : 0.0f) + rightPad;
+    float popupW = std::clamp(std::max(contentW, headerMinW), 180.0f * s, 440.0f * s);
 
     ImGui::TextColored(colors.accent, "%s", titleTxt);
     float switchW = ImGui::CalcTextSize(str.custom).x + 16.0f * s;
     ImGui::SameLine(popupW - switchW + ImGui::GetStyle().WindowPadding.x);
     if (ImGui::SmallButton(str.custom))
     {
-        colorPickerMode = false;
         popup.forceKeyboard = true;
         popup.justOpened = true;
     }
 
-    if (colorPickerMode && hasSwatches)
-    {
-        ImGui::SetNextItemWidth(popupW);
-        ImGui::ColorPicker4("##CustomRaylibColor", pickedRgba,
-            ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_DisplayRGB | ImGuiColorEditFlags_DisplayHex);
-
-        float halfW = (popupW - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
-        ImGui::PushStyleColor(ImGuiCol_Button, colors.okButton);
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, colors.okButtonHovered);
-        if (ImGui::Button(str.applyColor, ImVec2(halfW, 28.0f * s)))
-        {
-            replaceAllText(popup, value, formatRaylibColorLiteral(pickedRgba), maxUndoSteps, outValueEdited);
-            colorPickerMode = false;
-            keepOpen = false;
-        }
-        ImGui::PopStyleColor(2);
-
-        ImGui::SameLine();
-        if (ImGui::Button(str.back, ImVec2(halfW, 28.0f * s)))
-            colorPickerMode = false;
-
-        return keepOpen;
-    }
-
-    if (hasSwatches)
-    {
-        if (ImGui::Button(str.colorPicker, ImVec2(popupW, 0.0f)))
-        {
-            if (!parseColorLiteralRgba(value, pickedRgba))
-            {
-                for (const DropdownOption& opt : field.options)
-                {
-                    if (opt.value == value && opt.hasSwatch)
-                    {
-                        pickedRgba[0] = opt.swatch.r / 255.0f;
-                        pickedRgba[1] = opt.swatch.g / 255.0f;
-                        pickedRgba[2] = opt.swatch.b / 255.0f;
-                        pickedRgba[3] = opt.swatch.a / 255.0f;
-                        break;
-                    }
-                }
-            }
-            colorPickerMode = true;
-        }
-    }
-
-    // Only show search bar when there are > 6 options (keeps compact dropdowns like Type / Ops super sleek!)
     if (field.options.size() > 6 || !popup.searchFilter.empty())
     {
         ImGui::SetNextItemWidth(popupW);
@@ -918,28 +977,11 @@ static bool drawDropdownContent(FieldPopupState& popup, const FieldSpec& field, 
             ImGui::PopStyleColor();
 
         float textY = rowMin.y + (rowH - ImGui::GetTextLineHeight()) * 0.5f;
-        if (opt.hasSwatch)
-        {
-            dl->AddRectFilled(
-                ImVec2(rowMin.x + leftPad, rowMin.y + 4.0f * s),
-                ImVec2(rowMin.x + leftPad + swatchSq, rowMin.y + 4.0f * s + swatchSq),
-                IM_COL32(opt.swatch.r, opt.swatch.g, opt.swatch.b, opt.swatch.a), 3.0f
-            );
-            dl->AddRect(
-                ImVec2(rowMin.x + leftPad, rowMin.y + 4.0f * s),
-                ImVec2(rowMin.x + leftPad + swatchSq, rowMin.y + 4.0f * s + swatchSq),
-                vec4ToU32(colors.textPrimary), 3.0f
-            );
-        }
-
-        float mainX = rowMin.x + leftPad + swatchReserve;
+        float mainX = rowMin.x + leftPad;
         dl->AddText(ImVec2(mainX, textY), vec4ToU32(colors.textPrimary), fo.main.c_str());
 
         if (!fo.desc.empty())
-        {
-            float descX = mainX + maxMainW + colGap;
-            dl->AddText(ImVec2(descX, textY), vec4ToU32(colors.textDisabled), fo.desc.c_str());
-        }
+            dl->AddText(ImVec2(mainX + maxMainW + colGap, textY), vec4ToU32(colors.textDisabled), fo.desc.c_str());
 
         ImGui::PopID();
     }
@@ -1406,7 +1448,7 @@ bool drawFloatingFieldPopup(FieldPopupState& popup, const FieldSpec& field, std:
             }
             else
             {
-                keepOpen = drawDropdownContent(popup, field, value, colors, maxUndoSteps, strings, outValueEdited);
+                keepOpen = drawDropdownContent(popup, field, value, colors, maxUndoSteps, strings, declaredVars, openedThisFrame, outValueEdited);
             }
         }
         else if (field.kind == FieldKind::Number && !popup.forceKeyboard)

@@ -312,20 +312,15 @@ static void drawRowTextAndPills(ImDrawList* drawList, EditorState& state, const 
         float leftPad  = (slot.expectedType == ValueType::Bool) ? (10.0f * ez) : (7.0f * ez);
         float rightPad = isDropdown ? (16.0f * ez) : leftPad;
 
-        if (isDropdown && field)
+        SDL_Color pillSw{};
+        if (slot.expectedType == ValueType::Color &&
+            tryResolvePillColorSwatch(state, field, slot.literal, pillSw))
         {
-            for (const DropdownOption& opt : field->options)
-            {
-                if (opt.value == slot.literal && opt.hasSwatch)
-                {
-                    float dotR = 5.5f * ez;
-                    ImVec2 dotC(pillMin.x + 11.0f * ez, pillMin.y + pillH * 0.5f);
-                    drawList->AddCircleFilled(dotC, dotR, IM_COL32(opt.swatch.r, opt.swatch.g, opt.swatch.b, opt.swatch.a));
-                    drawList->AddCircle(dotC, dotR, vec4ToU32(tc.textPrimary), 0, 1.0f);
-                    leftPad += 14.0f * ez;
-                    break;
-                }
-            }
+            float dotR = 5.5f * ez;
+            ImVec2 dotC(pillMin.x + 11.0f * ez, pillMin.y + pillH * 0.5f);
+            drawList->AddCircleFilled(dotC, dotR, IM_COL32(pillSw.r, pillSw.g, pillSw.b, pillSw.a));
+            drawList->AddCircle(dotC, dotR, vec4ToU32(tc.textPrimary), 0, 1.0f);
+            leftPad += 14.0f * ez;
         }
 
         const std::string& arg = slot.literal;
@@ -334,7 +329,8 @@ static void drawRowTextAndPills(ImDrawList* drawList, EditorState& state, const 
             : 0.0f;
 
         float pillTextX = 0.0f;
-        if (!isDropdown)
+        bool hasLeftOrRightIcon = isDropdown || (leftPad > ((slot.expectedType == ValueType::Bool) ? (10.5f * ez) : (7.5f * ez)));
+        if (!hasLeftOrRightIcon)
         {
             pillTextX = pillMin.x + (pillW - argW) * 0.5f;
         }
@@ -982,7 +978,7 @@ static void drawCanvasContextMenu(EditorState& state)
         ImGui::Separator();
 
         ImGui::PushStyleColor(ImGuiCol_Text, state.theme.colors.statusSuccess);
-        if (ImGui::MenuItem(tr(state, "canvas.run", "Run (Build & Launch)"), "Ctrl+R"))
+        if (ImGui::MenuItem(tr(state, "canvas.run", "Run (Build & Launch)"), "F5"))
             triggerBuildAndRun(state);
         ImGui::PopStyleColor();
     }
@@ -2072,10 +2068,12 @@ void drawBlockCanvasWindow(EditorState& state)
 
                     if (kbEdited)
                     {
-                        activeSlot.shadowLiteral = arg;
+                        (*editSlots)[state.editingArgumentIndex].shadowLiteral = arg;
                         if (state.editingBranchIndex < 0)
                             editBlock->label = buildBlockCode(getBlockDisplayFormat(state, *editBlock), collectSlotTexts(state, editBlock->slots));
+                        measureBlockParts(state, *editBlock, state.blockFont);
                         markBlockAndAncestorsDirty(state, editBlock->id);
+                        layoutAllBlocks(state);
                         markCodeNeedToUpdate(state);
                     }
 
@@ -2086,8 +2084,8 @@ void drawBlockCanvasWindow(EditorState& state)
                             editBlock->branches[state.editingBranchIndex].headerHeight);
                     const SDL_FRect& localPill = (*editRects)[state.editingArgumentIndex];
                     ImVec2 blockScreen = worldToScreen(editBlock->rect.x, originY, state);
-                    ImVec2 pillPos(blockScreen.x + localPill.x * ez, blockScreen.y + localPill.y * ez);
-                    ImVec2 pillSize(localPill.w * ez, localPill.h * ez);
+                    ImVec2 pillPos(std::round(blockScreen.x + localPill.x * ez), std::round(blockScreen.y + localPill.y * ez));
+                    ImVec2 pillSize(std::round(localPill.w * ez), std::round(localPill.h * ez));
 
                     bool isRoundPill = (activeSlot.expectedType != ValueType::String &&
                         activeSlot.expectedType != ValueType::Color);

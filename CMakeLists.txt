@@ -1,4 +1,4 @@
-﻿# CMakeLists.txt : Tells Visual Studio & CMake how to download libraries and build CuteeBlocks! :3
+# CMakeLists.txt : Tells Visual Studio & CMake how to download libraries and build CuteeBlocks! :3
 cmake_minimum_required (VERSION 3.24)
 
 # Enable Hot Reload for Visual Studio (MSVC) debug builds if supported.
@@ -51,6 +51,8 @@ embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/raylib.pack.json"
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/easy_raylib.pack.json"	   kDefaultEasyRaylibPackJson EmbeddedEasyRaylibPack)
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/languages/en.json"				   kDefaultLangEnJson		  EmbeddedLangEn)
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/languages/ru.json"				   kDefaultLangRuJson		  EmbeddedLangRu)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/starter_assets/kitty_0.png"	   kStarterKitty0Png		  EmbeddedStarterKitty0)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/starter_assets/kitty_1.png"	   kStarterKitty1Png		  EmbeddedStarterKitty1)
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/block_sdf.vert"           kBlockSdfVertSource        EmbeddedBlockSdfVert)
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/block_sdf.frag"           kBlockSdfFragSource        EmbeddedBlockSdfFrag)
 

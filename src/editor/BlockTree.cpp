@@ -169,6 +169,60 @@ std::vector<std::string> collectSlotTexts(const EditorState& state, const std::v
     return out;
 }
 
+static bool parseRaylibColorStruct(const std::string& val, SDL_Color& out)
+{
+    size_t open = val.find('{');
+    size_t close = val.rfind('}');
+    if (open == std::string::npos || close == std::string::npos || close <= open)
+        return false;
+
+    std::string inner = val.substr(open + 1, close - open - 1);
+    int vals[4] = { 255, 255, 255, 255 };
+    int count = 0;
+    size_t pos = 0;
+    while (pos < inner.size() && count < 4)
+    {
+        size_t comma = inner.find(',', pos);
+        std::string part = (comma == std::string::npos) ? inner.substr(pos) : inner.substr(pos, comma - pos);
+        try { vals[count++] = std::clamp(std::stoi(part), 0, 255); }
+        catch (...) { return false; }
+        if (comma == std::string::npos) break;
+        pos = comma + 1;
+    }
+    if (count < 3) return false;
+    out = { Uint8(vals[0]), Uint8(vals[1]), Uint8(vals[2]), Uint8(vals[3]) };
+    return true;
+}
+
+bool tryResolvePillColorSwatch(const EditorState& state, const FieldSpec* field,
+    const std::string& text, SDL_Color& outSwatch)
+{
+    if (text.empty())
+        return false;
+
+    if (auto it = state.colorVarSwatches.find(text); it != state.colorVarSwatches.end())
+    {
+        outSwatch = it->second;
+        return true;
+    }
+
+    if (parseRaylibColorStruct(text, outSwatch))
+        return true;
+
+    if (field)
+    {
+        for (const DropdownOption& opt : field->options)
+        {
+            if (opt.value == text && opt.hasSwatch)
+            {
+                outSwatch = opt.swatch;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 void refreshAllBlocksForMode(EditorState& state)
 {
     for (auto& [id, b] : state.blocks)
@@ -1448,18 +1502,8 @@ static void measureFormattedRow(
 
         const FieldSpec* field = (ownerBlock != nullptr) ? getBlockFieldSpec(state, *ownerBlock, int(i)) : nullptr;
         bool isDropdown = (field && field->kind == FieldKind::Dropdown);
-        bool hasSwatch = false;
-        if (isDropdown)
-        {
-            for (const DropdownOption& opt : field->options)
-            {
-                if (opt.value == slot.literal && opt.hasSwatch)
-                {
-                    hasSwatch = true;
-                    break;
-                }
-            }
-        }
+        SDL_Color dummySw{};
+        bool hasSwatch = (slot.expectedType == ValueType::Color) && tryResolvePillColorSwatch(state, field, slot.literal, dummySw);
 
         float basePad = (slot.expectedType == ValueType::Bool) ? 24.0f : 14.0f;
         float extraW  = (isDropdown ? 16.0f : 0.0f) + (hasSwatch ? 14.0f : 0.0f);
@@ -1774,6 +1818,13 @@ static CollectedSymbols gatherAllSymbols(const EditorState& state)
             continue;
 
         if (b->templateId == "raylib.color_hsv" || b->templateId == "raylib.color_fade")
+        {
+            if (!b->slots.empty())
+                classifyAndAddVar("Color", b->slots[0].literal);
+            continue;
+        }
+
+        if (b->templateId == "raylib.var_color" || b->templateId == "raylib.global_color")
         {
             if (!b->slots.empty())
                 classifyAndAddVar("Color", b->slots[0].literal);
@@ -2181,6 +2232,7 @@ static std::string trWarn(const EditorState& state, const char* key, const char*
 void rebuildDynamicSymbolsAndWarnings(EditorState& state)
 {
     state.dynamicSymbols.clear();
+    state.colorVarSwatches.clear();
     std::unordered_map<std::string, ValueType> varTypeMap;
     std::unordered_map<std::string, NumericKind> varNumericMap;
     std::unordered_set<std::string> knownVarNames;
@@ -2283,6 +2335,43 @@ void rebuildDynamicSymbolsAndWarnings(EditorState& state)
             varName = b->slots[1].literal;
             vt = ValueType::List; typeName = cleanTypeName(b->slots[0].literal);
         }
+        else if (b->templateId == "raylib.load_texture" && !b->slots.empty())
+        {
+            varName = b->slots[0].literal;
+            vt = ValueType::Resource; typeName = "Texture2D";
+        }
+        else if ((b->templateId == "raylib.var_color" || b->templateId == "raylib.global_color") && !b->slots.empty())
+        {
+            varName = b->slots[0].literal;
+            vt = ValueType::Color; typeName = "Color";
+            if (b->slots.size() >= 2)
+            {
+                const FieldSpec* cField = getBlockFieldSpec(state, *b, 1);
+                SDL_Color sw{};
+                if (tryResolvePillColorSwatch(state, cField, b->slots[1].literal, sw))
+                    state.colorVarSwatches[varName] = sw;
+            }
+        }
+        else if ((b->templateId == "raylib.load_font" || b->templateId == "raylib.load_font_unicode") && !b->slots.empty())
+        {
+            varName = b->slots[0].literal;
+            vt = ValueType::Resource; typeName = "Font";
+        }
+        else if (b->templateId == "raylib.load_sound" && !b->slots.empty())
+        {
+            varName = b->slots[0].literal;
+            vt = ValueType::Resource; typeName = "Sound";
+        }
+        else if (b->templateId == "raylib.load_music" && !b->slots.empty())
+        {
+            varName = b->slots[0].literal;
+            vt = ValueType::Resource; typeName = "Music";
+        }
+        else if (b->templateId == "raylib.load_model" && !b->slots.empty())
+        {
+            varName = b->slots[0].literal;
+            vt = ValueType::Resource; typeName = "Model";
+        }
         else
         {
             const BlockTemplate* tmplt = findTemplateById(state.blockTemplates, b->templateId);
@@ -2323,9 +2412,14 @@ void rebuildDynamicSymbolsAndWarnings(EditorState& state)
             if (nk != NumericKind::None)
                 varNumericMap[varName] = nk;
 
-            std::string scopeKey = std::to_string(b->tabId) + ":" + std::to_string(findRootId(state, b->id)) + ":" + varName;
-            if (++scopeDeclCounts[scopeKey] > 1 && b->warningText.empty())
-                b->warningText = trWarn(state, "warn.duplicate_var", "Duplicate variable '{}' in the same stack!", { varName });
+            if (b->templateId != "cpp.list_foreach" && b->templateId != "cpp.for_repeat")
+            {
+                std::string scopeKey = std::to_string(b->tabId) + ":" +
+                    std::to_string(b->parentId) + ":" +
+                    std::to_string(b->parentBranchIndex) + ":" + varName;
+                if (++scopeDeclCounts[scopeKey] > 1 && b->warningText.empty())
+                    b->warningText = trWarn(state, "warn.duplicate_var", "Duplicate variable '{}' in the same stack!", { varName });
+            }
 
             DynamicSymbolItem item;
             item.name = varName;
@@ -2442,9 +2536,9 @@ void rebuildDynamicSymbolsAndWarnings(EditorState& state)
                 continue;
 
             if (val.find('(') != std::string::npos || val.find('.') != std::string::npos ||
-                val.find('+') != std::string::npos || val.find('-') != std::string::npos ||
-                val.find('*') != std::string::npos || val.find('/') != std::string::npos ||
-                val.find('[') != std::string::npos)
+                val.find(':') != std::string::npos || val.find('+') != std::string::npos ||
+                val.find('-') != std::string::npos || val.find('*') != std::string::npos ||
+                val.find('/') != std::string::npos || val.find('[') != std::string::npos)
                 continue;
 
             auto itType = scopedTypes.find(val);
