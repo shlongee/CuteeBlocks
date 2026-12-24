@@ -8,3 +8,6 @@ void ensureStarterAssetsExtracted();
 
 // Builds the localized 3-tab "Kitty Coin Catcher!" showcase game across Main, Player, and Coins & UI tabs
 void spawnStarterBlocks(EditorState& state);
+
+// Builds the playable vertical "Noodle Jump" showcasing VFX & spring physics!
+void spawnNoodleJumpBlocks(EditorState& state);

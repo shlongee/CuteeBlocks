@@ -130,6 +130,26 @@
       {
         "label": "tan",
         "value": "std::tan"
+      },
+      {
+        "label": "asin",
+        "value": "std::asin"
+      },
+      {
+        "label": "acos",
+        "value": "std::acos"
+      },
+      {
+        "label": "atan",
+        "value": "std::atan"
+      },
+      {
+        "label": "exp",
+        "value": "std::exp"
+      },
+      {
+        "label": "log",
+        "value": "std::log"
       }
     ],
     "cpp.math_2arg": [

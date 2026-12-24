@@ -1,4 +1,4 @@
-﻿// main.cpp : Entry point, window + ImGui setup, and SDL3 app lifecycle callbacks for CuteeBlocks! :3
+// main.cpp : Entry point, window + ImGui setup, and SDL3 app lifecycle callbacks for CuteeBlocks! :3
 //
 // Execution order (via SDL3 callbacks, supporting Windows and WebAssembly without freezing browser tabs):
 //   1. SDL_AppInit()    -> Opens window + GL context, starts ImGui, loads fonts/packs, spawns starter blocks
@@ -148,6 +148,45 @@ static void trackWindowPlacement(EditorState& state)
     }
 }
 
+static SDL_HitTestResult SDLCALL cuteWindowHitTest(SDL_Window* win, const SDL_Point* area, void* data)
+{
+    EditorState* state = static_cast<EditorState*>(data);
+    if (!state || !state->borderlessWindow || !area)
+        return SDL_HITTEST_NORMAL;
+
+    int w = 0, h = 0;
+    SDL_GetWindowSize(win, &w, &h);
+    bool isMaximized = (SDL_GetWindowFlags(win) & SDL_WINDOW_MAXIMIZED) != 0;
+
+    // 1. 8-edge resize border (disabled when maximized)
+    if (!isMaximized)
+    {
+        const int b = 6;
+        bool left = area->x < b;
+        bool right = area->x >= w - b;
+        bool top = area->y < b;
+        bool bottom = area->y >= h - b;
+
+        if (top && left)     return SDL_HITTEST_RESIZE_TOPLEFT;
+        if (top && right)    return SDL_HITTEST_RESIZE_TOPRIGHT;
+        if (bottom && left)  return SDL_HITTEST_RESIZE_BOTTOMLEFT;
+        if (bottom && right) return SDL_HITTEST_RESIZE_BOTTOMRIGHT;
+        if (left)            return SDL_HITTEST_RESIZE_LEFT;
+        if (right)           return SDL_HITTEST_RESIZE_RIGHT;
+        if (top)             return SDL_HITTEST_RESIZE_TOP;
+        if (bottom)          return SDL_HITTEST_RESIZE_BOTTOM;
+    }
+
+    // 2. Empty middle gap of Top Toolbar acts as native draggable title bar!
+    if (area->y >= 0 && area->y < int(state->dragZoneHeight) &&
+        area->x > int(state->dragZoneLeftX) && area->x < int(state->dragZoneRightX))
+    {
+        return SDL_HITTEST_DRAGGABLE;
+    }
+
+    return SDL_HITTEST_NORMAL;
+}
+
 #pragma endregion
 
 #pragma region SDL3 App Callbacks
@@ -207,6 +246,9 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[])
         return SDL_APP_FAILURE;
     }
     app->state.mainWindow = app->window;
+
+    SDL_SetWindowBordered(app->window, !app->state.borderlessWindow);
+    SDL_SetWindowHitTest(app->window, app->state.borderlessWindow ? cuteWindowHitTest : nullptr, &app->state);
 
     if (app->state.hasSavedWindowPlacement &&
         isWindowRectVisibleOnAnyDisplay(app->state.savedWindowX, app->state.savedWindowY, initW, initH))
@@ -273,6 +315,11 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[])
     app->state.canvasRenderer.init();
 
     std::string packWarning = loadBlockPacks(app->state.packs, app->state.blockTemplates);
+
+    app->state.outdatedPacks = detectOutdatedDefaultPacks();
+    if (!app->state.outdatedPacks.empty())
+        app->state.packUpdateModalOpen = true;
+
     if (!packWarning.empty())
     {
         app->state.buildStatusText  = packWarning;
@@ -337,6 +384,14 @@ SDL_AppResult SDL_AppIterate(void* appstate)
         return SDL_APP_SUCCESS;
 
     trackWindowPlacement(app->state);
+
+    static bool prevBorderless = app->state.borderlessWindow;
+    if (app->state.borderlessWindow != prevBorderless)
+    {
+        prevBorderless = app->state.borderlessWindow;
+        SDL_SetWindowBordered(app->window, !app->state.borderlessWindow);
+        SDL_SetWindowHitTest(app->window, app->state.borderlessWindow ? cuteWindowHitTest : nullptr, &app->state);
+    }
 
     updateSetupPlaque(app->state);
 

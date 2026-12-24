@@ -239,6 +239,26 @@ static bool isPlainDecimalNumber(const std::string& raw)
     return hasDigit && hasDot;
 }
 
+void normalizeNumericSlotOnCommit(ArgSlot& slot)
+{
+    if (slot.expectedType != ValueType::Number || !isPlainDecimalNumber(slot.literal))
+        return;
+
+    // Auto-expand leading decimal: ".3" -> "0.3", "-.5" -> "-0.5"
+    if (slot.literal[0] == '.')
+        slot.literal.insert(slot.literal.begin(), '0');
+    else if (slot.literal.size() >= 2 && (slot.literal[0] == '-' || slot.literal[0] == '+') && slot.literal[1] == '.')
+        slot.literal.insert(slot.literal.begin() + 1, '0');
+
+    bool endsWithF = (slot.literal.back() == 'f' || slot.literal.back() == 'F');
+    if (slot.numericKind == NumericKind::Float && !endsWithF)
+        slot.literal.push_back('f');
+    else if ((slot.numericKind == NumericKind::Double || slot.numericKind == NumericKind::Int) && endsWithF)
+        slot.literal.pop_back();
+
+    slot.shadowLiteral = slot.literal;
+}
+
 std::string formatSlotLiteralForDisplay(const EditorState& state, const ArgSlot& slot)
 {
     if (state.editorMode == EditorMode::Easy &&
@@ -250,20 +270,6 @@ std::string formatSlotLiteralForDisplay(const EditorState& state, const ArgSlot&
         return slot.literal.substr(0, slot.literal.size() - 1);
     }
     return slot.literal;
-}
-
-void normalizeNumericSlotOnCommit(ArgSlot& slot)
-{
-    if (slot.expectedType != ValueType::Number || !isPlainDecimalNumber(slot.literal))
-        return;
-
-    bool endsWithF = (slot.literal.back() == 'f' || slot.literal.back() == 'F');
-    if (slot.numericKind == NumericKind::Float && !endsWithF)
-        slot.literal.push_back('f');
-    else if ((slot.numericKind == NumericKind::Double || slot.numericKind == NumericKind::Int) && endsWithF)
-        slot.literal.pop_back();
-
-    slot.shadowLiteral = slot.literal;
 }
 
 void refreshAllBlocksForMode(EditorState& state)

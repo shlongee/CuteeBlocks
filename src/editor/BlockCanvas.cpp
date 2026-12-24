@@ -75,8 +75,19 @@ void startEditingArgument(EditorState& state, int blockId, int argumentIndex, Im
     state.fieldPopup.anchorMin = pillMin;
     state.fieldPopup.anchorMax = pillMax;
     state.fieldPopup.pillClickedThisFrame = true;
-    initPopupSelectionForActiveArg(state, blockId, argumentIndex, branchIndex);
+
     beginPillUndoTracking(state, blockId, argumentIndex, branchIndex);
+    if (state.editorMode == EditorMode::Easy)
+    {
+        if (std::vector<ArgSlot>* slots = getEditableSlotVector(state, blockId, branchIndex);
+            slots && argumentIndex >= 0 && argumentIndex < int(slots->size()))
+        {
+            ArgSlot& s = (*slots)[argumentIndex];
+            if (s.reporterBlockId == -1)
+                s.literal = formatSlotLiteralForDisplay(state, s);
+        }
+    }
+    initPopupSelectionForActiveArg(state, blockId, argumentIndex, branchIndex);
     ensurePillTextInputActive();
 }
 

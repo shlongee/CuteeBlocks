@@ -49,6 +49,8 @@ embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/assets/Rubik-Medium.ttf
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/cpp_core.pack.json"         kDefaultCppPackJson        EmbeddedCppPack)
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/raylib.pack.json"           kDefaultRaylibPackJson     EmbeddedRaylibPack)
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/easy_raylib.pack.json"	   kDefaultEasyRaylibPackJson EmbeddedEasyRaylibPack)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/runtime_headers/cuteeblocks_window.h" kRuntimeWindowH		  EmbeddedRuntimeWindowH)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/runtime_headers/cuteeblocks_vfx.h"    kRuntimeVfxH			  EmbeddedRuntimeVfxH)
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/packs/vfx.pack.json"			   kDefaultVfxPackJson		  EmbeddedVfxPack)
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/languages/en.json"				   kDefaultLangEnJson		  EmbeddedLangEn)
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/languages/ru.json"				   kDefaultLangRuJson		  EmbeddedLangRu)

@@ -1,4 +1,4 @@
-// StarterGame.cpp : Extracts embedded kitty sprites + font and spawns the 3-tab "Kitty Coin Catcher!" game!
+// StarterGame.cpp : Extracts embedded kitty sprites + font and spawns "Хвостик на рыбалке :3" (1920x1080 HDR VFX!)
 #include "StarterGame.h"
 #include "BlockTree.h"
 #include "CuteeUtils.h"
@@ -44,7 +44,7 @@ void ensureStarterAssetsExtracted()
 
     writeEmbeddedAssetIfNeeded(assetsDir / "kitty_0.png", kStarterKitty0Png, kStarterKitty0PngSize);
     writeEmbeddedAssetIfNeeded(assetsDir / "kitty_1.png", kStarterKitty1Png, kStarterKitty1PngSize);
-    writeEmbeddedAssetIfNeeded(assetsDir / "font.ttf",    kUiFontTtf,        kUiFontTtfSize);
+    writeEmbeddedAssetIfNeeded(assetsDir / "font.ttf", kUiFontTtf, kUiFontTtfSize);
 }
 
 #pragma endregion
@@ -119,7 +119,7 @@ static void connectSlot(EditorState& state, int parentId, int slotIndex, int rep
         return;
 
     Block& parent = state.blocks[parentId];
-    Block& rep    = state.blocks[reporterId];
+    Block& rep = state.blocks[reporterId];
     if (slotIndex < 0 || slotIndex >= int(parent.slots.size()))
         return;
 
@@ -138,7 +138,7 @@ static void connectBranchSlot(EditorState& state, int parentId, int branchIdx, i
         return;
 
     Block& parent = state.blocks[parentId];
-    Block& rep    = state.blocks[reporterId];
+    Block& rep = state.blocks[reporterId];
     if (branchIdx < 0 || branchIdx >= int(parent.branches.size()))
         return;
     if (slotIndex < 0 || slotIndex >= int(parent.branches[branchIdx].slots.size()))
@@ -168,7 +168,7 @@ static int addExtraBranch(EditorState& state, int containerId, BranchKind kind, 
     {
         br.codeFormat = "else if ({})";
         br.easyFormat = "else if {}";
-        br.cppFormat  = "else if ({})";
+        br.cppFormat = "else if ({})";
         br.headerHeight = isInline ? BLOCK_HEIGHT : 34.0f;
         br.slots = { { val, val, -1, ValueType::Bool, NumericKind::None, "", true } };
     }
@@ -176,15 +176,15 @@ static int addExtraBranch(EditorState& state, int containerId, BranchKind kind, 
     {
         br.codeFormat = "else";
         br.easyFormat = "otherwise";
-        br.cppFormat  = "else";
+        br.cppFormat = "else";
         br.headerHeight = isInline ? BLOCK_HEIGHT : 34.0f;
     }
     else if (kind == BranchKind::Case)
     {
         br.codeFormat = "case {}";
         br.easyFormat = "when {}";
-        br.cppFormat  = "case {}";
-        br.blockOpen  = ": {";
+        br.cppFormat = "case {}";
+        br.blockOpen = ": {";
         br.blockClose = "} break;";
         br.headerHeight = 34.0f;
         br.slots = { { val, val, -1, ValueType::Comparable, NumericKind::Int, "", true } };
@@ -213,22 +213,22 @@ void spawnStarterBlocks(EditorState& state)
 {
     ensureStarterAssetsExtracted();
 
-    std::string winTitle = trStarter(state, "window_title", "Whiskers' Ocean :3");
+    std::string winTitle = trStarter(state, "window_title", "Whiskers Goes Fishing :3");
     std::string tabMainName = trStarter(state, "tab_main", "Main");
     std::string tabPlayerName = trStarter(state, "tab_player", "Whiskers");
     std::string tabWorldName = trStarter(state, "tab_world", "Ocean & Fish");
-    std::string menuTitle = trStarter(state, "menu_title", "WHISKERS' OCEAN");
-    std::string menuHint = trStarter(state, "menu_hint", "Press ENTER or SPACE to dive in!");
+    std::string menuTitle = trStarter(state, "menu_title", "Whiskers Goes Fishing :3");
+    std::string menuHint = trStarter(state, "menu_hint", "Press ENTER or SPACE!");
     std::string hudScore = trStarter(state, "hud_score", "Fish");
     std::string hudTime = trStarter(state, "time_label", "Time");
     std::string hudMove = trStarter(state, "hud_move", "WASD — swim  |  R — restart");
-    std::string overTitle = trStarter(state, "gameover_title", "Splash! Time's Up!");
+    std::string overTitle = trStarter(state, "gameover_title", "Time's Up!");
     std::string overHint = trStarter(state, "gameover_hint", "Press R to swim again!");
 
     std::string sState = trStarter(state, "struct_state", "GameState");
     std::string sBubble = trStarter(state, "struct_bubble", "Bubble");
     std::string sFish = trStarter(state, "struct_fish", "Fish");
-    std::string sKitty = trStarter(state, "struct_player", "Kitty");
+    std::string sKitty = trStarter(state, "struct_player", "Whiskers");
     std::string vState = trStarter(state, "var_state", "gameState");
     std::string vKitty = trStarter(state, "var_player", "whiskers");
     std::string vBubbles = trStarter(state, "var_bubbles", "bubbles");
@@ -246,7 +246,6 @@ void spawnStarterBlocks(EditorState& state)
     std::string fUpdateOcean = trStarter(state, "func_update_ocean", "UpdateOcean");
     std::string fDrawOcean = trStarter(state, "func_draw_ocean", "DrawOcean");
 
-    // Named Color Palette (change any color in 1 click!)
     std::string cWaterTop = trStarter(state, "col_water_top", "waterTop");
     std::string cWaterBot = trStarter(state, "col_water_bot", "waterDeep");
     std::string cSunRay = trStarter(state, "col_sunray", "sunRay");
@@ -255,34 +254,49 @@ void spawnStarterBlocks(EditorState& state)
     std::string cKelp = trStarter(state, "col_kelp", "kelpColor");
     std::string cCoral = trStarter(state, "col_coral", "coralColor");
     std::string cBubble = trStarter(state, "col_bubble", "bubbleColor");
-    std::string cFishA = trStarter(state, "col_fish_a", "fishCoral");
-    std::string cFishB = trStarter(state, "col_fish_b", "fishGold");
-    std::string cFishC = trStarter(state, "col_fish_c", "fishPink");
+    std::string cFishNemo = trStarter(state, "col_fish_nemo", "fishNemo");
+    std::string cFishGold = trStarter(state, "col_fish_gold", "fishGold");
+    std::string cFishDiscord = trStarter(state, "col_fish_discord", "fishBlurple");
+    std::string cFishPink = trStarter(state, "col_fish_pink", "fishPink");
     std::string cFishEye = trStarter(state, "col_fish_eye", "fishEye");
-    std::string cAura = trStarter(state, "col_aura", "kittyGlow");
     std::string cCard = trStarter(state, "col_card", "cardBg");
     std::string cTxtTitle = trStarter(state, "col_txt_title", "titleColor");
     std::string cTxtLight = trStarter(state, "col_txt_light", "textLight");
     std::string cTxtGold = trStarter(state, "col_txt_gold", "textGold");
     std::string cTxtAqua = trStarter(state, "col_txt_aqua", "textAqua");
 
+    // Localized field & local names matching user's Russian edit!
+    bool isRu = (state.languageId == "ru");
+    std::string fRad = isRu ? "радиус" : "radius";
+    std::string fSpd = isRu ? "скорость" : "speed";
+    std::string fVx = isRu ? "скорость_x" : "vx";
+    std::string fPhase = isRu ? "фаза" : "phase";
+    std::string fKind = isRu ? "вид" : "kind";
+    std::string fAnim = isRu ? "анимация" : "anim";
+    std::string fFrame = isRu ? "кадр" : "frame";
+    std::string fMoving = isRu ? "движется" : "moving";
+    std::string fFacing = isRu ? "повёрнутПраво" : "facingRight";
+    std::string vBubItem = isRu ? "пузырёк" : "b";
+    std::string vFishItem = isRu ? "рыбка" : "f";
+    std::string vFishCol = isRu ? "цвет_рыбки" : "fc";
+
     std::string stMenu = sState + "::STATE_MENU";
     std::string stPlay = sState + "::STATE_PLAY";
     std::string stOver = sState + "::STATE_OVER";
 
     state.tabs = {
-        { 0, tabMainName,   0.0f, 0.0f, 0.85f },
-        { 1, tabPlayerName, 0.0f, 0.0f, 0.92f },
-        { 2, tabWorldName,  0.0f, 0.0f, 0.82f }
+        { 0, tabMainName,   0.0f, 0.0f, 0.80f },
+        { 1, tabPlayerName, 0.0f, 0.0f, 0.90f },
+        { 2, tabWorldName,  0.0f, 0.0f, 0.80f }
     };
     state.nextTabId = 3;
 
     // =========================================================================
-    // TAB 1: Main (Tidy Game Loop + Single Connected Data/Color Stack)
+    // TAB 1: Main / Главная
     // =========================================================================
     state.activeTabId = 0;
     float xMain = 40.0f, yMain = 30.0f;
-    float xTop = 780.0f;
+    float xTop = 860.0f;
 
     int eState = makeBlock(state, "cpp.enum", xTop, 30.0f, { sState });
     connectInsideSequence(state, eState, {
@@ -293,52 +307,52 @@ void spawnStarterBlocks(EditorState& state)
 
     int stBubble = makeBlock(state, "cpp.struct", xTop, 0, { sBubble });
     connectInsideSequence(state, stBubble, {
-        makeBlock(state, "cpp.struct_field", xTop, 0,{ "float", "x", "0" }),
-        makeBlock(state, "cpp.struct_field", xTop, 0,{ "float", "y", "0" }),
-        makeBlock(state, "cpp.struct_field", xTop, 0,{ "float", "r", "5" }),
-        makeBlock(state, "cpp.struct_field", xTop, 0,{ "float", "speed", "40" })
+        makeBlock(state, "cpp.struct_field", xTop, 0,{ "float", "x",   "0" }),
+        makeBlock(state, "cpp.struct_field", xTop, 0,{ "float", "y",   "0" }),
+        makeBlock(state, "cpp.struct_field", xTop, 0,{ "float", fRad,  "12" }),
+        makeBlock(state, "cpp.struct_field", xTop, 0,{ "float", fSpd,  "96" })
         });
 
     int stFish = makeBlock(state, "cpp.struct", xTop, 0, { sFish });
     connectInsideSequence(state, stFish, {
-        makeBlock(state, "cpp.struct_field", xTop, 0,{ "float", "x", "0" }),
-        makeBlock(state, "cpp.struct_field", xTop, 0,{ "float", "y", "0" }),
-        makeBlock(state, "cpp.struct_field", xTop, 0,{ "float", "vx", "90" }),
-        makeBlock(state, "cpp.struct_field", xTop, 0,{ "float", "phase", "0" }),
-        makeBlock(state, "cpp.struct_field", xTop, 0,{ "int",   "kind", "0" })
+        makeBlock(state, "cpp.struct_field", xTop, 0,{ "float", "x",    "0" }),
+        makeBlock(state, "cpp.struct_field", xTop, 0,{ "float", "y",    "0" }),
+        makeBlock(state, "cpp.struct_field", xTop, 0,{ "float", fVx,    "216" }),
+        makeBlock(state, "cpp.struct_field", xTop, 0,{ "float", fPhase, "0" }),
+        makeBlock(state, "cpp.struct_field", xTop, 0,{ "int",   fKind,  "0" })
         });
 
     int stKitty = makeBlock(state, "cpp.struct", xTop, 0, { sKitty });
     connectInsideSequence(state, stKitty, {
-        makeBlock(state, "cpp.struct_field", xTop, 0,{ "float", "x", "400" }),
-        makeBlock(state, "cpp.struct_field", xTop, 0,{ "float", "y", "225" }),
-        makeBlock(state, "cpp.struct_field", xTop, 0,{ "float", "speed", "265" }),
-        makeBlock(state, "cpp.struct_field", xTop, 0,{ "float", "anim", "0" }),
-        makeBlock(state, "cpp.struct_field", xTop, 0,{ "int",   "frame", "0" }),
-        makeBlock(state, "cpp.struct_field", xTop, 0,{ "bool",  "moving", "false" }),
-        makeBlock(state, "cpp.struct_field", xTop, 0,{ "bool",  "facingRight", "true" })
+        makeBlock(state, "cpp.struct_field", xTop, 0,{ "float", "x",     "960" }),
+        makeBlock(state, "cpp.struct_field", xTop, 0,{ "float", "y",     "540" }),
+        makeBlock(state, "cpp.struct_field", xTop, 0,{ "float", fSpd,    "636" }),
+        makeBlock(state, "cpp.struct_field", xTop, 0,{ "float", fAnim,   "0" }),
+        makeBlock(state, "cpp.struct_field", xTop, 0,{ "int",   fFrame,  "0" }),
+        makeBlock(state, "cpp.struct_field", xTop, 0,{ "bool",  fMoving, "false" }),
+        makeBlock(state, "cpp.struct_field", xTop, 0,{ "bool",  fFacing, "true" })
         });
 
     std::vector<int> topStack = {
         eState, stBubble, stFish, stKitty,
-        makeBlock(state, "raylib.global_color", xTop, 0,{ cWaterTop, "Color{ 28, 178, 212, 255 }" }),
-        makeBlock(state, "raylib.global_color", xTop, 0,{ cWaterBot, "Color{ 10, 52, 108, 255 }" }),
-        makeBlock(state, "raylib.global_color", xTop, 0,{ cSunRay,   "Color{ 205, 250, 255, 255 }" }),
-        makeBlock(state, "raylib.global_color", xTop, 0,{ cSand,     "Color{ 238, 206, 148, 255 }" }),
-        makeBlock(state, "raylib.global_color", xTop, 0,{ cSandDark, "Color{ 212, 176, 118, 255 }" }),
-        makeBlock(state, "raylib.global_color", xTop, 0,{ cKelp,     "Color{ 44, 178, 128, 255 }" }),
-        makeBlock(state, "raylib.global_color", xTop, 0,{ cCoral,    "Color{ 255, 130, 152, 255 }" }),
-        makeBlock(state, "raylib.global_color", xTop, 0,{ cBubble,   "Color{ 215, 248, 255, 255 }" }),
-        makeBlock(state, "raylib.global_color", xTop, 0,{ cFishA,    "Color{ 255, 130, 92, 255 }" }),
-        makeBlock(state, "raylib.global_color", xTop, 0,{ cFishB,    "Color{ 255, 216, 92, 255 }" }),
-        makeBlock(state, "raylib.global_color", xTop, 0,{ cFishC,    "Color{ 255, 142, 205, 255 }" }),
-        makeBlock(state, "raylib.global_color", xTop, 0,{ cFishEye,  "Color{ 18, 28, 56, 255 }" }),
-        makeBlock(state, "raylib.global_color", xTop, 0,{ cAura,     "Color{ 170, 245, 255, 255 }" }),
-        makeBlock(state, "raylib.global_color", xTop, 0,{ cCard,     "Color{ 8, 34, 72, 195 }" }),
-        makeBlock(state, "raylib.global_color", xTop, 0,{ cTxtTitle, "Color{ 255, 232, 140, 255 }" }),
-        makeBlock(state, "raylib.global_color", xTop, 0,{ cTxtLight, "Color{ 232, 248, 255, 255 }" }),
-        makeBlock(state, "raylib.global_color", xTop, 0,{ cTxtGold,  "Color{ 255, 224, 118, 255 }" }),
-        makeBlock(state, "raylib.global_color", xTop, 0,{ cTxtAqua,  "Color{ 140, 245, 240, 255 }" }),
+        makeBlock(state, "raylib.global_color", xTop, 0,{ cWaterTop,    "Color{ 64, 178, 255, 255 }" }),
+        makeBlock(state, "raylib.global_color", xTop, 0,{ cWaterBot,    "Color{ 8, 26, 98, 255 }" }),
+        makeBlock(state, "raylib.global_color", xTop, 0,{ cSunRay,      "WHITE" }),
+        makeBlock(state, "raylib.global_color", xTop, 0,{ cSand,        "Color{ 238, 206, 148, 255 }" }),
+        makeBlock(state, "raylib.global_color", xTop, 0,{ cSandDark,    "Color{ 212, 176, 118, 255 }" }),
+        makeBlock(state, "raylib.global_color", xTop, 0,{ cKelp,        "Color{ 44, 178, 128, 255 }" }),
+        makeBlock(state, "raylib.global_color", xTop, 0,{ cCoral,       "Color{ 255, 130, 152, 255 }" }),
+        makeBlock(state, "raylib.global_color", xTop, 0,{ cBubble,      "WHITE" }),
+        makeBlock(state, "raylib.global_color", xTop, 0,{ cFishNemo,    "Color{ 255, 158, 62, 255 }" }),
+        makeBlock(state, "raylib.global_color", xTop, 0,{ cFishGold,    "Color{ 255, 232, 82, 255 }" }),
+        makeBlock(state, "raylib.global_color", xTop, 0,{ cFishDiscord, "Color{ 88, 148, 255, 255 }" }),
+        makeBlock(state, "raylib.global_color", xTop, 0,{ cFishPink,    "Color{ 255, 132, 206, 255 }" }),
+        makeBlock(state, "raylib.global_color", xTop, 0,{ cFishEye,     "Color{ 18, 26, 48, 255 }" }),
+        makeBlock(state, "raylib.global_color", xTop, 0,{ cCard,        "Color{ 8, 34, 72, 195 }" }),
+        makeBlock(state, "raylib.global_color", xTop, 0,{ cTxtTitle,    "Color{ 255, 234, 145, 255 }" }),
+        makeBlock(state, "raylib.global_color", xTop, 0,{ cTxtLight,    "Color{ 232, 248, 255, 255 }" }),
+        makeBlock(state, "raylib.global_color", xTop, 0,{ cTxtGold,     "Color{ 255, 224, 118, 255 }" }),
+        makeBlock(state, "raylib.global_color", xTop, 0,{ cTxtAqua,     "Color{ 140, 245, 240, 255 }" }),
         makeBlock(state, "cpp.global_var",        xTop, 0,{ "int", vState, stMenu }),
         makeBlock(state, "cpp.global_struct_var", xTop, 0,{ sKitty, vKitty, "{}" }),
         makeBlock(state, "cpp.global_list",       xTop, 0,{ sBubble, vBubbles }),
@@ -348,22 +362,27 @@ void spawnStarterBlocks(EditorState& state)
     };
     connectSequence(state, topStack);
 
-    // Clean, ultra-readable On launch stack
+    // Main On launch stack
     int bLaunch = makeBlock(state, "cpp.on_launch", xMain, yMain);
-    int bInit = makeBlock(state, "raylib.init_window", 0, 0, { "800", "450", winTitle });
+    int bInit = makeBlock(state, "raylib.init_window", 0, 0, { "1280", "720", winTitle });
     int bFps = makeBlock(state, "raylib.set_target_fps", 0, 0, { "60" });
-    int bFont = makeBlock(state, "raylib.load_font_unicode", 0, 0, { vFont, "assets/font.ttf", "46" });
+    int bFont = makeBlock(state, "raylib.load_font_unicode", 0, 0, { vFont, "assets/font.ttf", "110" });
     int bTex0 = makeBlock(state, "raylib.load_texture", 0, 0, { vTex0, "assets/kitty_0.png" });
     int bTex1 = makeBlock(state, "raylib.load_texture", 0, 0, { vTex1, "assets/kitty_1.png" });
 
-    int bBloom    = makeBlock(state, "vfx.bloom",        0, 0, { "0.68f", "0.42f", "1.8f" });
-    int bFlare    = makeBlock(state, "vfx.lens_flare",   0, 0, { "0.28f", "4" });
-    int bColAdj   = makeBlock(state, "vfx.color_adjust", 0, 0, { "0.06f", "1.06f", "1.14f", "-0.04f" });
-    int bTonemap  = makeBlock(state, "vfx.tonemap",      0, 0, { "1" });
-    int bVignette = makeBlock(state, "vfx.vignette",     0, 0, { "0.32f", "0.62f", cCard });
-    int bGrain    = makeBlock(state, "vfx.film_grain",   0, 0, { "0.14f" });
+    // Balanced HDR VFX (artifact-free Dual-Kawase Bloom + Selective GlowLayer so white UI text stays razor sharp!)
+    int bBloom = makeBlock(state, "vfx.bloom", 0, 0, { "0.80f", "0.55f", "0.72f" });
+    int bSelGlow = makeBlock(state, "vfx.selective_glow", 0, 0, { "true", "1.35f" });
+    int bColAdj = makeBlock(state, "vfx.color_adjust", 0, 0, { "0.0f", "1.05f", "1.12f", "0.0f" });
+    int bSmh = makeBlock(state, "vfx.smh", 0, 0, { "Color{ 185, 215, 255, 255 }", "WHITE", "Color{ 255, 246, 214, 255 }", "0.22f" });
+    int bTonemap = makeBlock(state, "vfx.tonemap", 0, 0, { "0" }); // Exact crisp 2D colors! (Try 1 = ACES Filmic)
+    int bFlare = makeBlock(state, "vfx.lens_flare", 0, 0, { "0.18f", "3" });
+    int bVignette = makeBlock(state, "vfx.vignette", 0, 0, { "0.28f", "0.75f", cWaterBot });
+    int bGrain = makeBlock(state, "vfx.film_grain", 0, 0, { "0.10f" });
+    int bPMotion = makeBlock(state, "vfx.part_motion", 0, 0, { "-90.0f", "360.0f", "140.0f", "460.0f", "160.0f", "0.93f" });
+    int bPStyle = makeBlock(state, "vfx.part_style", 0, 0, { "20.0f", "2.0f", cTxtGold, "Color{ 255, 118, 196, 0 }", "3", "BLEND_ADDITIVE" });
 
-    int bPopBub = makeBlock(state, "cpp.repeat", 0, 0, { "22" });
+    int bPopBub = makeBlock(state, "cpp.repeat", 0, 0, { "20" });
     connectInsideSequence(state, bPopBub, { makeBlock(state, "cpp.call_func", 0, 0,{ fSpawnBubble, "" }) });
 
     int bPopFish = makeBlock(state, "cpp.repeat", 0, 0, { "7" });
@@ -375,6 +394,7 @@ void spawnStarterBlocks(EditorState& state)
     connectSlot(state, bDt, 2, makeBlock(state, "raylib.val_frame_time", 0, 0));
 
     int bCallOceanUpd = makeBlock(state, "cpp.call_func", 0, 0, { fUpdateOcean, vDt });
+    int bUpdPart = makeBlock(state, "vfx.update_particles", 0, 0, { vDt });
 
     auto makeResetSequence = [&]() -> std::vector<int> {
         int rLoop = makeBlock(state, "cpp.repeat", 0, 0, { "7" });
@@ -394,7 +414,6 @@ void spawnStarterBlocks(EditorState& state)
     int brPlay = addExtraBranch(state, bSwitch, BranchKind::Case, stPlay, false);
     int brOver = addExtraBranch(state, bSwitch, BranchKind::Case, stOver, false);
 
-    // MENU
     int bMenuStart = makeBlock(state, "cpp.if", 0, 0);
     int bMenuOr = makeBlock(state, "cpp.val_logic", 0, 0, { "false", "||", "false" });
     connectSlot(state, bMenuOr, 0, makeBlock(state, "raylib.val_key_pressed", 0, 0, { "KEY_ENTER" }));
@@ -403,7 +422,6 @@ void spawnStarterBlocks(EditorState& state)
     connectInsideBranch(state, bMenuStart, 0, makeResetSequence());
     connectInsideBranch(state, bSwitch, 0, { bMenuStart });
 
-    // PLAY
     int bCallKitty = makeBlock(state, "cpp.call_func", 0, 0, { fUpdateKitty, vDt });
     int bDecTime = makeBlock(state, "cpp.compound_assign", 0, 0, { vTimer, "-=", vDt });
 
@@ -418,21 +436,20 @@ void spawnStarterBlocks(EditorState& state)
 
     int bRevFish = makeBlock(state, "cpp.list_reverse_for", 0, 0, { vFishes });
     int bIfCatch = makeBlock(state, "cpp.if", 0, 0);
-    int bCol = makeBlock(state, "raylib.val_col_circles", 0, 0, { "{0, 0}", "38", "{0, 0}", "20" });
+    int bCol = makeBlock(state, "raylib.val_col_circles", 0, 0, { "{0, 0}", "100", "{0, 0}", "50" });
     connectSlot(state, bCol, 0, makeBlock(state, "raylib.val_vec2", 0, 0, { vKitty + ".x", vKitty + ".y" }));
     connectSlot(state, bCol, 2, makeBlock(state, "raylib.val_vec2", 0, 0, { vFishes + "[i].x", vFishes + "[i].y" }));
     connectSlot(state, bIfCatch, 0, bCol);
     connectInsideBranch(state, bIfCatch, 0, {
-         makeBlock(state, "vfx.spawn_particles", 0, 0, { vFishes + "[i].x", vFishes + "[i].y", "18", cFishB, "150.0f", "0.55f" }),
-         makeBlock(state, "vfx.screen_shake", 0, 0, { "4.2f" }),
-         makeBlock(state, "cpp.compound_assign", 0, 0, { vScore, "+=", "1" }),
-         makeBlock(state, "cpp.list_remove_at", 0, 0, { vFishes, vFishes, "i" }),
-         makeBlock(state, "cpp.call_func", 0, 0, { fSpawnFish, "" })
-     });
+        makeBlock(state, "vfx.emit_particles", 0, 0,{ vFishes + "[i].x", vFishes + "[i].y", "24", "0.65f" }),
+        makeBlock(state, "vfx.screen_shake", 0, 0,{ "10.0f" }),
+        makeBlock(state, "cpp.compound_assign", 0, 0,{ vScore, "+=", "1" }),
+        makeBlock(state, "cpp.list_remove_at", 0, 0,{ vFishes, vFishes, "i" }),
+        makeBlock(state, "cpp.call_func", 0, 0,{ fSpawnFish, "" })
+        });
     connectInsideSequence(state, bRevFish, { bIfCatch });
     connectInsideBranch(state, bSwitch, brPlay, { bCallKitty, bDecTime, bIfRestart, bIfTimeUp, bRevFish });
 
-    // OVER
     int bOverRestart = makeBlock(state, "cpp.if", 0, 0);
     int bOverOr = makeBlock(state, "cpp.val_logic", 0, 0, { "false", "||", "false" });
     connectSlot(state, bOverOr, 0, makeBlock(state, "raylib.val_key_pressed", 0, 0, { "KEY_R" }));
@@ -441,59 +458,55 @@ void spawnStarterBlocks(EditorState& state)
     connectInsideBranch(state, bOverRestart, 0, makeResetSequence());
     connectInsideBranch(state, bSwitch, brOver, { bOverRestart });
 
-    // Rendering Frame (clean, short, super readable!)
+    // Clean 1920x1080 VirtualScreen (NO stray BeginDrawing outside it!)
+    int bVScreen = makeBlock(state, "raylib.virtual_screen", 0, 0, { "1920", "1080" });
     int bClear = makeBlock(state, "raylib.clear_background", 0, 0, { cWaterBot });
     int bCallDrawOcean = makeBlock(state, "cpp.call_func", 0, 0, { fDrawOcean, "" });
-
-    int bKittyAura = makeBlock(state, "raylib.draw_circle", 0, 0, { vKitty + ".x", vKitty + ".y", "42", cAura });
-    connectSlot(state, bKittyAura, 3, makeBlock(state, "raylib.val_color_fade", 0, 0, { cAura, "0.20f" }));
 
     int bIfAnim = makeBlock(state, "cpp.if", 0, 0);
     state.blocks[bIfAnim].branches[0].isInline = true;
     int brAnimElse = addExtraBranch(state, bIfAnim, BranchKind::Else, "", true);
-    connectSlot(state, bIfAnim, 0, makeBlock(state, "cpp.val_compare_eq", 0, 0, { vKitty + ".frame", "==", "1" }));
-    int bDrawF1 = makeBlock(state, "raylib.draw_texture_flip", 0, 0, { vTex1, vKitty + ".x", vKitty + ".y", "3.0f", "false", "WHITE" });
-    connectSlot(state, bDrawF1, 4, makeBlock(state, "cpp.val_not", 0, 0, { vKitty + ".facingRight" }));
-    int bDrawF0 = makeBlock(state, "raylib.draw_texture_flip", 0, 0, { vTex0, vKitty + ".x", vKitty + ".y", "3.0f", "false", "WHITE" });
-    connectSlot(state, bDrawF0, 4, makeBlock(state, "cpp.val_not", 0, 0, { vKitty + ".facingRight" }));
+    connectSlot(state, bIfAnim, 0, makeBlock(state, "cpp.val_compare_eq", 0, 0, { vKitty + "." + fFrame, "==", "1" }));
+    int bDrawF1 = makeBlock(state, "raylib.draw_texture_flip", 0, 0, { vTex1, vKitty + ".x", vKitty + ".y", "7.0f", "false", "WHITE" });
+    connectSlot(state, bDrawF1, 4, makeBlock(state, "cpp.val_not", 0, 0, { vKitty + "." + fFacing }));
+    int bDrawF0 = makeBlock(state, "raylib.draw_texture_flip", 0, 0, { vTex0, vKitty + ".x", vKitty + ".y", "7.0f", "false", "WHITE" });
+    connectSlot(state, bDrawF0, 4, makeBlock(state, "cpp.val_not", 0, 0, { vKitty + "." + fFacing }));
     connectInsideBranch(state, bIfAnim, 0, { bDrawF1 });
     connectInsideBranch(state, bIfAnim, brAnimElse, { bDrawF0 });
 
-    // Perfectly Centered UI Cards via CuteDrawTextCentered!
+    // Put particles inside selective GlowLayer so ONLY sparkles emit colored neon bloom!
+    int bGlowPart = makeBlock(state, "vfx.glow_layer", 0, 0, { "1.0f" });
+    connectInsideSequence(state, bGlowPart, { makeBlock(state, "vfx.draw_particles", 0, 0) });
+
+    // Centered crisp 1920x1080 UI cards
     int bUiIf = makeBlock(state, "cpp.if", 0, 0);
     int brUiPlay = addExtraBranch(state, bUiIf, BranchKind::ElseIf, "true", false);
     int brUiOver = addExtraBranch(state, bUiIf, BranchKind::Else, "", false);
 
     connectSlot(state, bUiIf, 0, makeBlock(state, "cpp.val_compare_eq", 0, 0, { vState, "==", stMenu }));
-    int bMenuCard = makeBlock(state, "raylib.draw_rectangle_rounded", 0, 0, { "150", "112", "500", "158", "0.24f", "14", cCard });
-    int bMenuTxt = makeBlock(state, "raylib.draw_text_ex_centered", 0, 0, { vFont, menuTitle, "400", "142", "42", "1.5f", cTxtTitle });
-    int bMenuSub = makeBlock(state, "raylib.draw_text_ex_centered", 0, 0, { vFont, menuHint,  "400", "208", "24", "1.0f", cTxtLight });
+    int bMenuCard = makeBlock(state, "raylib.draw_rectangle_rounded", 0, 0, { "360", "270", "1200", "380", "0.25f", "24", cCard });
+    int bMenuTxt = makeBlock(state, "raylib.draw_text_ex_centered", 0, 0, { vFont, menuTitle, "960", "340", "100", "3.6f", cTxtTitle });
+    int bMenuSub = makeBlock(state, "raylib.draw_text_ex_centered", 0, 0, { vFont, menuHint,  "960", "500", "60",  "2.4f", cTxtLight });
     connectInsideBranch(state, bUiIf, 0, { bMenuCard, bMenuTxt, bMenuSub });
 
     connectBranchSlot(state, bUiIf, brUiPlay, 0, makeBlock(state, "cpp.val_compare_eq", 0, 0, { vState, "==", stPlay }));
-    int bHudCard = makeBlock(state, "raylib.draw_rectangle_rounded", 0, 0, { "14", "14", "184", "74", "0.28f", "12", cCard });
-    int bScoreDraw = makeBlock(state, "raylib.draw_text_ex", 0, 0, { vFont, "Fish", "28", "23", "26", "1.0f", cTxtGold });
+    int bHudCard = makeBlock(state, "raylib.draw_rectangle_rounded", 0, 0, { "34", "34", "350", "180", "0.25f", "24", cCard });
+    int bScoreDraw = makeBlock(state, "raylib.draw_text_ex", 0, 0, { vFont, "Fish", "67", "55", "62", "2.4f", cTxtGold });
     connectSlot(state, bScoreDraw, 1, makeJoinedNumberText(state, hudScore, vScore, false));
-    int bTimeDraw = makeBlock(state, "raylib.draw_text_ex", 0, 0, { vFont, "Time", "28", "54", "22", "1.0f", cTxtAqua });
+    int bTimeDraw = makeBlock(state, "raylib.draw_text_ex", 0, 0, { vFont, "Time", "67", "130", "53", "2.4f", cTxtAqua });
     connectSlot(state, bTimeDraw, 1, makeJoinedNumberText(state, hudTime, vTimer, true));
-    int bMoveDraw = makeBlock(state, "raylib.draw_text_ex_centered", 0, 0, { vFont, hudMove, "400", "416", "20", "1.0f", cTxtLight });
+    int bMoveDraw = makeBlock(state, "raylib.draw_text_ex_centered", 0, 0, { vFont, hudMove, "960", "1000", "48", "2.4f", cTxtLight });
     connectInsideBranch(state, bUiIf, brUiPlay, { bHudCard, bScoreDraw, bTimeDraw, bMoveDraw });
 
-    int bOverCard = makeBlock(state, "raylib.draw_rectangle_rounded", 0, 0, { "165", "105", "470", "186", "0.24f", "14", cCard });
-    int bOverT = makeBlock(state, "raylib.draw_text_ex_centered", 0, 0, { vFont, overTitle, "400", "130", "38", "1.0f", cTxtTitle });
-    int bOverS = makeBlock(state, "raylib.draw_text_ex_centered", 0, 0, { vFont, "Fish", "400", "186", "30", "1.0f", cTxtGold });
+    int bOverCard = makeBlock(state, "raylib.draw_rectangle_rounded", 0, 0, { "400", "250", "1130", "450", "0.25f", "24", cCard });
+    int bOverT = makeBlock(state, "raylib.draw_text_ex_centered", 0, 0, { vFont, overTitle, "960", "310", "90", "2.4f", cTxtTitle });
+    int bOverS = makeBlock(state, "raylib.draw_text_ex_centered", 0, 0, { vFont, "Fish", "960", "450", "72", "2.4f", cTxtGold });
     connectSlot(state, bOverS, 1, makeJoinedNumberText(state, hudScore, vScore, false));
-    int bOverH = makeBlock(state, "raylib.draw_text_ex_centered", 0, 0, { vFont, overHint,  "400", "238", "22", "1.0f", cTxtLight });
+    int bOverH = makeBlock(state, "raylib.draw_text_ex_centered", 0, 0, { vFont, overHint,  "960", "570", "53", "2.4f", cTxtLight });
     connectInsideBranch(state, bUiIf, brUiOver, { bOverCard, bOverT, bOverS, bOverH });
 
-    int bDrawFps = makeBlock(state, "raylib.draw_fps", 0, 0, { "715", "16" });
-    int bVScreen = makeBlock(state, "raylib.virtual_screen", 0, 0, { "800", "450" });
-    int bDrawPart = makeBlock(state, "vfx.draw_particles", 0, 0);
-     connectInsideSequence(state, bVScreen, {
-         bClear, bCallDrawOcean, bKittyAura, bIfAnim, bDrawPart, bUiIf, bDrawFps
-     });
-
-    int bUpdPart = makeBlock(state, "vfx.update_particles", 0, 0, { vDt });
+    int bDrawFps = makeBlock(state, "raylib.draw_fps", 0, 0, { "1820", "20" });
+    connectInsideSequence(state, bVScreen, { bClear, bCallDrawOcean, bIfAnim, bGlowPart, bUiIf, bDrawFps });
     connectInsideSequence(state, bWhile, { bDt, bCallOceanUpd, bUpdPart, bSwitch, bVScreen });
 
     int bUnTex0 = makeBlock(state, "raylib.unload_texture", 0, 0, { vTex0 });
@@ -502,20 +515,20 @@ void spawnStarterBlocks(EditorState& state)
     int bClose = makeBlock(state, "raylib.close_window", 0, 0);
 
     connectSequence(state, {
-         bLaunch, bInit, bFps, bFont, bTex0, bTex1,
-         bBloom, bFlare, bColAdj, bTonemap, bVignette, bGrain,
-         bPopBub, bPopFish, bWhile, bUnTex0, bUnTex1, bUnFont, bClose
-     });
+        bLaunch, bInit, bFps, bFont, bTex0, bTex1,
+        bBloom, bSelGlow, bColAdj, bSmh, bTonemap, bFlare, bVignette, bGrain, bPMotion, bPStyle,
+        bPopBub, bPopFish, bWhile, bUnTex0, bUnTex1, bUnFont, bClose
+        });
 
     bringStackToFront(state, eState);
     bringStackToFront(state, bLaunch);
 
     // =========================================================================
-    // TAB 2: Whiskers / Хвостик (Swimming controls + flip + 2-frame paddling!)
+    // TAB 2: Whiskers / Хвостик
     // =========================================================================
     state.activeTabId = 1;
     int fUpd = makeBlock(state, "cpp.func_void", 48.0f, 36.0f, { fUpdateKitty, "float " + vDt });
-    int mReset = makeBlock(state, "cpp.field_assign", 0, 0, { vKitty, "moving", "=", "false" });
+    int mReset = makeBlock(state, "cpp.field_assign", 0, 0, { vKitty, fMoving, "=", "false" });
 
     auto makeMoveBranch = [&](const char* k1, const char* k2, const char* field, const char* op, int setFacing) {
         int bIf = makeBlock(state, "cpp.if", 0, 0);
@@ -525,10 +538,10 @@ void spawnStarterBlocks(EditorState& state)
         connectSlot(state, bIf, 0, bOr);
 
         int bMove = makeBlock(state, "cpp.field_assign", 0, 0, { vKitty, field, op, "0" });
-        connectSlot(state, bMove, 3, makeBlock(state, "cpp.val_math_op", 0, 0, { vKitty + ".speed", "*", vDt }));
-        std::vector<int> body = { bMove, makeBlock(state, "cpp.field_assign", 0, 0,{ vKitty, "moving", "=", "true" }) };
+        connectSlot(state, bMove, 3, makeBlock(state, "cpp.val_math_op", 0, 0, { vKitty + "." + fSpd, "*", vDt }));
+        std::vector<int> body = { bMove, makeBlock(state, "cpp.field_assign", 0, 0,{ vKitty, fMoving, "=", "true" }) };
         if (setFacing != 0)
-            body.push_back(makeBlock(state, "cpp.field_assign", 0, 0, { vKitty, "facingRight", "=", setFacing > 0 ? "true" : "false" }));
+            body.push_back(makeBlock(state, "cpp.field_assign", 0, 0, { vKitty, fFacing, "=", setFacing > 0 ? "true" : "false" }));
         connectInsideBranch(state, bIf, 0, body);
         return bIf;
         };
@@ -538,167 +551,468 @@ void spawnStarterBlocks(EditorState& state)
     int bMoveU = makeMoveBranch("KEY_W", "KEY_UP", "y", "-=", 0);
     int bMoveD = makeMoveBranch("KEY_S", "KEY_DOWN", "y", "+=", 0);
 
-    int bClampX = makeBlock(state, "cpp.field_assign", 0, 0, { vKitty, "x", "=", "0" });
-    connectSlot(state, bClampX, 3, makeBlock(state, "cpp.val_clamp", 0, 0, { vKitty + ".x", "48", "752" }));
-    int bClampY = makeBlock(state, "cpp.field_assign", 0, 0, { vKitty, "y", "=", "0" });
-    connectSlot(state, bClampY, 3, makeBlock(state, "cpp.val_clamp", 0, 0, { vKitty + ".y", "52", "372" }));
+    // Gentle underwater sinking drift!
+    int bSink = makeBlock(state, "cpp.field_assign", 0, 0, { vKitty, "y", "+=", "0" });
+    connectSlot(state, bSink, 3, makeBlock(state, "cpp.val_math_op", 0, 0, { "100.0f", "*", vDt }));
 
-    int bAnimIf = makeBlock(state, "cpp.if", 0, 0, { vKitty + ".moving" });
+    int bClampX = makeBlock(state, "cpp.field_assign", 0, 0, { vKitty, "x", "=", "0" });
+    connectSlot(state, bClampX, 3, makeBlock(state, "cpp.val_clamp", 0, 0, { vKitty + ".x", "115", "1805" }));
+    int bClampY = makeBlock(state, "cpp.field_assign", 0, 0, { vKitty, "y", "=", "0" });
+    connectSlot(state, bClampY, 3, makeBlock(state, "cpp.val_clamp", 0, 0, { vKitty + ".y", "0", "900" }));
+
+    int bAnimIf = makeBlock(state, "cpp.if", 0, 0, { vKitty + "." + fMoving });
     int brAnimIdle = addExtraBranch(state, bAnimIf, BranchKind::Else, "", true);
-    int bAnimAdd = makeBlock(state, "cpp.field_assign", 0, 0, { vKitty, "anim", "+=", vDt });
+    int bAnimAdd = makeBlock(state, "cpp.field_assign", 0, 0, { vKitty, fAnim, "+=", vDt });
     int bAnimFlip = makeBlock(state, "cpp.if", 0, 0);
-    connectSlot(state, bAnimFlip, 0, makeBlock(state, "cpp.val_compare_ord", 0, 0, { vKitty + ".anim", ">=", "0.16f" }));
-    int bFrameSub = makeBlock(state, "cpp.field_assign", 0, 0, { vKitty, "frame", "=", "0" });
-    connectSlot(state, bFrameSub, 3, makeBlock(state, "cpp.val_math_op", 0, 0, { "1", "-", vKitty + ".frame" }));
+    connectSlot(state, bAnimFlip, 0, makeBlock(state, "cpp.val_compare_ord", 0, 0, { vKitty + "." + fAnim, ">=", "0.20f" }));
+    int bFrameSub = makeBlock(state, "cpp.field_assign", 0, 0, { vKitty, fFrame, "=", "0" });
+    connectSlot(state, bFrameSub, 3, makeBlock(state, "cpp.val_math_op", 0, 0, { "1", "-", vKitty + "." + fFrame }));
     connectInsideBranch(state, bAnimFlip, 0, {
-        makeBlock(state, "cpp.field_assign", 0, 0,{ vKitty, "anim", "=", "0.0f" }),
+        makeBlock(state, "cpp.field_assign", 0, 0,{ vKitty, fAnim, "=", "0.0f" }),
         bFrameSub
         });
     connectInsideBranch(state, bAnimIf, 0, { bAnimAdd, bAnimFlip });
-    connectInsideBranch(state, bAnimIf, brAnimIdle, { makeBlock(state, "cpp.field_assign", 0, 0,{ vKitty, "frame", "=", "0" }) });
+    connectInsideBranch(state, bAnimIf, brAnimIdle, { makeBlock(state, "cpp.field_assign", 0, 0,{ vKitty, fFrame, "=", "0" }) });
 
-    connectInsideSequence(state, fUpd, { mReset, bMoveR, bMoveL, bMoveU, bMoveD, bClampX, bClampY, bAnimIf });
+    connectInsideSequence(state, fUpd, { mReset, bMoveR, bMoveL, bMoveU, bMoveD, bSink, bClampX, bClampY, bAnimIf });
     bringStackToFront(state, fUpd);
 
     // =========================================================================
-    // TAB 3: Ocean & Fish / Океан и рыбки (Cleanly separated Spawn/Update/Draw!)
+    // TAB 3: Ocean & Fish / Океан и рыбки (1920x1080)
     // =========================================================================
     state.activeTabId = 2;
 
-    // 1. SpawnBubble()
     int fnBub = makeBlock(state, "cpp.func_void", 40.0f, 30.0f, { fSpawnBubble, "" });
-    int bNewB = makeBlock(state, "cpp.var_of_type", 0, 0, { sBubble, "b", "{}" });
-    int bBx = makeBlock(state, "cpp.field_assign", 0, 0, { "b", "x", "=", "0" });
-    connectSlot(state, bBx, 3, makeBlock(state, "raylib.val_random", 0, 0, { "20", "780" }));
-    int bBy = makeBlock(state, "cpp.field_assign", 0, 0, { "b", "y", "=", "0" });
-    connectSlot(state, bBy, 3, makeBlock(state, "raylib.val_random", 0, 0, { "20", "410" }));
-    int bBr = makeBlock(state, "cpp.field_assign", 0, 0, { "b", "r", "=", "0" });
-    connectSlot(state, bBr, 3, makeBlock(state, "raylib.val_random", 0, 0, { "3", "9" }));
-    int bBspd = makeBlock(state, "cpp.field_assign", 0, 0, { "b", "speed", "=", "0" });
-    connectSlot(state, bBspd, 3, makeBlock(state, "raylib.val_random", 0, 0, { "22", "58" }));
-    connectInsideSequence(state, fnBub, { bNewB, bBx, bBy, bBr, bBspd, makeBlock(state, "cpp.list_add", 0, 0,{ vBubbles, "b" }) });
+    int bNewB = makeBlock(state, "cpp.var_of_type", 0, 0, { sBubble, vBubItem, "{}" });
+    int bBx = makeBlock(state, "cpp.field_assign", 0, 0, { vBubItem, "x", "=", "0" });
+    connectSlot(state, bBx, 3, makeBlock(state, "raylib.val_random", 0, 0, { "48", "1872" }));
+    int bBy = makeBlock(state, "cpp.field_assign", 0, 0, { vBubItem, "y", "=", "0" });
+    connectSlot(state, bBy, 3, makeBlock(state, "raylib.val_random", 0, 0, { "48", "984" }));
+    int bBr = makeBlock(state, "cpp.field_assign", 0, 0, { vBubItem, fRad, "=", "0" });
+    connectSlot(state, bBr, 3, makeBlock(state, "raylib.val_random", 0, 0, { "7", "22" }));
+    int bBspd = makeBlock(state, "cpp.field_assign", 0, 0, { vBubItem, fSpd, "=", "0" });
+    connectSlot(state, bBspd, 3, makeBlock(state, "raylib.val_random", 0, 0, { "53", "139" }));
+    connectInsideSequence(state, fnBub, { bNewB, bBx, bBy, bBr, bBspd, makeBlock(state, "cpp.list_add", 0, 0,{ vBubbles, vBubItem }) });
 
-    // 2. SpawnFish()
-    int fnFish = makeBlock(state, "cpp.func_void", 40.0f, 330.0f, { fSpawnFish, "" });
-    int bNewF = makeBlock(state, "cpp.var_of_type", 0, 0, { sFish, "f", "{}" });
-    int bFx = makeBlock(state, "cpp.field_assign", 0, 0, { "f", "x", "=", "0" });
-    connectSlot(state, bFx, 3, makeBlock(state, "raylib.val_random", 0, 0, { "60", "740" }));
-    int bFy = makeBlock(state, "cpp.field_assign", 0, 0, { "f", "y", "=", "0" });
-    connectSlot(state, bFy, 3, makeBlock(state, "raylib.val_random", 0, 0, { "80", "350" }));
-    int bFvx = makeBlock(state, "cpp.field_assign", 0, 0, { "f", "vx", "=", "0" });
-    connectSlot(state, bFvx, 3, makeBlock(state, "raylib.val_random", 0, 0, { "68", "128" }));
+    int fnFish = makeBlock(state, "cpp.func_void", 40.0f, 360.0f, { fSpawnFish, "" });
+    int bNewF = makeBlock(state, "cpp.var_of_type", 0, 0, { sFish, vFishItem, "{}" });
+    int bFx = makeBlock(state, "cpp.field_assign", 0, 0, { vFishItem, "x", "=", "0" });
+    int bEdgeSub = makeBlock(state, "cpp.val_math_op", 0, 0, { "0", "-", "48" });
+    int bEdgeMul = makeBlock(state, "cpp.val_math_op", 0, 0, { "2016", "*", "0" });
+    connectSlot(state, bEdgeMul, 2, makeBlock(state, "raylib.val_random", 0, 0, { "0", "1" }));
+    connectSlot(state, bEdgeSub, 0, bEdgeMul);
+    connectSlot(state, bFx, 3, bEdgeSub);
+    int bFy = makeBlock(state, "cpp.field_assign", 0, 0, { vFishItem, "y", "=", "0" });
+    connectSlot(state, bFy, 3, makeBlock(state, "raylib.val_random", 0, 0, { "60", "840" }));
+    int bFvx = makeBlock(state, "cpp.field_assign", 0, 0, { vFishItem, fVx, "=", "0" });
+    connectSlot(state, bFvx, 3, makeBlock(state, "raylib.val_random", 0, 0, { "163", "307" }));
     int bFlipDir = makeBlock(state, "cpp.if", 0, 0);
     state.blocks[bFlipDir].branches[0].isInline = true;
     int bRandDir = makeBlock(state, "cpp.val_compare_eq", 0, 0, { "0", "==", "0" });
     connectSlot(state, bRandDir, 0, makeBlock(state, "raylib.val_random", 0, 0, { "0", "1" }));
     connectSlot(state, bFlipDir, 0, bRandDir);
-    connectInsideBranch(state, bFlipDir, 0, { makeBlock(state, "cpp.field_assign", 0, 0,{ "f", "vx", "*=", "-1" }) });
-    int bFph = makeBlock(state, "cpp.field_assign", 0, 0, { "f", "phase", "=", "0" });
+    connectInsideBranch(state, bFlipDir, 0, { makeBlock(state, "cpp.field_assign", 0, 0,{ vFishItem, fVx, "*=", "-1" }) });
+    int bFph = makeBlock(state, "cpp.field_assign", 0, 0, { vFishItem, fPhase, "=", "0" });
     connectSlot(state, bFph, 3, makeBlock(state, "raylib.val_random", 0, 0, { "0", "6" }));
-    int bFkind = makeBlock(state, "cpp.field_assign", 0, 0, { "f", "kind", "=", "0" });
-    connectSlot(state, bFkind, 3, makeBlock(state, "raylib.val_random", 0, 0, { "0", "2" }));
-    connectInsideSequence(state, fnFish, { bNewF, bFx, bFy, bFvx, bFlipDir, bFph, bFkind, makeBlock(state, "cpp.list_add", 0, 0,{ vFishes, "f" }) });
+    int bFkind = makeBlock(state, "cpp.field_assign", 0, 0, { vFishItem, fKind, "=", "0" });
+    connectSlot(state, bFkind, 3, makeBlock(state, "raylib.val_random", 0, 0, { "0", "3" }));
+    connectInsideSequence(state, fnFish, { bNewF, bFx, bFy, bFvx, bFlipDir, bFph, bFkind, makeBlock(state, "cpp.list_add", 0, 0,{ vFishes, vFishItem }) });
 
-    // 3. UpdateOcean(float dt)
-    int fnUpdO = makeBlock(state, "cpp.func_void", 40.0f, 740.0f, { fUpdateOcean, "float " + vDt });
-    int bLoopBub = makeBlock(state, "cpp.list_foreach", 0, 0, { "b", vBubbles });
-    int bBubRise = makeBlock(state, "cpp.field_assign", 0, 0, { "b", "y", "-=", "0" });
-    connectSlot(state, bBubRise, 3, makeBlock(state, "cpp.val_math_op", 0, 0, { "b.speed", "*", vDt }));
+    int fnUpdO = makeBlock(state, "cpp.func_void", 40.0f, 790.0f, { fUpdateOcean, "float " + vDt });
+    int bLoopBub = makeBlock(state, "cpp.list_foreach", 0, 0, { vBubItem, vBubbles });
+    int bBubRise = makeBlock(state, "cpp.field_assign", 0, 0, { vBubItem, "y", "-=", "0" });
+    connectSlot(state, bBubRise, 3, makeBlock(state, "cpp.val_math_op", 0, 0, { vBubItem + "." + fSpd, "*", vDt }));
     int bBubWrap = makeBlock(state, "cpp.if", 0, 0);
-    connectSlot(state, bBubWrap, 0, makeBlock(state, "cpp.val_compare_ord", 0, 0, { "b.y", "<", "-10" }));
-    int bBubResetX = makeBlock(state, "cpp.field_assign", 0, 0, { "b", "x", "=", "0" });
-    connectSlot(state, bBubResetX, 3, makeBlock(state, "raylib.val_random", 0, 0, { "20", "780" }));
-    connectInsideBranch(state, bBubWrap, 0, { makeBlock(state, "cpp.field_assign", 0, 0,{ "b", "y", "=", "415" }), bBubResetX });
+    connectSlot(state, bBubWrap, 0, makeBlock(state, "cpp.val_compare_ord", 0, 0, { vBubItem + ".y", "<", "-24" }));
+    int bBubResetX = makeBlock(state, "cpp.field_assign", 0, 0, { vBubItem, "x", "=", "0" });
+    connectSlot(state, bBubResetX, 3, makeBlock(state, "raylib.val_random", 0, 0, { "48", "1872" }));
+    connectInsideBranch(state, bBubWrap, 0, { makeBlock(state, "cpp.field_assign", 0, 0,{ vBubItem, "y", "=", "996" }), bBubResetX });
     connectInsideSequence(state, bLoopBub, { bBubRise, bBubWrap });
 
-    int bLoopFish = makeBlock(state, "cpp.list_foreach", 0, 0, { "f", vFishes });
-    int bFMove = makeBlock(state, "cpp.field_assign", 0, 0, { "f", "x", "+=", "0" });
-    connectSlot(state, bFMove, 3, makeBlock(state, "cpp.val_math_op", 0, 0, { "f.vx", "*", vDt }));
-    int bFPhase = makeBlock(state, "cpp.field_assign", 0, 0, { "f", "phase", "+=", "0" });
+    int bLoopFish = makeBlock(state, "cpp.list_foreach", 0, 0, { vFishItem, vFishes });
+    int bFMove = makeBlock(state, "cpp.field_assign", 0, 0, { vFishItem, "x", "+=", "0" });
+    connectSlot(state, bFMove, 3, makeBlock(state, "cpp.val_math_op", 0, 0, { vFishItem + "." + fVx, "*", vDt }));
+    int bFPhase = makeBlock(state, "cpp.field_assign", 0, 0, { vFishItem, fPhase, "+=", "0" });
     connectSlot(state, bFPhase, 3, makeBlock(state, "cpp.val_math_op", 0, 0, { "3.2f", "*", vDt }));
-    int bFBob = makeBlock(state, "cpp.field_assign", 0, 0, { "f", "y", "+=", "0" });
+    int bFBob = makeBlock(state, "cpp.field_assign", 0, 0, { vFishItem, "y", "+=", "0" });
     int bBobMul = makeBlock(state, "cpp.val_math_op", 0, 0, { "0", "*", vDt });
-    connectSlot(state, bBobMul, 0, makeBlock(state, "cpp.val_math_op", 0, 0, { "18.0f", "*", "std::sin(f.phase)" }));
+    connectSlot(state, bBobMul, 0, makeBlock(state, "cpp.val_math_op", 0, 0, { "43.2f", "*", "std::sin(" + vFishItem + "." + fPhase + ")" }));
     connectSlot(state, bFBob, 3, bBobMul);
     int bFBounce = makeBlock(state, "cpp.if", 0, 0);
     state.blocks[bFBounce].branches[0].isInline = true;
-    int bOrWall = makeBlock(state, "cpp.val_logic", 0, 0, { "false", "||", "false" });
-    connectSlot(state, bOrWall, 0, makeBlock(state, "cpp.val_compare_ord", 0, 0, { "f.x", "<", "34" }));
-    connectSlot(state, bOrWall, 2, makeBlock(state, "cpp.val_compare_ord", 0, 0, { "f.x", ">", "766" }));
-    connectSlot(state, bFBounce, 0, bOrWall);
-    connectInsideBranch(state, bFBounce, 0, { makeBlock(state, "cpp.field_assign", 0, 0,{ "f", "vx", "*=", "-1" }) });
+    int brBncR = addExtraBranch(state, bFBounce, BranchKind::ElseIf, "true", true);
+    connectSlot(state, bFBounce, 0, makeBlock(state, "cpp.val_compare_ord", 0, 0, { vFishItem + ".x", "<", "-72" }));
+    connectBranchSlot(state, bFBounce, brBncR, 0, makeBlock(state, "cpp.val_compare_ord", 0, 0, { vFishItem + ".x", ">", "1992" }));
+    connectInsideBranch(state, bFBounce, 0, { makeBlock(state, "cpp.field_assign", 0, 0,{ vFishItem, fVx, "*=", "-1" }) });
+    connectInsideBranch(state, bFBounce, brBncR, { makeBlock(state, "cpp.field_assign", 0, 0,{ vFishItem, fVx, "*=", "-1" }) });
     connectInsideSequence(state, bLoopFish, { bFMove, bFPhase, bFBob, bFBounce });
     connectInsideSequence(state, fnUpdO, { bLoopBub, bLoopFish });
-
     connectSequence(state, { fnBub, fnFish, fnUpdO });
 
-    // 4. DrawOcean() — right column of Tab 3 (sunbeams, sand, coral, seaweed, bubbles & adorable fish!)
-    int fnDrawO = makeBlock(state, "cpp.func_void", 680.0f, 30.0f, { fDrawOcean, "" });
-    int bGrad = makeBlock(state, "raylib.draw_rectangle_grad_v", 0, 0, { "0", "0", "800", "450", cWaterTop, cWaterBot });
+    // DrawOcean()
+    int fnDrawO = makeBlock(state, "cpp.func_void", 740.0f, 30.0f, { fDrawOcean, "" });
+    int bGrad = makeBlock(state, "raylib.draw_rectangle_grad_v", 0, 0, { "0", "0", "1920", "1080", cWaterTop, cWaterBot });
 
-    // Sunbeams (CCW winding!)
-    int bRay1 = makeBlock(state, "raylib.draw_triangle", 0, 0, { "110", "0", "40", "450", "210", "450", cSunRay });
-    connectSlot(state, bRay1, 6, makeBlock(state, "raylib.val_color_fade", 0, 0, { cSunRay, "0.09f" }));
-    int bRay2 = makeBlock(state, "raylib.draw_triangle", 0, 0, { "330", "0", "260", "450", "455", "450", cSunRay });
-    connectSlot(state, bRay2, 6, makeBlock(state, "raylib.val_color_fade", 0, 0, { cSunRay, "0.08f" }));
-    int bRay3 = makeBlock(state, "raylib.draw_triangle", 0, 0, { "575", "0", "510", "450", "700", "450", cSunRay });
-    connectSlot(state, bRay3, 6, makeBlock(state, "raylib.val_color_fade", 0, 0, { cSunRay, "0.07f" }));
+    int bSunBlend = makeBlock(state, "vfx.blend_mode", 0, 0, { "BLEND_ADDITIVE" });
+    int bRay1 = makeBlock(state, "raylib.draw_triangle", 0, 0, { "300", "0", "100", "1080", "600", "1080", cSunRay });
+    connectSlot(state, bRay1, 6, makeBlock(state, "raylib.val_color_fade", 0, 0, { cSunRay, "0.10f" }));
+    int bRay2 = makeBlock(state, "raylib.draw_triangle", 0, 0, { "900", "0", "600", "1080", "1200", "1080", cSunRay });
+    connectSlot(state, bRay2, 6, makeBlock(state, "raylib.val_color_fade", 0, 0, { cSunRay, "0.10f" }));
+    int bRay3 = makeBlock(state, "raylib.draw_triangle", 0, 0, { "1500", "0", "1200", "1080", "1800", "1080", cSunRay });
+    connectSlot(state, bRay3, 6, makeBlock(state, "raylib.val_color_fade", 0, 0, { cSunRay, "0.10f" }));
+    connectInsideSequence(state, bSunBlend, { bRay1, bRay2, bRay3 });
 
-    // Soft swaying kelp & cute coral on sandy seabed
-    int bKelp1 = makeBlock(state, "raylib.draw_line_bezier", 0, 0, { "95", "402", "95 + std::sin(GetTime() * 1.8) * 14", "312", "10.0f", cKelp });
-    int bKelp2 = makeBlock(state, "raylib.draw_line_bezier", 0, 0, { "122", "408", "122 + std::sin(GetTime() * 2.3 + 1) * 12", "336", "8.0f", cKelp });
-    int bKelp3 = makeBlock(state, "raylib.draw_line_bezier", 0, 0, { "688", "405", "688 + std::sin(GetTime() * 2.0 + 2) * 14", "306", "10.0f", cKelp });
-    int bCoral1 = makeBlock(state, "raylib.draw_circle", 0, 0, { "645", "396", "18", cCoral });
-    int bCoral2 = makeBlock(state, "raylib.draw_circle", 0, 0, { "666", "400", "13", cCoral });
-    int bCoral3 = makeBlock(state, "raylib.draw_circle", 0, 0, { "162", "400", "14", cCoral });
+    int bKelp1 = makeBlock(state, "raylib.draw_line_bezier", 0, 0, { "228", "960", "228 + std::sin(GetTime() * 2) * 34", "750", "24.0f", cKelp });
+    int bKelp2 = makeBlock(state, "raylib.draw_line_bezier", 0, 0, { "300", "980", "300 + std::sin(GetTime() * 2 + 1) * 30", "800", "20.0f", cKelp });
+    int bKelp3 = makeBlock(state, "raylib.draw_line_bezier", 0, 0, { "1600", "980", "1600 + std::sin(GetTime() * 2 + 2) * 34", "750", "24.0f", cKelp });
+    int bCoral1 = makeBlock(state, "raylib.draw_circle", 0, 0, { "1550", "950", "45", cCoral });
+    int bCoral2 = makeBlock(state, "raylib.draw_circle", 0, 0, { "1600", "940", "32", cCoral });
+    int bCoral3 = makeBlock(state, "raylib.draw_circle", 0, 0, { "400", "930", "34", cCoral });
+    int bSandH1 = makeBlock(state, "raylib.draw_ellipse", 0, 0, { "530", "1000", "700", "92", cSandDark });
+    int bSandH2 = makeBlock(state, "raylib.draw_ellipse", 0, 0, { "1440", "1000", "670", "86", cSandDark });
+    int bSandB = makeBlock(state, "raylib.draw_rectangle", 0, 0, { "0", "950", "1920", "130", cSand });
 
-    int bSandHill = makeBlock(state, "raylib.draw_ellipse", 0, 0, { "220", "415", "290", "38", cSandDark });
-    int bSandHill2 = makeBlock(state, "raylib.draw_ellipse", 0, 0, { "600", "416", "280", "36", cSandDark });
-    int bSandBase = makeBlock(state, "raylib.draw_rectangle", 0, 0, { "0", "396", "800", "54", cSand });
-
-    // Bubbles
-    int bDrawBub = makeBlock(state, "cpp.list_foreach", 0, 0, { "b", vBubbles });
-    int bBubFill = makeBlock(state, "raylib.draw_circle", 0, 0, { "b.x", "b.y", "b.r", cBubble });
-    connectSlot(state, bBubFill, 3, makeBlock(state, "raylib.val_color_fade", 0, 0, { cBubble, "0.22f" }));
-    int bBubRim = makeBlock(state, "raylib.draw_circle_lines", 0, 0, { "b.x", "b.y", "b.r", cBubble });
-    connectSlot(state, bBubRim, 3, makeBlock(state, "raylib.val_color_fade", 0, 0, { cBubble, "0.60f" }));
+    int bDrawBub = makeBlock(state, "cpp.list_foreach", 0, 0, { vBubItem, vBubbles });
+    int bBubFill = makeBlock(state, "raylib.draw_circle", 0, 0, { vBubItem + ".x", vBubItem + ".y", vBubItem + "." + fRad, cBubble });
+    connectSlot(state, bBubFill, 3, makeBlock(state, "raylib.val_color_fade", 0, 0, { cBubble, "0.12f" }));
+    int bBubRim = makeBlock(state, "raylib.draw_circle_lines", 0, 0, { vBubItem + ".x", vBubItem + ".y", vBubItem + "." + fRad, cBubble });
+    connectSlot(state, bBubRim, 3, makeBlock(state, "raylib.val_color_fade", 0, 0, { cBubble, "0.52f" }));
     connectInsideSequence(state, bDrawBub, { bBubFill, bBubRim });
 
-    // Colorful swimming fishies (body oval + CCW tail triangle + cute eye!)
-    int bDrawFish = makeBlock(state, "cpp.list_foreach", 0, 0, { "f", vFishes });
-    int bFCol = makeBlock(state, "raylib.var_color", 0, 0, { "fc", cFishA });
+    int bDrawFish = makeBlock(state, "cpp.list_foreach", 0, 0, { vFishItem, vFishes });
+    int bFCol = makeBlock(state, "raylib.var_color", 0, 0, { vFishCol, "WHITE" });
     int bPickCol = makeBlock(state, "cpp.if", 0, 0);
     state.blocks[bPickCol].branches[0].isInline = true;
     int brGold = addExtraBranch(state, bPickCol, BranchKind::ElseIf, "true", true);
+    int brDiscord = addExtraBranch(state, bPickCol, BranchKind::ElseIf, "true", true);
     int brPink = addExtraBranch(state, bPickCol, BranchKind::Else, "", true);
-    connectSlot(state, bPickCol, 0, makeBlock(state, "cpp.val_compare_eq", 0, 0, { "f.kind", "==", "0" }));
-    connectBranchSlot(state, bPickCol, brGold, 0, makeBlock(state, "cpp.val_compare_eq", 0, 0, { "f.kind", "==", "1" }));
-    connectInsideBranch(state, bPickCol, 0, { makeBlock(state, "cpp.compound_assign", 0, 0,{ "fc", "=", cFishA }) });
-    connectInsideBranch(state, bPickCol, brGold, { makeBlock(state, "cpp.compound_assign", 0, 0,{ "fc", "=", cFishB }) });
-    connectInsideBranch(state, bPickCol, brPink, { makeBlock(state, "cpp.compound_assign", 0, 0,{ "fc", "=", cFishC }) });
+    connectSlot(state, bPickCol, 0, makeBlock(state, "cpp.val_compare_eq", 0, 0, { vFishItem + "." + fKind, "==", "0" }));
+    connectBranchSlot(state, bPickCol, brGold, 0, makeBlock(state, "cpp.val_compare_eq", 0, 0, { vFishItem + "." + fKind, "==", "1" }));
+    connectBranchSlot(state, bPickCol, brDiscord, 0, makeBlock(state, "cpp.val_compare_eq", 0, 0, { vFishItem + "." + fKind, "==", "2" }));
+    connectInsideBranch(state, bPickCol, 0, { makeBlock(state, "cpp.compound_assign", 0, 0,{ vFishCol, "=", cFishNemo }) });
+    connectInsideBranch(state, bPickCol, brGold, { makeBlock(state, "cpp.compound_assign", 0, 0,{ vFishCol, "=", cFishGold }) });
+    connectInsideBranch(state, bPickCol, brDiscord, { makeBlock(state, "cpp.compound_assign", 0, 0,{ vFishCol, "=", cFishDiscord }) });
+    connectInsideBranch(state, bPickCol, brPink, { makeBlock(state, "cpp.compound_assign", 0, 0,{ vFishCol, "=", cFishPink }) });
 
     int bDirIf = makeBlock(state, "cpp.if", 0, 0);
     int brLeft = addExtraBranch(state, bDirIf, BranchKind::Else, "", false);
-    connectSlot(state, bDirIf, 0, makeBlock(state, "cpp.val_compare_ord", 0, 0, { "f.vx", ">=", "0" }));
+    connectSlot(state, bDirIf, 0, makeBlock(state, "cpp.val_compare_ord", 0, 0, { vFishItem + "." + fVx, ">=", "0" }));
     connectInsideBranch(state, bDirIf, 0, {
-        makeBlock(state, "raylib.draw_triangle", 0, 0,{ "f.x - 13", "f.y", "f.x - 27", "f.y - 10", "f.x - 27", "f.y + 10", "fc" }),
-        makeBlock(state, "raylib.draw_ellipse",  0, 0,{ "f.x", "f.y", "17", "10", "fc" }),
-        makeBlock(state, "raylib.draw_circle",   0, 0,{ "f.x + 8", "f.y - 2", "2.6f", cFishEye })
+        makeBlock(state, "raylib.draw_triangle",  0, 0,{ vFishItem + ".x - 32", vFishItem + ".y", vFishItem + ".x - 65", vFishItem + ".y - 24", vFishItem + ".x - 65", vFishItem + ".y + 24", vFishCol }),
+        makeBlock(state, "raylib.draw_ellipse",   0, 0,{ vFishItem + ".x", vFishItem + ".y", "40", "24", vFishCol }),
+        makeBlock(state, "raylib.draw_rectangle", 0, 0,{ vFishItem + ".x + 15", vFishItem + ".y - 5", "10", "10", cFishEye })
         });
     connectInsideBranch(state, bDirIf, brLeft, {
-        makeBlock(state, "raylib.draw_triangle", 0, 0,{ "f.x + 13", "f.y", "f.x + 27", "f.y + 10", "f.x + 27", "f.y - 10", "fc" }),
-        makeBlock(state, "raylib.draw_ellipse",  0, 0,{ "f.x", "f.y", "17", "10", "fc" }),
-        makeBlock(state, "raylib.draw_circle",   0, 0,{ "f.x - 8", "f.y - 2", "2.6f", cFishEye })
+        makeBlock(state, "raylib.draw_triangle",  0, 0,{ vFishItem + ".x + 32", vFishItem + ".y", vFishItem + ".x + 65", vFishItem + ".y + 24", vFishItem + ".x + 65", vFishItem + ".y - 24", vFishCol }),
+        makeBlock(state, "raylib.draw_ellipse",   0, 0,{ vFishItem + ".x", vFishItem + ".y", "40", "24", vFishCol }),
+        makeBlock(state, "raylib.draw_rectangle", 0, 0,{ vFishItem + ".x - 25", vFishItem + ".y - 5", "10", "10", cFishEye })
         });
     connectInsideSequence(state, bDrawFish, { bFCol, bPickCol, bDirIf });
 
     connectInsideSequence(state, fnDrawO, {
-        bGrad, bRay1, bRay2, bRay3, bKelp1, bKelp2, bKelp3, bCoral1, bCoral2, bCoral3,
-        bSandHill, bSandHill2, bSandBase, bDrawBub, bDrawFish
+        bGrad, bSunBlend, bKelp1, bKelp2, bKelp3, bCoral1, bCoral2, bCoral3,
+        bSandH1, bSandH2, bSandB, bDrawBub, bDrawFish
         });
 
     bringStackToFront(state, fnBub);
     bringStackToFront(state, fnDrawO);
+
+    state.activeTabId = 0;
+    state.camX = state.tabs[0].camX;
+    state.camY = state.tabs[0].camY;
+    state.zoom = state.tabs[0].zoom;
+    layoutAllBlocks(state);
+}
+
+#pragma endregion
+
+#pragma region Noodle Jump Example Builder (Faithful Unity Neon Clone!)
+
+void spawnNoodleJumpBlocks(EditorState& state)
+{
+    ensureStarterAssetsExtracted();
+
+    state.tabs = {
+        { 0, "Main",      0.0f, 0.0f, 0.80f },
+        { 1, "Frog",      0.0f, 0.0f, 0.88f },
+        { 2, "Platforms", 0.0f, 0.0f, 0.86f }
+    };
+    state.nextTabId = 3;
+
+    // =========================================================================
+    // TAB 1: Main (Types, Exact Unity Colors, Globals, URP VFX & Game Loop)
+    // =========================================================================
+    state.activeTabId = 0;
+    float xMain = 40.0f, yMain = 30.0f, xTop = 820.0f;
+
+    int ePlat = makeBlock(state, "cpp.enum", xTop, 30.0f, { "PlatType" });
+    connectInsideSequence(state, ePlat, {
+        makeBlock(state, "cpp.enum_value", xTop, 0, { "PLAT_DEFAULT" }),
+        makeBlock(state, "cpp.enum_value", xTop, 0, { "PLAT_BOUNCY" }),
+        makeBlock(state, "cpp.enum_value", xTop, 0, { "PLAT_MOVING" })
+    });
+
+    int stPlat = makeBlock(state, "cpp.struct", xTop, 0, { "Platform" });
+    connectInsideSequence(state, stPlat, {
+        makeBlock(state, "cpp.struct_field", xTop, 0, { "float", "x", "0" }),
+        makeBlock(state, "cpp.struct_field", xTop, 0, { "float", "y", "0" }),
+        makeBlock(state, "cpp.struct_field", xTop, 0, { "float", "baseX", "0" }),
+        makeBlock(state, "cpp.struct_field", xTop, 0, { "float", "baseY", "0" }),
+        makeBlock(state, "cpp.struct_field", xTop, 0, { "float", "w", "150" }),
+        makeBlock(state, "cpp.struct_field", xTop, 0, { "float", "vy", "0" }),
+        makeBlock(state, "cpp.struct_field", xTop, 0, { "float", "phase", "0" }),
+        makeBlock(state, "cpp.struct_field", xTop, 0, { "int",   "type", "0" })
+    });
+
+    std::vector<int> topStack = {
+        ePlat, stPlat,
+        // Exact Unity scene colors!
+        makeBlock(state, "raylib.global_color", xTop, 0, { "bgColor",      "Color{ 27, 39, 87, 255 }" }),
+        makeBlock(state, "raylib.global_color", xTop, 0, { "colDefault",   "Color{ 0, 176, 255, 255 }" }),
+        makeBlock(state, "raylib.global_color", xTop, 0, { "colBouncy",    "Color{ 0, 255, 79, 255 }" }),
+        makeBlock(state, "raylib.global_color", xTop, 0, { "colMoving",    "Color{ 0, 128, 255, 255 }" }),
+        makeBlock(state, "raylib.global_color", xTop, 0, { "colFrog",      "Color{ 112, 255, 132, 255 }" }),
+        makeBlock(state, "raylib.global_color", xTop, 0, { "colFrogDark",  "Color{ 22, 92, 48, 255 }" }),
+        makeBlock(state, "raylib.global_color", xTop, 0, { "colScore",     "Color{ 0, 255, 255, 255 }" }),
+        makeBlock(state, "raylib.global_color", xTop, 0, { "colBloomTint", "Color{ 0, 176, 255, 255 }" }),
+        // Game state (100 px = 1 Unity unit!)
+        makeBlock(state, "cpp.global_list", xTop, 0, { "Platform", "platforms" }),
+        makeBlock(state, "cpp.global_var",  xTop, 0, { "float", "frogX", "0.0f" }),
+        makeBlock(state, "cpp.global_var",  xTop, 0, { "float", "frogY", "80.0f" }),
+        makeBlock(state, "cpp.global_var",  xTop, 0, { "float", "frogPrevY", "80.0f" }),
+        makeBlock(state, "cpp.global_var",  xTop, 0, { "float", "frogVx", "0.0f" }),
+        makeBlock(state, "cpp.global_var",  xTop, 0, { "float", "frogVy", "0.0f" }),
+        makeBlock(state, "cpp.global_var",  xTop, 0, { "float", "frogRot", "0.0f" }),
+        makeBlock(state, "cpp.global_var",  xTop, 0, { "bool",  "isCrouching", "false" }),
+        makeBlock(state, "cpp.global_var",  xTop, 0, { "float", "crouchTimer", "0.0f" }),
+        makeBlock(state, "cpp.global_var",  xTop, 0, { "float", "pendingJump", "850.0f" }),
+        makeBlock(state, "cpp.global_var",  xTop, 0, { "int",   "landedPlat", "-1" }),
+        makeBlock(state, "cpp.global_var",  xTop, 0, { "float", "camY", "470.0f" }),
+        makeBlock(state, "cpp.global_var",  xTop, 0, { "float", "highestY", "470.0f" }),
+        makeBlock(state, "cpp.global_var",  xTop, 0, { "int",   "score", "0" }),
+        makeBlock(state, "cpp.global_var",  xTop, 0, { "bool",  "paused", "false" })
+    };
+    connectSequence(state, topStack);
+
+    // Main On launch
+    int bLaunch = makeBlock(state, "cpp.on_launch", xMain, yMain);
+    int bInit   = makeBlock(state, "raylib.init_window", 0, 0, { "420", "900", "Noodle Jump" });
+    int bFps    = makeBlock(state, "raylib.set_target_fps", 0, 0, { "60" });
+    int bFont   = makeBlock(state, "raylib.load_font_unicode", 0, 0, { "uiFont", "assets/font.ttf", "96" });
+
+    // Exact Unity URP Global Volume Profile!
+    int bBloom    = makeBlock(state, "vfx.bloom",              0, 0, { "0.69f", "1.0f", "0.80f" });
+    int bBTint    = makeBlock(state, "vfx.bloom_tint",         0, 0, { "colBloomTint" });
+    int bSelGlow  = makeBlock(state, "vfx.selective_glow",     0, 0, { "true", "1.20f" });
+    int bChroma   = makeBlock(state, "vfx.chromatic",          0, 0, { "0.10f" });
+    int bColAdj   = makeBlock(state, "vfx.color_adjust",       0, 0, { "0.0f", "1.35f", "1.0f", "0.0f" });
+    int bSmh      = makeBlock(state, "vfx.smh",                0, 0, { "Color{ 192, 210, 255, 255 }", "Color{ 255, 241, 215, 255 }", "Color{ 255, 242, 212, 255 }", "1.0f" });
+    int bTonemap  = makeBlock(state, "vfx.tonemap",            0, 0, { "0" });
+    int bFlare    = makeBlock(state, "vfx.lens_flare",         0, 0, { "2.5f", "0" });
+    int bStreaks  = makeBlock(state, "vfx.anamorphic_streaks", 0, 0, { "0.25f", "0.25f", "0.25f", "0.25f" });
+    int bVig      = makeBlock(state, "vfx.vignette",           0, 0, { "0.25f", "0.25f", "BLACK" });
+    int bVigCtr   = makeBlock(state, "vfx.vignette_center",    0, 0, { "0.5f", "0.25f" });
+    int bPMotion  = makeBlock(state, "vfx.part_motion",        0, 0, { "90.0f", "65.0f", "90.0f", "260.0f", "380.0f", "0.94f" });
+
+    int bResetCall = makeBlock(state, "cpp.call_func", 0, 0, { "ResetGame", "" });
+    int bWhile     = makeBlock(state, "raylib.while_open", 0, 0);
+
+    int bDt = makeBlock(state, "cpp.var_typed", 0, 0, { "float", "dt", "0" });
+    connectSlot(state, bDt, 2, makeBlock(state, "raylib.val_frame_time", 0, 0));
+
+    // Pause toggle (P key or top-right pause button!)
+    int bPauseKey = makeBlock(state, "cpp.if", 0, 0);
+    state.blocks[bPauseKey].branches[0].isInline = true;
+    connectSlot(state, bPauseKey, 0, makeBlock(state, "raylib.val_key_pressed", 0, 0, { "KEY_P" }));
+    connectInsideBranch(state, bPauseKey, 0, { makeBlock(state, "cpp.custom", 0, 0, { "paused = !paused;" }) });
+
+    int bPauseClick = makeBlock(state, "cpp.if", 0, 0);
+    int bPAnd = makeBlock(state, "cpp.val_logic", 0, 0, { "false", "&&", "false" });
+    connectSlot(state, bPAnd, 0, makeBlock(state, "raylib.val_mouse_pressed", 0, 0, { "MOUSE_BUTTON_LEFT" }));
+    connectSlot(state, bPAnd, 2, makeBlock(state, "raylib.val_col_point_rec", 0, 0, { "GetMouseX()", "GetMouseY()", "386", "32", "52", "52" }));
+    connectSlot(state, bPauseClick, 0, bPAnd);
+    connectInsideBranch(state, bPauseClick, 0, { makeBlock(state, "cpp.custom", 0, 0, { "paused = !paused;" }) });
+
+    int bIfNotPaused = makeBlock(state, "cpp.if", 0, 0);
+    connectSlot(state, bIfNotPaused, 0, makeBlock(state, "cpp.val_not", 0, 0, { "paused" }));
+    connectInsideBranch(state, bIfNotPaused, 0, {
+        makeBlock(state, "cpp.call_func", 0, 0, { "UpdateFrog", "dt" }),
+        makeBlock(state, "cpp.call_func", 0, 0, { "UpdatePlatforms", "dt" }),
+        makeBlock(state, "vfx.update_particles", 0, 0, { "dt" })
+    });
+
+    // Vertical Phone VirtualScreen (466 x 1000)
+    int bVScreen = makeBlock(state, "raylib.virtual_screen", 0, 0, { "466", "1000" });
+    int bClear   = makeBlock(state, "raylib.clear_background", 0, 0, { "bgColor" });
+
+    int bGlowWorld = makeBlock(state, "vfx.glow_layer", 0, 0, { "1.0f" });
+    connectInsideSequence(state, bGlowWorld, {
+        makeBlock(state, "cpp.call_func", 0, 0, { "DrawPlatforms", "" }),
+        makeBlock(state, "cpp.call_func", 0, 0, { "DrawFrog", "" }),
+        makeBlock(state, "vfx.draw_particles", 0, 0)
+    });
+
+    // Glowing cyan Score + sleek Pause button (top corners!)
+    int bGlowHud = makeBlock(state, "vfx.glow_layer", 0, 0, { "0.85f" });
+    int bScoreTxt = makeBlock(state, "raylib.draw_text_ex", 0, 0, { "uiFont", "0", "42", "24", "86", "2.0f", "colScore" });
+    connectSlot(state, bScoreTxt, 1, makeBlock(state, "cpp.val_to_string", 0, 0, { "score" }));
+    int bPauseBar1 = makeBlock(state, "raylib.draw_rectangle_rounded", 0, 0, { "396", "40", "11", "36", "0.45f", "6", "colScore" });
+    int bPauseBar2 = makeBlock(state, "raylib.draw_rectangle_rounded", 0, 0, { "417", "40", "11", "36", "0.45f", "6", "colScore" });
+    connectInsideSequence(state, bGlowHud, { bScoreTxt, bPauseBar1, bPauseBar2 });
+
+    int bIfPausedUi = makeBlock(state, "cpp.if", 0, 0, { "paused" });
+    connectInsideBranch(state, bIfPausedUi, 0, {
+        makeBlock(state, "raylib.draw_text_ex_centered", 0, 0, { "uiFont", "PAUSED", "233", "450", "64", "2.0f", "colScore" })
+    });
+
+    connectInsideSequence(state, bVScreen, { bClear, bGlowWorld, bGlowHud, bIfPausedUi });
+    connectInsideSequence(state, bWhile, { bDt, bPauseKey, bPauseClick, bIfNotPaused, bVScreen });
+
+    int bUnFont = makeBlock(state, "raylib.unload_font", 0, 0, { "uiFont" });
+    int bClose  = makeBlock(state, "raylib.close_window", 0, 0);
+    connectSequence(state, {
+        bLaunch, bInit, bFps, bFont,
+        bBloom, bBTint, bSelGlow, bChroma, bColAdj, bSmh, bTonemap, bFlare, bStreaks, bVig, bVigCtr, bPMotion,
+        bResetCall, bWhile, bUnFont, bClose
+    });
+    bringStackToFront(state, ePlat);
+    bringStackToFront(state, bLaunch);
+
+    // =========================================================================
+    // TAB 2: Frog (Exact Unity Physics, 0.00/0.05/0.10/0.20 Anim, Wrap Clone!)
+    // =========================================================================
+    state.activeTabId = 1;
+    int fnUpdFrog = makeBlock(state, "cpp.func_void", 40.0f, 30.0f, { "UpdateFrog", "float dt" });
+    connectInsideSequence(state, fnUpdFrog, {
+        makeBlock(state, "cpp.compound_assign", 0, 0, { "frogPrevY", "=", "frogY" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "float dir = 0.0f;" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "if (IsKeyDown(KEY_A) || IsKeyDown(KEY_LEFT)) dir -= 1.0f;" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "if (IsKeyDown(KEY_D) || IsKeyDown(KEY_RIGHT)) dir += 1.0f;" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "if (dir == 0.0f && IsMouseButtonDown(MOUSE_BUTTON_LEFT)) dir = (GetMouseX() > 233) ? 1.0f : -1.0f;" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "if (!isCrouching && dir != 0.0f && (std::abs(frogVx) <= 500.0f || dir * frogVx < 0.0f)) frogVx += dir * 1800.0f * dt;" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "frogVx = std::lerp(frogVx, 0.0f, 1.0f - std::pow(0.99f, dt * 60.0f));" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "frogRot = std::clamp(-frogVx * 0.07f, -35.0f, 35.0f);" }),
+        // 0.00 -> 0.05 -> 0.10 -> 0.20 crouch animation then ApplyJumpForce!
+        makeBlock(state, "cpp.custom", 0, 0, { "if (isCrouching) {" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "  crouchTimer += dt;" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "  if (crouchTimer >= 0.20f) {" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "    frogVy = pendingJump; isCrouching = false; crouchTimer = 0.0f;" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "    if (landedPlat >= 0 && landedPlat < int(platforms.size())) {" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "      platforms[landedPlat].vy -= pendingJump * 0.65f;" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "      Color pCol = (platforms[landedPlat].type == 1) ? colBouncy : ((platforms[landedPlat].type == 2) ? colMoving : colDefault);" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "      CutePartStyle(7.0f, 0.5f, pCol, Color{pCol.r, pCol.g, pCol.b, 0}, 1, BLEND_ADDITIVE);" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "      CuteEmitParticles(233.0f + platforms[landedPlat].x, 500.0f - (platforms[landedPlat].y - camY) + 12.0f, 16, 0.45f);" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "    }" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "  }" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "} else {" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "  frogVy -= 1226.0f * dt;" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "  frogX += frogVx * dt; frogY += frogVy * dt;" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "}" }),
+        // Horizontal screen wrap (-233..+233)
+        makeBlock(state, "cpp.custom", 0, 0, { "if (frogX > 233.0f) frogX = -233.0f + 8.0f;" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "if (frogX < -233.0f) frogX = 233.0f - 8.0f;" }),
+        // Smooth camera tracking highestPoint (Lerp speed = 5.0)
+        makeBlock(state, "cpp.custom", 0, 0, { "if (frogY > highestY) highestY = frogY;" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "camY = (highestY - camY < 1.0f) ? highestY : std::lerp(camY, highestY, std::min(1.0f, dt * 5.0f));" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "int newScore = int(std::floor(frogY / 100.0f)); if (newScore > score) score = newScore;" }),
+        // Fall below camera -> instant ResetGame()
+        makeBlock(state, "cpp.custom", 0, 0, { "if (camY - 560.0f > frogY) ResetGame();" })
+    });
+
+    // Helper drawing cute pixel-style Frog at any X (used for main + wrap-around ghost clone!)
+    int fnDrawFrogAt = makeBlock(state, "cpp.func_void", 680.0f, 30.0f, { "DrawOneFrog", "float sx, float sy" });
+    connectInsideSequence(state, fnDrawFrogAt, {
+        makeBlock(state, "cpp.custom", 0, 0, { "float fw = 52.0f, fh = 68.0f;" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "if (isCrouching) {" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "  if (crouchTimer < 0.05f)      { fw = 54.0f; fh = 54.0f; }" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "  else if (crouchTimer < 0.10f) { fw = 60.0f; fh = 46.0f; }" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "  else                          { fw = 66.0f; fh = 40.0f; }" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "}" }),
+        // Anchor feet at sy cleanly!
+        makeBlock(state, "cpp.custom", 0, 0, { "float cy = sy - fh * 0.5f;" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "DrawRectanglePro(Rectangle{ sx, cy, fw, fh }, Vector2{ fw * 0.5f, fh * 0.5f }, frogRot, colFrog);" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "DrawRectanglePro(Rectangle{ sx - fw * 0.22f, cy - fh * 0.22f, 10.0f, 10.0f }, Vector2{ 5.0f, 5.0f }, frogRot, colFrogDark);" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "DrawRectanglePro(Rectangle{ sx + fw * 0.22f, cy - fh * 0.22f, 10.0f, 10.0f }, Vector2{ 5.0f, 5.0f }, frogRot, colFrogDark);" })
+    });
+
+    int fnDrawFrog = makeBlock(state, "cpp.func_void", 680.0f, 440.0f, { "DrawFrog", "" });
+    connectInsideSequence(state, fnDrawFrog, {
+        makeBlock(state, "cpp.custom", 0, 0, { "float sx = 233.0f + frogX, sy = 500.0f - (frogY - camY);" }),
+        makeBlock(state, "cpp.call_func", 0, 0, { "DrawOneFrog", "sx, sy" }),
+        // Wrap-around ghost clone when touching left/right screen edge!
+        makeBlock(state, "cpp.custom", 0, 0, { "if (std::abs(frogX) + 32.0f > 233.0f) DrawOneFrog(sx - ((frogX < 0.0f) ? -466.0f : 466.0f), sy);" })
+    });
+
+    bringStackToFront(state, fnUpdFrog);
+    bringStackToFront(state, fnDrawFrogAt);
+    bringStackToFront(state, fnDrawFrog);
+
+    // =========================================================================
+    // TAB 3: Platforms (ResetGame, Spring-Damper Physics & Capsule Rendering!)
+    // =========================================================================
+    state.activeTabId = 2;
+    int fnReset = makeBlock(state, "cpp.func_void", 40.0f, 30.0f, { "ResetGame", "" });
+    connectInsideSequence(state, fnReset, {
+        makeBlock(state, "cpp.list_clear", 0, 0, { "platforms" }),
+        // Exact starting platforms from Unity scene (100 px = 1 Unity unit!)
+        makeBlock(state, "cpp.custom", 0, 0, { "platforms.push_back(Platform{    0,    0,    0,    0, 560, 0, 0, 0 });" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "platforms.push_back(Platform{  175,  300,  175,  300, 150, 0, 0, 0 });" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "platforms.push_back(Platform{ -175,  550, -175,  550, 150, 0, 0, 0 });" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "platforms.push_back(Platform{  175,  800,  175,  800, 150, 0, 0, 2 });" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "platforms.push_back(Platform{  200, 1050,  200, 1050, 110, 0, 0, 0 });" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "platforms.push_back(Platform{ -175, 1300, -175, 1300, 180, 0, 0, 1 });" }),
+        makeBlock(state, "cpp.compound_assign", 0, 0, { "frogX", "=", "0.0f" }),
+        makeBlock(state, "cpp.compound_assign", 0, 0, { "frogY", "=", "80.0f" }),
+        makeBlock(state, "cpp.compound_assign", 0, 0, { "frogPrevY", "=", "80.0f" }),
+        makeBlock(state, "cpp.compound_assign", 0, 0, { "frogVx", "=", "0.0f" }),
+        makeBlock(state, "cpp.compound_assign", 0, 0, { "frogVy", "=", "0.0f" }),
+        makeBlock(state, "cpp.compound_assign", 0, 0, { "isCrouching", "=", "false" }),
+        makeBlock(state, "cpp.compound_assign", 0, 0, { "crouchTimer", "=", "0.0f" }),
+        makeBlock(state, "cpp.compound_assign", 0, 0, { "camY", "=", "470.0f" }),
+        makeBlock(state, "cpp.compound_assign", 0, 0, { "highestY", "=", "470.0f" }),
+        makeBlock(state, "cpp.compound_assign", 0, 0, { "score", "=", "0" }),
+        makeBlock(state, "cpp.compound_assign", 0, 0, { "paused", "=", "false" })
+    });
+
+    int fnUpdPlats = makeBlock(state, "cpp.func_void", 40.0f, 590.0f, { "UpdatePlatforms", "float dt" });
+    connectInsideSequence(state, fnUpdPlats, {
+        makeBlock(state, "cpp.custom", 0, 0, { "for (int i = 0; i < int(platforms.size()); i++) {" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "  Platform& p = platforms[i];" }),
+        // Exact spring-damper physics (stiffness = 150, damping = 8, mass = 1)
+        makeBlock(state, "cpp.custom", 0, 0, { "  float accel = (-150.0f * (p.y - p.baseY) - 8.0f * p.vy);" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "  p.vy += accel * dt; p.y += p.vy * dt;" }),
+        // Moving oscillation (moveSpeed = 1, moveDistance = 140 px)
+        makeBlock(state, "cpp.custom", 0, 0, { "  if (p.type == 2) { p.phase += dt * 1.4f; p.x = std::clamp(p.baseX + std::sin(p.phase) * 145.0f, -180.0f, 180.0f); }" }),
+        // One-way landing collision (only when falling!)
+        makeBlock(state, "cpp.custom", 0, 0, { "  if (!isCrouching && frogVy <= 10.0f && frogPrevY >= p.y + 8.0f && frogY <= p.y + 18.0f && std::abs(frogX - p.x) <= p.w * 0.5f + 22.0f) {" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "    frogY = p.y + 10.0f; p.vy += frogVy * 0.4f; frogVy = 0.0f;" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "    pendingJump = (p.type == 1) ? 1480.0f : 860.0f;" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "    isCrouching = true; crouchTimer = 0.0f; landedPlat = i;" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "  }" }),
+        // Recycle platforms that scroll below screen (skip bottom ground bar at i == 0!)
+        makeBlock(state, "cpp.custom", 0, 0, { "  if (i > 0 && p.y < camY - 600.0f) {" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "    p.baseX = (float)GetRandomValue(-170, 170); p.x = p.baseX;" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "    p.baseY = camY + 600.0f; p.y = p.baseY; p.vy = 0.0f;" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "    p.w = (float)GetRandomValue(105, 195);" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "    int roll = GetRandomValue(0, 9); p.type = (roll == 0) ? 1 : ((roll <= 2) ? 2 : 0);" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "  }" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "}" })
+    });
+
+    int fnDrawPlats = makeBlock(state, "cpp.func_void", 700.0f, 30.0f, { "DrawPlatforms", "" });
+    connectInsideSequence(state, fnDrawPlats, {
+        makeBlock(state, "cpp.list_foreach", 0, 0, { "p", "platforms" })
+    });
+    int loopDrawId = state.blocks[fnDrawPlats].branches[0].firstChildId;
+    connectInsideSequence(state, loopDrawId, {
+        makeBlock(state, "raylib.var_color", 0, 0, { "pc", "colDefault" }),
+        makeBlock(state, "cpp.custom", 0, 0, { "if (p.type == 1) pc = colBouncy; else if (p.type == 2) pc = colMoving;" }),
+        makeBlock(state, "raylib.draw_capsule", 0, 0, { "233.0f + p.x", "500.0f - (p.y - camY)", "p.w", "22.0f", "pc" })
+    });
+
+    bringStackToFront(state, fnReset);
+    bringStackToFront(state, fnUpdPlats);
+    bringStackToFront(state, fnDrawPlats);
 
     state.activeTabId = 0;
     state.camX = state.tabs[0].camX;

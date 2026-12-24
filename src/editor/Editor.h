@@ -351,6 +351,11 @@ struct EditorState
     std::unordered_map<std::string, float> templateScrollPositions;
     std::unordered_map<std::string, bool>  templateFolderOpenState;
 
+    std::vector<OutdatedPackInfo> outdatedPacks;
+    bool packUpdateModalOpen = false;
+    std::vector<std::string> missingTemplateIds;
+    bool missingPackModalOpen = false;
+
     // --- Docking layout & embedded fonts ---
     bool resetLayoutRequested = true;
     ImFont* uiFont = nullptr; // Fredoka (UI headers, buttons, status bar)
@@ -421,6 +426,11 @@ struct EditorState
     SDL_Mutex* themeDialogMutex = nullptr;
     PendingThemeDialog pendingThemeAction = PendingThemeDialog::None;
     std::string pendingThemePath;
+
+    bool borderlessWindow = false;
+    float dragZoneLeftX = 0.0f;
+    float dragZoneRightX = 0.0f;
+    float dragZoneHeight = 0.0f;
 
     // --- Project Save / Load, Welcome Menu & Window Close Guard ---
     std::string currentProjectPath;

@@ -24,6 +24,41 @@ extern const std::size_t kDefaultEasyRaylibPackJsonSize;
 extern const unsigned char kDefaultVfxPackJson[];
 extern const std::size_t   kDefaultVfxPackJsonSize;
 
+extern const unsigned char kRuntimeWindowH[];
+extern const std::size_t   kRuntimeWindowHSize;
+
+extern const unsigned char kRuntimeVfxH[];
+extern const std::size_t   kRuntimeVfxHSize;
+
+static bool resolveRuntimeHelperContent(const std::string& filename, std::string& outContent)
+{
+	// In dev builds next to CMakeLists.txt, read live straight from runtime_headers/!
+	filesystem::path livePath = findAppRootDir() / "runtime_headers" / fromUtf8(filename.c_str()).filename();
+	std::error_code ec;
+	if (filesystem::is_regular_file(livePath, ec))
+	{
+		std::ifstream in(livePath, std::ios::binary);
+		if (in)
+		{
+			std::ostringstream ss;
+			ss << in.rdbuf();
+			outContent = ss.str();
+			return true;
+		}
+	}
+	if (filename == "cuteeblocks_window.h")
+	{
+		outContent.assign(reinterpret_cast<const char*>(kRuntimeWindowH), kRuntimeWindowHSize);
+		return true;
+	}
+	if (filename == "cuteeblocks_vfx.h")
+	{
+		outContent.assign(reinterpret_cast<const char*>(kRuntimeVfxH), kRuntimeVfxHSize);
+		return true;
+	}
+	return false;
+}
+
 #pragma region Text & Path Helpers
 
 void splitFormatParts(const std::string& format, std::vector<std::string>& outStaticParts)
@@ -389,39 +424,42 @@ static std::vector<SdkSpec> parseRequiredSdks(const json& doc)
 
 static std::vector<HelperFileSpec> parseHelperFiles(const json& doc)
 {
-	std::vector<HelperFileSpec> helpers;
-	if (!doc.contains("helperFiles") || !doc["helperFiles"].is_array())
-		return helpers;
+    std::vector<HelperFileSpec> helpers;
+    if (!doc.contains("helperFiles") || !doc["helperFiles"].is_array())
+        return helpers;
 
-	for (const json& item : doc["helperFiles"])
-	{
-		if (!item.is_object())
-			continue;
+    for (const json& item : doc["helperFiles"])
+    {
+        HelperFileSpec hf;
+        if (item.is_string())
+        {
+            hf.filename = item.get<std::string>();
+            if (resolveRuntimeHelperContent(hf.filename, hf.content))
+                helpers.push_back(std::move(hf));
+            continue;
+        }
+        if (!item.is_object())
+            continue;
 
-		HelperFileSpec hf;
-		hf.filename = item.value("filename", "");
-		if (hf.filename.empty())
-			continue;
+        hf.filename = item.value("filename", "");
+        if (hf.filename.empty())
+            continue;
 
-		if (item.contains("content") && item["content"].is_string())
-		{
-			hf.content = item["content"].get<std::string>();
-		}
-		else if (item.contains("lines") && item["lines"].is_array())
-		{
-			for (const json& line : item["lines"])
-			{
-				if (line.is_string())
-				{
-					hf.content += line.get<std::string>();
-					hf.content.push_back('\n');
-				}
-			}
-		}
+        if (item.contains("content") && item["content"].is_string())
+            hf.content = item["content"].get<std::string>();
+        else if (item.contains("lines") && item["lines"].is_array())
+        {
+            for (const json& line : item["lines"])
+                if (line.is_string()) { hf.content += line.get<std::string>(); hf.content.push_back('\n'); }
+        }
+        else if (!resolveRuntimeHelperContent(hf.filename, hf.content))
+        {
+            continue;
+        }
 
-		helpers.push_back(std::move(hf));
-	}
-	return helpers;
+        helpers.push_back(std::move(hf));
+    }
+    return helpers;
 }
 
 static bool parsePackFromJsonText(const std::string& jsonText, const std::string& sourceLabel,
@@ -756,6 +794,76 @@ PackBuildRequirements gatherPackBuildRequirements(const std::vector<BlockPack>& 
 	}
 
 	return requirements;
+}
+
+static std::string normalizeLineEndings(const std::string& s)
+{
+    std::string out;
+    out.reserve(s.size());
+    for (char ch : s)
+        if (ch != '\r') out.push_back(ch);
+    while (!out.empty() && (out.back() == '\n' || out.back() == ' ' || out.back() == '\t'))
+        out.pop_back();
+    return out;
+}
+
+struct DefaultPackBlob { const char* filename; const unsigned char* bytes; std::size_t size; };
+static std::vector<DefaultPackBlob> getDefaultPackBlobs()
+{
+    return {
+        { "cpp_core.pack.json",    kDefaultCppPackJson,        kDefaultCppPackJsonSize },
+        { "easy_raylib.pack.json", kDefaultEasyRaylibPackJson, kDefaultEasyRaylibPackJsonSize },
+        { "raylib.pack.json",      kDefaultRaylibPackJson,     kDefaultRaylibPackJsonSize },
+        { "vfx.pack.json",         kDefaultVfxPackJson,        kDefaultVfxPackJsonSize }
+    };
+}
+
+std::vector<OutdatedPackInfo> detectOutdatedDefaultPacks()
+{
+    std::vector<OutdatedPackInfo> outdated;
+#ifndef __EMSCRIPTEN__
+    filesystem::path packsDir = preparePacksDir();
+    std::error_code ec;
+    if (!filesystem::is_directory(packsDir, ec))
+        return outdated;
+
+    for (const DefaultPackBlob& blob : getDefaultPackBlobs())
+    {
+        filesystem::path fp = packsDir / blob.filename;
+        if (!filesystem::is_regular_file(fp, ec))
+            continue;
+
+        std::ifstream in(fp, std::ios::binary);
+        if (!in) continue;
+        std::ostringstream ss;
+        ss << in.rdbuf();
+
+        std::string diskNorm = normalizeLineEndings(ss.str());
+        std::string embNorm  = normalizeLineEndings(std::string(reinterpret_cast<const char*>(blob.bytes), blob.size));
+        if (diskNorm != embNorm)
+            outdated.push_back({ blob.filename, toUtf8(fp) });
+    }
+#endif
+    return outdated;
+}
+
+bool overwriteOutdatedDefaultPacks(const std::vector<OutdatedPackInfo>& outdated)
+{
+    bool allOk = true;
+    for (const OutdatedPackInfo& info : outdated)
+    {
+        for (const DefaultPackBlob& blob : getDefaultPackBlobs())
+        {
+            if (info.filename != blob.filename)
+                continue;
+            std::ofstream out(fromUtf8(info.fullPath.c_str()), std::ios::binary);
+            if (!out) { allOk = false; break; }
+            out.write(reinterpret_cast<const char*>(blob.bytes), std::streamsize(blob.size));
+            if (!out) allOk = false;
+            break;
+        }
+    }
+    return allOk;
 }
 
 #pragma endregion

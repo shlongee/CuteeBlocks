@@ -182,6 +182,14 @@ const std::string& getTemplateDisplayFormat(const BlockTemplate& tmplt, EditorMo
 
 std::string loadBlockPacks(std::vector<BlockPack>& outPacks, std::vector<BlockTemplate>& outTemplates);
 
+struct OutdatedPackInfo
+{
+	std::string filename; // e.g. "raylib.pack.json"
+	std::string fullPath;
+};
+std::vector<OutdatedPackInfo> detectOutdatedDefaultPacks();
+bool overwriteOutdatedDefaultPacks(const std::vector<OutdatedPackInfo>& outdated);
+
 const BlockPack* findPackById(const std::vector<BlockPack>& packs, const std::string& packId);
 const BlockTemplate* findTemplateById(const std::vector<BlockTemplate>& templates, const std::string& templateId);
 

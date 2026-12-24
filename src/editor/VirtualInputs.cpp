@@ -827,11 +827,14 @@ static bool drawDropdownContent(FieldPopupState& popup, const FieldSpec& field, 
     float s = ImGui::GetStyle().FontScaleDpi;
 
     static float pickedRgba[4] = { 1.0f, 0.3f, 0.8f, 1.0f };
+    static float originalRgba[4] = { 1.0f, 0.3f, 0.8f, 1.0f };
     bool hasSwatches = std::any_of(field.options.begin(), field.options.end(),
         [](const DropdownOption& o) { return o.hasSwatch; });
 
     if (hasSwatches && openedThisFrame)
     {
+        for (int k = 0; k < 4; k++) originalRgba[k] = pickedRgba[k];
+
         if (!parseColorLiteralRgba(value, pickedRgba))
         {
             for (const DropdownOption& opt : field.options)
@@ -864,10 +867,39 @@ static bool drawDropdownContent(FieldPopupState& popup, const FieldSpec& field, 
         ImGui::SetNextItemWidth(panelW);
         ImGui::ColorPicker4("##CustomRaylibColor", pickedRgba,
             ImGuiColorEditFlags_PickerHueWheel | ImGuiColorEditFlags_AlphaBar |
-            ImGuiColorEditFlags_DisplayRGB | ImGuiColorEditFlags_DisplayHex | ImGuiColorEditFlags_NoSidePreview);
+            ImGuiColorEditFlags_DisplayRGB | ImGuiColorEditFlags_DisplayHex |
+            ImGuiColorEditFlags_NoSidePreview | ImGuiColorEditFlags_NoSmallPreview);
 
         ImGui::PushStyleColor(ImGuiCol_Button, colors.okButton);
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, colors.okButtonHovered);
+
+        {
+            float swH = 26.0f * s;
+            float boxW = (panelW - 26.0f * s) * 0.5f;
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+
+            ImVec2 oldMin = ImGui::GetCursorScreenPos();
+            if (ImGui::InvisibleButton("##OldColorSwatch", ImVec2(boxW, swH)))
+                for (int k = 0; k < 4; k++) pickedRgba[k] = originalRgba[k];
+            bool oldHov = ImGui::IsItemHovered();
+            ImU32 oldCol = ImGui::ColorConvertFloat4ToU32(ImVec4(originalRgba[0], originalRgba[1], originalRgba[2], originalRgba[3]));
+            dl->AddRectFilled(oldMin, ImVec2(oldMin.x + boxW, oldMin.y + swH), oldCol, 4.0f * s);
+            dl->AddRect(oldMin, ImVec2(oldMin.x + boxW, oldMin.y + swH), vec4ToU32(oldHov ? colors.accent : colors.border), 4.0f * s, 0, oldHov ? 1.8f : 1.0f);
+            if (oldHov) ImGui::SetTooltip("Original color (click to reset)");
+
+            ImGui::SameLine(0.0f, 4.0f * s);
+            ImVec2 midPos = ImGui::GetCursorScreenPos();
+            ImGui::Dummy(ImVec2(18.0f * s, swH));
+            dl->AddText(ImVec2(midPos.x + 4.0f * s, midPos.y + (swH - ImGui::GetTextLineHeight()) * 0.5f), vec4ToU32(colors.textDisabled), "->");
+
+            ImGui::SameLine(0.0f, 4.0f * s);
+            ImVec2 newMin = ImGui::GetCursorScreenPos();
+            ImGui::Dummy(ImVec2(boxW, swH));
+            ImU32 newCol = ImGui::ColorConvertFloat4ToU32(ImVec4(pickedRgba[0], pickedRgba[1], pickedRgba[2], pickedRgba[3]));
+            dl->AddRectFilled(newMin, ImVec2(newMin.x + boxW, newMin.y + swH), newCol, 4.0f * s);
+            dl->AddRect(newMin, ImVec2(newMin.x + boxW, newMin.y + swH), vec4ToU32(colors.border), 4.0f * s, 0, 1.0f);
+        }
+
         if (ImGui::Button(str.applyColor, ImVec2(panelW, 28.0f * s)))
         {
             replaceAllText(popup, value, formatRaylibColorLiteral(pickedRgba), maxUndoSteps, outValueEdited);

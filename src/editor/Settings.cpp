@@ -94,6 +94,7 @@ void loadAppSettings(EditorState& state)
     state.firstLaunchDone = false;
     state.activeSavedThemePath.clear();
     state.activeSavedThemeModified = false;
+    state.borderlessWindow = false;
 
     filesystem::path settingsPath = findAppRootDir() / "settings.json";
     std::error_code ec;
@@ -125,6 +126,7 @@ void loadAppSettings(EditorState& state)
         state.lastProjectPath    = doc.value("lastProjectPath", std::string(""));
         state.languageId         = doc.value("languageId", state.languageId);
         state.firstLaunchDone    = doc.value("firstLaunchDone", state.firstLaunchDone);
+        state.borderlessWindow   = doc.value("borderlessWindow", state.borderlessWindow);
 
         if (doc.contains("windowW") && doc.contains("windowH"))
         {
@@ -187,6 +189,7 @@ bool saveAppSettings(const EditorState& state)
     doc["activeSavedThemePath"] = state.activeSavedThemePath;
     doc["languageId"]           = state.languageId;
     doc["firstLaunchDone"]      = state.firstLaunchDone;
+    doc["borderlessWindow"]     = state.borderlessWindow;
 
     if (state.hasSavedWindowPlacement)
     {

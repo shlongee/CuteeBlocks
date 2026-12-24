@@ -12,6 +12,7 @@ enum class PendingUnsavedAction
     NewProject,
     OpenProject,
     LoadStarter,
+    LoadNoodleJump,
     StartTutorial,
     QuitApp
 };
@@ -29,6 +30,7 @@ bool loadProjectFromFile(EditorState& state, const std::string& filePath);
 // Starts a blank canvas with 1 "On launch" Hat block, or loads the Catch the Coin! starter game
 void createNewBlankProject(EditorState& state);
 void loadStarterMiniGameProject(EditorState& state);
+void loadNoodleJumpExampleProject(EditorState& state);
 
 // Runs an action right away if clean, or opens the "Save changes?" modal if unsaved changes exist
 void requestProjectAction(EditorState& state, PendingUnsavedAction action);
