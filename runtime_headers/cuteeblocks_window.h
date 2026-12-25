@@ -1,53 +1,60 @@
-// cuteeblocks_window.h : Auto-injected by CuteeBlocks! (HDR VirtualScreen, F11, Shake & Helpers)
+// cuteeblocks_window.h : Auto-injected by CuteeBlocks! (HDR VirtualScreen, F11 fullscreen, shake & font/sprite helpers)
+// Note: wraps InitWindow, CloseWindow, WindowShouldClose, GetMouseX/Y & GetMousePosition via macros for clean generated C++.
 #pragma once
+
 #include <raylib.h>
 #include <rlgl.h>
+#include <cmath>
+#include <vector>
 
-static int gCuteWinW = 800;
-static int gCuteWinH = 450;
-static Color gCuteEasyBg = RAYWHITE;
+static int   gCuteWindowWidth = 800;
+static int   gCuteWindowHeight = 450;
+static Color gCuteEasyBackground = RAYWHITE;
 
-typedef void (*CutePostProcessFn)(RenderTexture2D src, RenderTexture2D emissive, Rectangle dst);
-typedef void (*CuteCleanupFn)();
-static CutePostProcessFn gCutePostProcessFn = nullptr;
-static CuteCleanupFn gCuteVfxCleanupFn = nullptr;
-static float gCuteShakeMag = 0.0f;
+typedef void (*CutePostProcessFunction)(RenderTexture2D sceneTarget, RenderTexture2D emissiveTarget, Rectangle destination);
+typedef void (*CuteCleanupFunction)();
+
+static CutePostProcessFunction gCutePostProcessFn = nullptr;
+static CuteCleanupFunction     gCuteVfxCleanupFn = nullptr;
+static float                   gCuteShakeMagnitude = 0.0f;
+static bool                    gCuteLoggedLdrFallback = false;
 
 static inline void CuteAddScreenShake(float amount)
 {
-    if (amount > gCuteShakeMag)
-        gCuteShakeMag = amount;
+    if (amount > gCuteShakeMagnitude)
+        gCuteShakeMagnitude = amount;
 }
 
 struct CuteVirtualCanvas
 {
-    RenderTexture2D rt = {};
-    RenderTexture2D emissiveRt = {};
-    int width = 0;
-    int height = 0;
-    Rectangle dst = { 0.0f, 0.0f, 0.0f, 0.0f };
-    float scale = 1.0f;
-    bool active = false;
-    bool isHdr = false;
-    bool hasEmissiveThisFrame = false;
+    RenderTexture2D sceneTarget = {};
+    RenderTexture2D emissiveTarget = {};
+    int             width = 0;
+    int             height = 0;
+    Rectangle       destination = { 0.0f, 0.0f, 0.0f, 0.0f };
+    float           scale = 1.0f;
+    bool            active = false;
+    bool            isHdr = false;
+    bool            hasEmissiveThisFrame = false;
 };
+
 static CuteVirtualCanvas gCuteCanvas = {};
 
-static inline RenderTexture2D CuteLoadHdrOrLdrRT(int w, int h, bool& outIsHdr)
+static inline RenderTexture2D CuteLoadHdrOrLdrRenderTarget(int width, int height, bool& outIsHdr)
 {
     RenderTexture2D target = { 0 };
     target.id = rlLoadFramebuffer();
     if (target.id > 0)
     {
         rlEnableFramebuffer(target.id);
-        target.texture.id = rlLoadTexture(nullptr, w, h, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, 1);
+        target.texture.id = rlLoadTexture(nullptr, width, height, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, 1);
         if (target.texture.id != 0)
         {
-            target.texture.width = w;
-            target.texture.height = h;
+            target.texture.width   = width;
+            target.texture.height  = height;
             target.texture.mipmaps = 1;
-            target.texture.format = PIXELFORMAT_UNCOMPRESSED_R16G16B16A16;
-            target.depth.id = rlLoadTextureDepth(w, h, true);
+            target.texture.format  = PIXELFORMAT_UNCOMPRESSED_R16G16B16A16;
+            target.depth.id        = rlLoadTextureDepth(width, height, true);
             rlFramebufferAttach(target.id, target.texture.id, RL_ATTACHMENT_COLOR_CHANNEL0, RL_ATTACHMENT_TEXTURE2D, 0);
             rlFramebufferAttach(target.id, target.depth.id, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_RENDERBUFFER, 0);
             if (rlFramebufferComplete(target.id))
@@ -62,61 +69,72 @@ static inline RenderTexture2D CuteLoadHdrOrLdrRT(int w, int h, bool& outIsHdr)
         rlDisableFramebuffer();
         rlUnloadFramebuffer(target.id);
     }
+
+    if (!gCuteLoggedLdrFallback)
+    {
+        gCuteLoggedLdrFallback = true;
+        TraceLog(LOG_WARNING, "CuteeBlocks VFX: RGBA16F HDR framebuffer unavailable on this device; falling back to 8-bit LDR.");
+    }
     outIsHdr = false;
-    return LoadRenderTexture(w, h);
+    return LoadRenderTexture(width, height);
 }
 
-static inline void CuteInitVirtualCanvas(int w, int h)
+static inline void CuteInitVirtualCanvas(int width, int height)
 {
-    if (w <= 0 || h <= 0)
+    if (width <= 0 || height <= 0)
         return;
-    if (gCuteCanvas.rt.id != 0 && gCuteCanvas.width == w && gCuteCanvas.height == h)
+    if (gCuteCanvas.sceneTarget.id != 0 && gCuteCanvas.width == width && gCuteCanvas.height == height)
         return;
 
-    if (gCuteCanvas.rt.id != 0)         UnloadRenderTexture(gCuteCanvas.rt);
-    if (gCuteCanvas.emissiveRt.id != 0) UnloadRenderTexture(gCuteCanvas.emissiveRt);
+    if (gCuteCanvas.sceneTarget.id != 0)    UnloadRenderTexture(gCuteCanvas.sceneTarget);
+    if (gCuteCanvas.emissiveTarget.id != 0) UnloadRenderTexture(gCuteCanvas.emissiveTarget);
 
-    bool hdrA = false, hdrB = false;
-    gCuteCanvas.rt = CuteLoadHdrOrLdrRT(w, h, hdrA);
-    gCuteCanvas.emissiveRt = CuteLoadHdrOrLdrRT(w, h, hdrB);
-    gCuteCanvas.isHdr = hdrA && hdrB;
+    bool sceneIsHdr = false;
+    bool emissiveIsHdr = false;
+    gCuteCanvas.sceneTarget    = CuteLoadHdrOrLdrRenderTarget(width, height, sceneIsHdr);
+    gCuteCanvas.emissiveTarget = CuteLoadHdrOrLdrRenderTarget(width, height, emissiveIsHdr);
+    gCuteCanvas.isHdr          = sceneIsHdr && emissiveIsHdr;
 
-    SetTextureFilter(gCuteCanvas.rt.texture, TEXTURE_FILTER_BILINEAR);
-    SetTextureFilter(gCuteCanvas.emissiveRt.texture, TEXTURE_FILTER_BILINEAR);
-    SetTextureWrap(gCuteCanvas.rt.texture, TEXTURE_WRAP_CLAMP);
-    SetTextureWrap(gCuteCanvas.emissiveRt.texture, TEXTURE_WRAP_CLAMP);
+    SetTextureFilter(gCuteCanvas.sceneTarget.texture, TEXTURE_FILTER_BILINEAR);
+    SetTextureFilter(gCuteCanvas.emissiveTarget.texture, TEXTURE_FILTER_BILINEAR);
+    SetTextureWrap(gCuteCanvas.sceneTarget.texture, TEXTURE_WRAP_CLAMP);
+    SetTextureWrap(gCuteCanvas.emissiveTarget.texture, TEXTURE_WRAP_CLAMP);
 
-    gCuteCanvas.width = w;
-    gCuteCanvas.height = h;
+    gCuteCanvas.width  = width;
+    gCuteCanvas.height = height;
 }
 
 static inline void CuteUpdateVirtualCanvasRect()
 {
-    float sw = (float)GetScreenWidth();
-    float sh = (float)GetScreenHeight();
-    float vw = (float)(gCuteCanvas.width > 0 ? gCuteCanvas.width : 800);
-    float vh = (float)(gCuteCanvas.height > 0 ? gCuteCanvas.height : 450);
-    float scale = (sw / vw < sh / vh) ? (sw / vw) : (sh / vh);
+    float screenWidth   = float(GetScreenWidth());
+    float screenHeight  = float(GetScreenHeight());
+    float virtualWidth  = float(gCuteCanvas.width > 0 ? gCuteCanvas.width : 800);
+    float virtualHeight = float(gCuteCanvas.height > 0 ? gCuteCanvas.height : 450);
+
+    float scale = (screenWidth / virtualWidth < screenHeight / virtualHeight)
+        ? (screenWidth / virtualWidth)
+        : (screenHeight / virtualHeight);
     if (scale < 0.01f)
         scale = 0.01f;
-    float dw = vw * scale;
-    float dh = vh * scale;
-    gCuteCanvas.scale = scale;
-    gCuteCanvas.dst = Rectangle{ (sw - dw) * 0.5f, (sh - dh) * 0.5f, dw, dh };
+
+    float drawWidth  = virtualWidth * scale;
+    float drawHeight = virtualHeight * scale;
+    gCuteCanvas.scale       = scale;
+    gCuteCanvas.destination = Rectangle{ (screenWidth - drawWidth) * 0.5f, (screenHeight - drawHeight) * 0.5f, drawWidth, drawHeight };
 }
 
-static inline void CuteBeginVirtualScreen(int w, int h)
+static inline void CuteBeginVirtualScreen(int width, int height)
 {
-    CuteInitVirtualCanvas(w, h);
+    CuteInitVirtualCanvas(width, height);
     CuteUpdateVirtualCanvasRect();
     gCuteCanvas.hasEmissiveThisFrame = false;
 
-    BeginTextureMode(gCuteCanvas.emissiveRt);
+    BeginTextureMode(gCuteCanvas.emissiveTarget);
     ClearBackground(BLANK);
     EndTextureMode();
 
     gCuteCanvas.active = true;
-    BeginTextureMode(gCuteCanvas.rt);
+    BeginTextureMode(gCuteCanvas.sceneTarget);
 }
 
 static inline void CuteEndVirtualScreen()
@@ -126,27 +144,38 @@ static inline void CuteEndVirtualScreen()
     EndTextureMode();
     gCuteCanvas.active = false;
 
-    float sx = 0.0f, sy = 0.0f;
-    if (gCuteShakeMag > 0.05f)
+    float shakeX = 0.0f;
+    float shakeY = 0.0f;
+    if (gCuteShakeMagnitude > 0.05f)
     {
-        sx = ((float)GetRandomValue(-100, 100) / 100.0f) * gCuteShakeMag * gCuteCanvas.scale;
-        sy = ((float)GetRandomValue(-100, 100) / 100.0f) * gCuteShakeMag * gCuteCanvas.scale;
-        gCuteShakeMag *= 0.86f;
-        if (gCuteShakeMag <= 0.05f)
-            gCuteShakeMag = 0.0f;
+        float deltaTime = GetFrameTime();
+        if (deltaTime < 0.0f) deltaTime = 0.0f;
+        if (deltaTime > 0.1f) deltaTime = 0.1f;
+
+        shakeX = (float(GetRandomValue(-100, 100)) / 100.0f) * gCuteShakeMagnitude * gCuteCanvas.scale;
+        shakeY = (float(GetRandomValue(-100, 100)) / 100.0f) * gCuteShakeMagnitude * gCuteCanvas.scale;
+        gCuteShakeMagnitude *= std::pow(0.86f, deltaTime * 60.0f);
+        if (gCuteShakeMagnitude <= 0.05f)
+            gCuteShakeMagnitude = 0.0f;
     }
 
-    Rectangle finalDst = { gCuteCanvas.dst.x + sx, gCuteCanvas.dst.y + sy, gCuteCanvas.dst.width, gCuteCanvas.dst.height };
+    Rectangle finalDestination = {
+        gCuteCanvas.destination.x + shakeX,
+        gCuteCanvas.destination.y + shakeY,
+        gCuteCanvas.destination.width,
+        gCuteCanvas.destination.height
+    };
+
     if (gCutePostProcessFn)
     {
-        gCutePostProcessFn(gCuteCanvas.rt, gCuteCanvas.emissiveRt, finalDst);
+        gCutePostProcessFn(gCuteCanvas.sceneTarget, gCuteCanvas.emissiveTarget, finalDestination);
     }
     else
     {
         BeginDrawing();
         ClearBackground(BLACK);
-        Rectangle src = { 0.0f, 0.0f, (float)gCuteCanvas.rt.texture.width, -(float)gCuteCanvas.rt.texture.height };
-        DrawTexturePro(gCuteCanvas.rt.texture, src, finalDst, Vector2{ 0.0f, 0.0f }, 0.0f, WHITE);
+        Rectangle sourceRect = { 0.0f, 0.0f, float(gCuteCanvas.sceneTarget.texture.width), -float(gCuteCanvas.sceneTarget.texture.height) };
+        DrawTexturePro(gCuteCanvas.sceneTarget.texture, sourceRect, finalDestination, Vector2{ 0.0f, 0.0f }, 0.0f, WHITE);
         EndDrawing();
     }
 }
@@ -155,44 +184,51 @@ static inline void CuteCloseVirtualCanvas()
 {
     if (gCuteVfxCleanupFn)
         gCuteVfxCleanupFn();
-    if (gCuteCanvas.rt.id != 0) { UnloadRenderTexture(gCuteCanvas.rt);         gCuteCanvas.rt.id = 0; }
-    if (gCuteCanvas.emissiveRt.id != 0) { UnloadRenderTexture(gCuteCanvas.emissiveRt); gCuteCanvas.emissiveRt.id = 0; }
+    if (gCuteCanvas.sceneTarget.id != 0)    { UnloadRenderTexture(gCuteCanvas.sceneTarget);    gCuteCanvas.sceneTarget.id = 0; }
+    if (gCuteCanvas.emissiveTarget.id != 0) { UnloadRenderTexture(gCuteCanvas.emissiveTarget); gCuteCanvas.emissiveTarget.id = 0; }
     gCuteCanvas.active = false;
 }
 
-static inline void cuteInitWindow(int w, int h, const char* title)
+static inline void cuteInitWindow(int width, int height, const char* title)
 {
-    gCuteWinW = w;
-    gCuteWinH = h;
+    gCuteWindowWidth  = width;
+    gCuteWindowHeight = height;
     SetConfigFlags(FLAG_WINDOW_RESIZABLE);
-    InitWindow(w, h, title);
+    InitWindow(width, height, title);
 }
+
 static inline void cuteCloseWindow()
 {
     CuteCloseVirtualCanvas();
     CloseWindow();
 }
+
 static inline bool cuteWindowShouldClose()
 {
     if (IsKeyPressed(KEY_F11) || (IsKeyPressed(KEY_ENTER) && (IsKeyDown(KEY_LEFT_ALT) || IsKeyDown(KEY_RIGHT_ALT))))
         ToggleBorderlessWindowed();
     return WindowShouldClose();
 }
+
 static inline int cuteGetMouseX()
 {
-    if (gCuteCanvas.rt.id == 0) return GetMouseX();
+    if (gCuteCanvas.sceneTarget.id == 0)
+        return GetMouseX();
     CuteUpdateVirtualCanvasRect();
-    return (int)((GetMouseX() - gCuteCanvas.dst.x) / gCuteCanvas.scale);
+    return int((GetMouseX() - gCuteCanvas.destination.x) / gCuteCanvas.scale);
 }
+
 static inline int cuteGetMouseY()
 {
-    if (gCuteCanvas.rt.id == 0) return GetMouseY();
+    if (gCuteCanvas.sceneTarget.id == 0)
+        return GetMouseY();
     CuteUpdateVirtualCanvasRect();
-    return (int)((GetMouseY() - gCuteCanvas.dst.y) / gCuteCanvas.scale);
+    return int((GetMouseY() - gCuteCanvas.destination.y) / gCuteCanvas.scale);
 }
+
 static inline Vector2 cuteGetMousePosition()
 {
-    return Vector2{ (float)cuteGetMouseX(), (float)cuteGetMouseY() };
+    return Vector2{ float(cuteGetMouseX()), float(cuteGetMouseY()) };
 }
 
 #define InitWindow        cuteInitWindow
@@ -202,80 +238,69 @@ static inline Vector2 cuteGetMousePosition()
 #define GetMouseY         cuteGetMouseY
 #define GetMousePosition  cuteGetMousePosition
 
-static inline void CuteStartEasyWindow(int w, int h, const char* title, Color bg)
+static inline void CuteStartEasyWindow(int width, int height, const char* title, Color backgroundColor)
 {
-    gCuteEasyBg = bg;
-    InitWindow(w, h, title);
+    gCuteEasyBackground = backgroundColor;
+    InitWindow(width, height, title);
     SetTargetFPS(60);
-    CuteInitVirtualCanvas(w, h);
+    CuteInitVirtualCanvas(width, height);
 }
 
 static inline void CuteBeginEasyFrame()
 {
-    CuteBeginVirtualScreen(gCuteWinW, gCuteWinH);
-    ClearBackground(gCuteEasyBg);
+    CuteBeginVirtualScreen(gCuteWindowWidth, gCuteWindowHeight);
+    ClearBackground(gCuteEasyBackground);
 }
 
-static inline void CuteDrawTextureFlip(Texture2D tex, float x, float y, float scale, bool flipX, Color tint)
+static inline void CuteDrawTextureFlip(Texture2D texture, float centerX, float centerY, float scale, bool flipX, Color tint)
 {
-    float drawW = (float)tex.width * scale;
-    float drawH = (float)tex.height * scale;
-    Rectangle src = { 0.0f, 0.0f, flipX ? -(float)tex.width : (float)tex.width, (float)tex.height };
-    Rectangle dst = { x, y, drawW, drawH };
-    Vector2 origin = { drawW * 0.5f, drawH * 0.5f };
-    DrawTexturePro(tex, src, dst, origin, 0.0f, tint);
+    float drawWidth  = float(texture.width) * scale;
+    float drawHeight = float(texture.height) * scale;
+    Rectangle source = { 0.0f, 0.0f, flipX ? -float(texture.width) : float(texture.width), float(texture.height) };
+    Rectangle target = { centerX, centerY, drawWidth, drawHeight };
+    DrawTexturePro(texture, source, target, Vector2{ drawWidth * 0.5f, drawHeight * 0.5f }, 0.0f, tint);
 }
 
-static inline void CuteDrawTextureFeetRot(Texture2D tex, float footX, float footY, float scale, float rotDeg, bool flipX, Color tint)
+static inline void CuteDrawTextureFeetRot(Texture2D texture, float footX, float footY,
+    float scale, float rotationDegrees, bool flipX, Color tint)
 {
-    float drawW = (float)tex.width * scale;
-    float drawH = (float)tex.height * scale;
-    Rectangle src = { 0.0f, 0.0f, flipX ? -(float)tex.width : (float)tex.width, (float)tex.height };
-    Rectangle dst = { footX, footY, drawW, drawH };
-    Vector2 origin = { drawW * 0.5f, drawH }; // Bottom-center feet pivot!
-    DrawTexturePro(tex, src, dst, origin, rotDeg, tint);
+    float drawWidth  = float(texture.width) * scale;
+    float drawHeight = float(texture.height) * scale;
+    Rectangle source = { 0.0f, 0.0f, flipX ? -float(texture.width) : float(texture.width), float(texture.height) };
+    Rectangle target = { footX, footY, drawWidth, drawHeight };
+    DrawTexturePro(texture, source, target, Vector2{ drawWidth * 0.5f, drawHeight }, rotationDegrees, tint);
 }
 
 static inline Font CuteLoadFontUnicode(const char* path, int fontSize)
 {
-    int codepoints[380];
-    int n = 0;
-    for (int c = 32; c <= 126; c++)         codepoints[n++] = c;
-    for (int c = 0x0400; c <= 0x04FF; c++)  codepoints[n++] = c;
+    std::vector<int> codepoints;
+    codepoints.reserve(380);
+    for (int ch = 32; ch <= 126; ch++)         codepoints.push_back(ch);
+    for (int ch = 0x0400; ch <= 0x04FF; ch++)  codepoints.push_back(ch);
     const int extra[] = { 0x00A0, 0x00AB, 0x00B0, 0x00BB, 0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2026, 0x2116 };
-    for (int c : extra)                     codepoints[n++] = c;
-    Font f = LoadFontEx(path, fontSize, codepoints, n);
-    SetTextureFilter(f.texture, TEXTURE_FILTER_BILINEAR);
-    return f;
+    for (int ch : extra)                       codepoints.push_back(ch);
+
+    Font font = LoadFontEx(path, fontSize, codepoints.data(), int(codepoints.size()));
+    SetTextureFilter(font.texture, TEXTURE_FILTER_BILINEAR);
+    return font;
 }
 
-static inline float CuteSign(float x) { return (x < 0.0f) ? -1.0f : 1.0f; }
-
-static inline float CuteMoveTowards(float current, float target, float maxDelta)
+static inline void CuteDrawCapsule(float centerX, float centerY, float width, float height, Color color)
 {
-    if (target > current) return (current + maxDelta > target) ? target : (current + maxDelta);
-    if (target < current) return (current - maxDelta < target) ? target : (current - maxDelta);
-    return target;
+    float radius = height * 0.5f;
+    if (width <= height)
+    {
+        DrawCircleV(Vector2{ centerX, centerY }, radius, color);
+        return;
+    }
+    DrawRectangleRec(Rectangle{ centerX - (width * 0.5f - radius), centerY - radius, width - height, height }, color);
+    DrawCircleV(Vector2{ centerX - (width * 0.5f - radius), centerY }, radius, color);
+    DrawCircleV(Vector2{ centerX + (width * 0.5f - radius), centerY }, radius, color);
 }
 
-static inline void CuteDrawRoundedRectPivot(float cx, float cy, float w, float h, float roundness, float angleDeg, Color color)
+static inline void CuteDrawTextCentered(Font font, const char* text, float centerX, float posY,
+    float fontSize, float spacing, Color tint)
 {
-    // Draws a capsule/rounded platform centered at (cx, cy) with optional rotation!
-    (void)angleDeg;
-    DrawRectangleRounded(Rectangle{ cx - w * 0.5f, cy - h * 0.5f, w, h }, roundness, 12, color);
-}
-
-static inline void CuteDrawCapsule(float cx, float cy, float w, float h, Color color)
-{
-    float r = h * 0.5f;
-    if (w <= h) { DrawCircleV(Vector2{ cx, cy }, r, color); return; }
-    DrawRectangleRec(Rectangle{ cx - (w * 0.5f - r), cy - r, w - h, h }, color);
-    DrawCircleV(Vector2{ cx - (w * 0.5f - r), cy }, r, color);
-    DrawCircleV(Vector2{ cx + (w * 0.5f - r), cy }, r, color);
-}
-
-static inline void CuteDrawTextCentered(Font font, const char* text, float centerX, float y, float fontSize, float spacing, Color tint)
-{
-    Vector2 sz = MeasureTextEx(font, text, fontSize, spacing);
-    DrawTextEx(font, text, Vector2{ centerX - sz.x * 0.5f, y }, fontSize, spacing, tint);
+    Vector2 size = MeasureTextEx(font, text, fontSize, spacing);
+    DrawTextEx(font, text, Vector2{ centerX - size.x * 0.5f, posY }, fontSize, spacing, tint);
 }

@@ -1,4 +1,5 @@
-// Localization.cpp : Discovers, parses & serves community-translatable languages/*.json files
+// Localization.cpp : Discovers, parses, updates & serves community-translatable languages/*.json files
+
 #include "Localization.h"
 #include "CuteeUtils.h"
 #include "Editor.h"
@@ -9,6 +10,7 @@
 #include <fstream>
 #include <nlohmann/json.hpp>
 #include <sstream>
+#include <unordered_set>
 
 namespace filesystem = std::filesystem;
 using json = nlohmann::json;
@@ -19,19 +21,49 @@ extern const std::size_t   kDefaultLangEnJsonSize;
 extern const unsigned char kDefaultLangRuJson[];
 extern const std::size_t   kDefaultLangRuJsonSize;
 
+#pragma region Internal Helpers
+
+struct DefaultLanguageBlob
+{
+    const char*          filename;
+    const unsigned char* bytes;
+    std::size_t          size;
+};
+
+static std::vector<DefaultLanguageBlob> getDefaultLanguageBlobs()
+{
+    return {
+        { "en.json", kDefaultLangEnJson, kDefaultLangEnJsonSize },
+        { "ru.json", kDefaultLangRuJson, kDefaultLangRuJsonSize }
+    };
+}
+
+static std::string normalizeTextForCompare(const std::string& text)
+{
+    std::string normalized;
+    normalized.reserve(text.size());
+    for (char ch : text)
+    {
+        if (ch != '\r')
+            normalized.push_back(ch);
+    }
+    while (!normalized.empty() && (normalized.back() == '\n' || normalized.back() == ' ' || normalized.back() == '\t'))
+        normalized.pop_back();
+    return normalized;
+}
+
 static filesystem::path prepareLanguagesDir()
 {
-    std::error_code ec;
-    filesystem::path rootDir = findAppRootDir();
-    filesystem::path langDir = rootDir / "languages";
+    std::error_code errorCode;
+    filesystem::path languagesDir = findAppRootDir() / "languages";
 
 #ifndef __EMSCRIPTEN__
     bool hasAnyJson = false;
-    if (filesystem::is_directory(langDir, ec))
+    if (filesystem::is_directory(languagesDir, errorCode))
     {
-        for (const auto& entry : filesystem::directory_iterator(langDir, ec))
+        for (const auto& entry : filesystem::directory_iterator(languagesDir, errorCode))
         {
-            if (entry.is_regular_file(ec) && entry.path().extension() == ".json")
+            if (entry.is_regular_file(errorCode) && entry.path().extension() == ".json")
             {
                 hasAnyJson = true;
                 break;
@@ -41,194 +73,276 @@ static filesystem::path prepareLanguagesDir()
 
     if (!hasAnyJson)
     {
-        filesystem::create_directories(langDir, ec);
-        if (!ec)
+        filesystem::create_directories(languagesDir, errorCode);
+        if (!errorCode)
         {
-            auto writeDefault = [&](const char* filename, const unsigned char* bytes, std::size_t size) {
-                std::ofstream out(langDir / filename, std::ios::binary);
-                if (out)
-                    out.write(reinterpret_cast<const char*>(bytes), std::streamsize(size));
-                };
-            writeDefault("en.json", kDefaultLangEnJson, kDefaultLangEnJsonSize);
-            writeDefault("ru.json", kDefaultLangRuJson, kDefaultLangRuJsonSize);
+            for (const DefaultLanguageBlob& blob : getDefaultLanguageBlobs())
+            {
+                std::ofstream output(languagesDir / blob.filename, std::ios::binary);
+                if (output)
+                    output.write(reinterpret_cast<const char*>(blob.bytes), std::streamsize(blob.size));
+            }
         }
     }
 #endif
-    return langDir;
+    return languagesDir;
 }
 
-static void parseStringMap(const json& doc, const char* key, std::unordered_map<std::string, std::string>& outMap)
+static void parseStringMap(const json& document, const char* key, std::unordered_map<std::string, std::string>& outMap)
 {
-    if (!doc.contains(key) || !doc[key].is_object())
+    if (!document.contains(key) || !document[key].is_object())
         return;
-    for (auto it = doc[key].begin(); it != doc[key].end(); ++it)
+
+    for (auto iterator = document[key].begin(); iterator != document[key].end(); ++iterator)
     {
-        if (it.value().is_string())
-            outMap[it.key()] = it.value().get<std::string>();
+        if (iterator.value().is_string())
+            outMap[iterator.key()] = iterator.value().get<std::string>();
     }
 }
 
 static bool parseLanguageJson(const std::string& jsonText, const std::string& sourceLabel,
-    LanguagePack& outLang, std::string& outError)
+    LanguagePack& outLanguage, std::string& outError)
 {
     try
     {
-        json doc = json::parse(jsonText);
-        if (!doc.is_object())
+        json document = json::parse(jsonText);
+        if (!document.is_object())
         {
             outError = sourceLabel + ": root JSON must be an object";
             return false;
         }
 
-        outLang = LanguagePack{};
-        outLang.id = doc.value("id", "");
-        outLang.name = doc.value("name", outLang.id);
-        outLang.order = doc.value("order", 100);
-        if (outLang.id.empty())
+        outLanguage       = LanguagePack{};
+        outLanguage.id    = document.value("id", "");
+        outLanguage.name  = document.value("name", outLanguage.id);
+        outLanguage.order = document.value("order", 100);
+        if (outLanguage.id.empty())
         {
             outError = sourceLabel + ": missing 'id'";
             return false;
         }
 
-        if (doc.contains("osLocalePrefixes") && doc["osLocalePrefixes"].is_array())
+        if (document.contains("osLocalePrefixes") && document["osLocalePrefixes"].is_array())
         {
-            for (const json& p : doc["osLocalePrefixes"])
+            for (const json& prefix : document["osLocalePrefixes"])
             {
-                if (p.is_string())
-                    outLang.osLocalePrefixes.push_back(p.get<std::string>());
+                if (prefix.is_string())
+                    outLanguage.osLocalePrefixes.push_back(prefix.get<std::string>());
             }
         }
 
-        parseStringMap(doc, "ui", outLang.ui);
-        parseStringMap(doc, "packs", outLang.packs);
-        parseStringMap(doc, "categories", outLang.categories);
-        parseStringMap(doc, "starter", outLang.starter);
+        parseStringMap(document, "ui", outLanguage.ui);
+        parseStringMap(document, "packs", outLanguage.packs);
+        parseStringMap(document, "categories", outLanguage.categories);
+        parseStringMap(document, "starter", outLanguage.starter);
 
-        if (doc.contains("blocks") && doc["blocks"].is_object())
+        if (document.contains("blocks") && document["blocks"].is_object())
         {
-            for (auto it = doc["blocks"].begin(); it != doc["blocks"].end(); ++it)
+            for (auto iterator = document["blocks"].begin(); iterator != document["blocks"].end(); ++iterator)
             {
-                if (!it.value().is_object()) continue;
-                LocalizedBlockText bt;
-                bt.easyFormat = it.value().value("easyFormat", "");
-                bt.info = it.value().value("info", "");
-                if (it.value().contains("fields") && it.value()["fields"].is_array())
+                if (!iterator.value().is_object())
+                    continue;
+                LocalizedBlockText blockText;
+                blockText.easyFormat = iterator.value().value("easyFormat", "");
+                blockText.info       = iterator.value().value("info", "");
+                if (iterator.value().contains("fields") && iterator.value()["fields"].is_array())
                 {
-                    for (const json& f : it.value()["fields"])
-                        if (f.is_string()) bt.fieldLabels.push_back(f.get<std::string>());
+                    for (const json& fieldLabel : iterator.value()["fields"])
+                    {
+                        if (fieldLabel.is_string())
+                            blockText.fieldLabels.push_back(fieldLabel.get<std::string>());
+                    }
                 }
-                if (it.value().contains("defaultArguments") && it.value()["defaultArguments"].is_array())
+                if (iterator.value().contains("defaultArguments") && iterator.value()["defaultArguments"].is_array())
                 {
-                    for (const json& a : it.value()["defaultArguments"])
-                        if (a.is_string()) bt.defaultArguments.push_back(a.get<std::string>());
+                    for (const json& argument : iterator.value()["defaultArguments"])
+                    {
+                        if (argument.is_string())
+                            blockText.defaultArguments.push_back(argument.get<std::string>());
+                    }
                 }
-                outLang.blocks[it.key()] = std::move(bt);
+                outLanguage.blocks[iterator.key()] = std::move(blockText);
             }
         }
 
-        if (doc.contains("tutorials") && doc["tutorials"].is_object())
+        if (document.contains("tutorials") && document["tutorials"].is_object())
         {
-            for (auto it = doc["tutorials"].begin(); it != doc["tutorials"].end(); ++it)
+            for (auto iterator = document["tutorials"].begin(); iterator != document["tutorials"].end(); ++iterator)
             {
-                if (!it.value().is_array()) continue;
+                if (!iterator.value().is_array())
+                    continue;
                 std::vector<LocalizedTutorialStep> steps;
-                for (const json& s : it.value())
+                for (const json& stepObject : iterator.value())
                 {
-                    if (!s.is_object()) continue;
-                    steps.push_back({ s.value("title", ""), s.value("body", "") });
+                    if (!stepObject.is_object())
+                        continue;
+                    steps.push_back({ stepObject.value("title", ""), stepObject.value("body", "") });
                 }
-                outLang.tutorials[it.key()] = std::move(steps);
+                outLanguage.tutorials[iterator.key()] = std::move(steps);
             }
         }
 
         return true;
     }
-    catch (const std::exception& ex)
+    catch (const std::exception& error)
     {
-        outError = sourceLabel + ": " + ex.what();
+        outError = sourceLabel + ": " + error.what();
         return false;
     }
 }
+
+#pragma endregion
+
+#pragma region Public API
 
 std::string loadLanguagePacks(std::vector<LanguagePack>& outLanguages)
 {
     outLanguages.clear();
     std::string warning;
-    filesystem::path langDir = prepareLanguagesDir();
-    std::error_code ec;
+    std::unordered_set<std::string> seenIds;
+    filesystem::path languagesDir = prepareLanguagesDir();
+    std::error_code errorCode;
 
-    if (filesystem::is_directory(langDir, ec))
+    if (filesystem::is_directory(languagesDir, errorCode))
     {
         std::vector<filesystem::path> files;
-        for (const auto& entry : filesystem::directory_iterator(langDir, ec))
+        for (const auto& entry : filesystem::directory_iterator(languagesDir, errorCode))
         {
-            if (entry.is_regular_file(ec) && entry.path().extension() == ".json")
+            if (entry.is_regular_file(errorCode) && entry.path().extension() == ".json")
                 files.push_back(entry.path());
         }
         std::sort(files.begin(), files.end());
 
-        for (const filesystem::path& fp : files)
+        for (const filesystem::path& filePath : files)
         {
-            std::ifstream in(fp, std::ios::binary);
-            if (!in) continue;
-            std::ostringstream ss;
-            ss << in.rdbuf();
+            std::ifstream input(filePath, std::ios::binary);
+            if (!input)
+                continue;
+            std::ostringstream buffer;
+            buffer << input.rdbuf();
 
-            LanguagePack lp;
-            std::string err;
-            if (parseLanguageJson(ss.str(), toUtf8(fp.filename()), lp, err))
-                outLanguages.push_back(std::move(lp));
-            else if (warning.empty())
-                warning = "Language JSON error: " + err;
+            LanguagePack parsedLanguage;
+            std::string parseError;
+            if (!parseLanguageJson(buffer.str(), toUtf8(filePath.filename()), parsedLanguage, parseError))
+            {
+                SDL_Log("Language JSON error: %s", parseError.c_str());
+                if (warning.empty())
+                    warning = "Language JSON error: " + parseError;
+                continue;
+            }
+
+            if (!seenIds.insert(parsedLanguage.id).second)
+            {
+                std::string dupMessage = "Duplicate language id '" + parsedLanguage.id + "' in " + toUtf8(filePath.filename());
+                SDL_Log("%s", dupMessage.c_str());
+                if (warning.empty())
+                    warning = dupMessage;
+                continue;
+            }
+
+            outLanguages.push_back(std::move(parsedLanguage));
         }
     }
 
-    if (outLanguages.empty())
+    // Fall back per default language so a syntax error in one file (e.g. ru.json) never hides that language
+    for (const DefaultLanguageBlob& blob : getDefaultLanguageBlobs())
     {
-        auto loadEmb = [&](const char* lbl, const unsigned char* bytes, std::size_t size) {
-            std::string txt(reinterpret_cast<const char*>(bytes), size);
-            LanguagePack lp;
-            std::string err;
-            if (parseLanguageJson(txt, lbl, lp, err))
-                outLanguages.push_back(std::move(lp));
-            };
-        loadEmb("embedded:en", kDefaultLangEnJson, kDefaultLangEnJsonSize);
-        loadEmb("embedded:ru", kDefaultLangRuJson, kDefaultLangRuJsonSize);
+        std::string embeddedText(reinterpret_cast<const char*>(blob.bytes), blob.size);
+        LanguagePack parsedLanguage;
+        std::string parseError;
+        if (parseLanguageJson(embeddedText, std::string("embedded:") + blob.filename, parsedLanguage, parseError) &&
+            !seenIds.contains(parsedLanguage.id))
+        {
+            seenIds.insert(parsedLanguage.id);
+            outLanguages.push_back(std::move(parsedLanguage));
+        }
     }
 
-    std::sort(outLanguages.begin(), outLanguages.end(), [](const LanguagePack& a, const LanguagePack& b) {
-        if (a.order != b.order) return a.order < b.order;
-        return a.id < b.id;
-        });
+    std::sort(outLanguages.begin(), outLanguages.end(), [](const LanguagePack& left, const LanguagePack& right) {
+        if (left.order != right.order) return left.order < right.order;
+        return left.id < right.id;
+    });
     return warning;
 }
 
-const LanguagePack* findLanguageById(const std::vector<LanguagePack>& languages, const std::string& id)
+std::vector<OutdatedLanguageInfo> detectOutdatedDefaultLanguages()
 {
-    for (const LanguagePack& lp : languages)
-        if (lp.id == id) return &lp;
+    std::vector<OutdatedLanguageInfo> outdated;
+#ifndef __EMSCRIPTEN__
+    filesystem::path languagesDir = prepareLanguagesDir();
+    std::error_code errorCode;
+    if (!filesystem::is_directory(languagesDir, errorCode))
+        return outdated;
+
+    for (const DefaultLanguageBlob& blob : getDefaultLanguageBlobs())
+    {
+        filesystem::path filePath = languagesDir / blob.filename;
+        if (!filesystem::is_regular_file(filePath, errorCode))
+            continue;
+
+        std::ifstream input(filePath, std::ios::binary);
+        if (!input)
+            continue;
+        std::ostringstream buffer;
+        buffer << input.rdbuf();
+
+        std::string diskNormalized = normalizeTextForCompare(buffer.str());
+        std::string embeddedNormalized = normalizeTextForCompare(std::string(reinterpret_cast<const char*>(blob.bytes), blob.size));
+        if (diskNormalized != embeddedNormalized)
+            outdated.push_back({ blob.filename, toUtf8(filePath) });
+    }
+#endif
+    return outdated;
+}
+
+bool overwriteOutdatedDefaultLanguages(const std::vector<OutdatedLanguageInfo>& outdatedLanguages)
+{
+    bool allSucceeded = true;
+    for (const OutdatedLanguageInfo& info : outdatedLanguages)
+    {
+        for (const DefaultLanguageBlob& blob : getDefaultLanguageBlobs())
+        {
+            if (info.filename != blob.filename)
+                continue;
+            std::string content(reinterpret_cast<const char*>(blob.bytes), blob.size);
+            if (!writeTextFileAtomic(fromUtf8(info.fullPath.c_str()), content))
+                allSucceeded = false;
+            break;
+        }
+    }
+    return allSucceeded;
+}
+
+const LanguagePack* findLanguageById(const std::vector<LanguagePack>& languages, const std::string& languageId)
+{
+    for (const LanguagePack& language : languages)
+    {
+        if (language.id == languageId)
+            return &language;
+    }
     return nullptr;
 }
 
 std::string detectPreferredLanguageId(const std::vector<LanguagePack>& languages)
 {
-    int count = 0;
-    SDL_Locale** locales = SDL_GetPreferredLocales(&count);
+    int localeCount = 0;
+    SDL_Locale** locales = SDL_GetPreferredLocales(&localeCount);
     if (locales)
     {
-        for (int i = 0; i < count; i++)
+        for (int index = 0; index < localeCount; index++)
         {
-            if (!locales[i] || !locales[i]->language) continue;
-            std::string sysLang = locales[i]->language;
-            for (const LanguagePack& lp : languages)
+            if (!locales[index] || !locales[index]->language)
+                continue;
+            std::string systemLanguage = locales[index]->language;
+            for (const LanguagePack& language : languages)
             {
-                for (const std::string& prefix : lp.osLocalePrefixes)
+                for (const std::string& prefix : language.osLocalePrefixes)
                 {
-                    if (containsIgnoreCase(sysLang, prefix))
+                    if (startsWithIgnoreCase(systemLanguage, prefix))
                     {
-                        std::string found = lp.id;
+                        std::string matchedId = language.id;
                         SDL_free(locales);
-                        return found;
+                        return matchedId;
                     }
                 }
             }
@@ -238,65 +352,67 @@ std::string detectPreferredLanguageId(const std::vector<LanguagePack>& languages
     return "en";
 }
 
-const char* tr(const EditorState& state, const char* key, const char* fallback)
+const char* translateText(const EditorState& state, const char* key, const char* fallback)
 {
-    if (const LanguagePack* lp = findLanguageById(state.languages, state.languageId))
+    if (const LanguagePack* language = findLanguageById(state.settings.languages, state.settings.languageId))
     {
-        if (auto it = lp->ui.find(key); it != lp->ui.end())
-            return it->second.c_str();
+        if (auto iterator = language->ui.find(key); iterator != language->ui.end())
+            return iterator->second.c_str();
     }
     return fallback;
 }
 
-std::string trPackName(const EditorState& state, const std::string& packId, const std::string& fallback)
+std::string translatePackName(const EditorState& state, const std::string& packId, const std::string& fallback)
 {
-    if (const LanguagePack* lp = findLanguageById(state.languages, state.languageId))
+    if (const LanguagePack* language = findLanguageById(state.settings.languages, state.settings.languageId))
     {
-        if (auto it = lp->packs.find(packId); it != lp->packs.end())
-            return it->second;
+        if (auto iterator = language->packs.find(packId); iterator != language->packs.end())
+            return iterator->second;
     }
     return fallback;
 }
 
-std::string trCategory(const EditorState& state, const std::string& category, const std::string& fallback)
+std::string translateCategory(const EditorState& state, const std::string& category, const std::string& fallback)
 {
-    if (const LanguagePack* lp = findLanguageById(state.languages, state.languageId))
+    if (const LanguagePack* language = findLanguageById(state.settings.languages, state.settings.languageId))
     {
-        if (auto it = lp->categories.find(category); it != lp->categories.end())
-            return it->second;
+        if (auto iterator = language->categories.find(category); iterator != language->categories.end())
+            return iterator->second;
     }
     return fallback;
 }
 
-std::string trStarter(const EditorState& state, const char* key, const char* fallback)
+std::string translateStarter(const EditorState& state, const char* key, const char* fallback)
 {
-    if (const LanguagePack* lp = findLanguageById(state.languages, state.languageId))
+    if (const LanguagePack* language = findLanguageById(state.settings.languages, state.settings.languageId))
     {
-        if (auto it = lp->starter.find(key); it != lp->starter.end())
-            return it->second;
+        if (auto iterator = language->starter.find(key); iterator != language->starter.end())
+            return iterator->second;
     }
     return fallback;
 }
 
 const LocalizedBlockText* findLocalizedBlock(const EditorState& state, const std::string& templateId)
 {
-    if (const LanguagePack* lp = findLanguageById(state.languages, state.languageId))
+    if (const LanguagePack* language = findLanguageById(state.settings.languages, state.settings.languageId))
     {
-        if (auto it = lp->blocks.find(templateId); it != lp->blocks.end())
-            return &it->second;
+        if (auto iterator = language->blocks.find(templateId); iterator != language->blocks.end())
+            return &iterator->second;
     }
     return nullptr;
 }
 
 const LocalizedTutorialStep* findLocalizedTutorialStep(const EditorState& state, const std::string& tourId, int stepIndex)
 {
-    if (const LanguagePack* lp = findLanguageById(state.languages, state.languageId))
+    if (const LanguagePack* language = findLanguageById(state.settings.languages, state.settings.languageId))
     {
-        if (auto it = lp->tutorials.find(tourId); it != lp->tutorials.end() &&
-            stepIndex >= 0 && stepIndex < int(it->second.size()))
+        if (auto iterator = language->tutorials.find(tourId);
+            iterator != language->tutorials.end() && stepIndex >= 0 && stepIndex < int(iterator->second.size()))
         {
-            return &it->second[stepIndex];
+            return &iterator->second[stepIndex];
         }
     }
     return nullptr;
 }
+
+#pragma endregion

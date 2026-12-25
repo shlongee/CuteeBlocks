@@ -1,13 +1,13 @@
-// EditorUI.h : Top-level IDE layout, sidebars, code pane, status bar, modals, and cleanup
+// EditorUI.h : Top-level IDE layout, sidebars, code pane, status bar, modals & cleanup
 #pragma once
 
 #include "Editor.h"
 
-// Poll background dialogs and toolchain downloads every frame, auto-running when ready
+// Polls background dialogs and toolchain downloads every frame, auto-running when ready
 void updateSetupPlaque(EditorState& state);
 
-// Render the entire CuteeBlocks! IDE interface for the current frame
+// Renders the complete CuteeBlocks! IDE interface for the current frame
 void renderEditorUI(EditorState& state);
 
-// Shut down GPU shaders, running game processes, mutexes, and download threads cleanly
+// Shuts down GPU shaders, running game processes, mutexes & download threads cleanly
 void cleanupEditor(EditorState& state);

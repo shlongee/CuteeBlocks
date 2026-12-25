@@ -1,7 +1,6 @@
 // ProjectIO.cpp : Project .json serialization, safe missing-pack placeholders, SDL3 dialogs & unsaved guards
 
 #include "ProjectIO.h"
-#include "Tutorial.h"
 #include "BlockCanvas.h"
 #include "BlockTree.h"
 #include "CodeGenerator.h"
@@ -10,11 +9,13 @@
 #include "Localization.h"
 #include "Settings.h"
 #include "StarterGame.h"
+#include "Tutorial.h"
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <nlohmann/json.hpp>
 #include <sstream>
+#include <unordered_set>
 #include <vector>
 
 namespace filesystem = std::filesystem;
@@ -24,10 +25,57 @@ using json = nlohmann::json;
 
 static filesystem::path getProjectsDefaultDir()
 {
-    filesystem::path dir = findAppRootDir() / "Projects";
-    std::error_code ec;
-    filesystem::create_directories(dir, ec);
-    return dir;
+    filesystem::path projectsDir = findAppRootDir() / "Projects";
+    std::error_code errorCode;
+    filesystem::create_directories(projectsDir, errorCode);
+    return projectsDir;
+}
+
+static void setProjectStatus(EditorState& state, const std::string& message, bool isError)
+{
+    state.status.text      = message;
+    state.status.isError   = isError;
+    state.status.timestamp = SDL_GetTicks();
+}
+
+static json serializeSlot(const ArgumentSlot& slot)
+{
+    return {
+        { "literal",          slot.literal },
+        { "shadowLiteral",    slot.shadowLiteral },
+        { "reporterBlockId",  slot.reporterBlockId },
+        { "expectedType",     int(slot.expectedType) },
+        { "numericKind",      int(slot.numericKind) },
+        { "expectedTypeName", slot.expectedTypeName },
+        { "acceptsReporter",  slot.acceptsReporter }
+    };
+}
+
+static ArgumentSlot deserializeBranchSlot(const json& jsonSlot, BranchKind branchKind)
+{
+    ArgumentSlot slot;
+    slot.literal         = jsonSlot.value("literal", "");
+    slot.shadowLiteral   = jsonSlot.value("shadowLiteral", slot.literal);
+    slot.reporterBlockId = jsonSlot.value("reporterBlockId", -1);
+
+    // Infer sensible defaults when opening older project files saved before branch slot types existed
+    ValueType defaultType     = ValueType::Any;
+    NumericKind defaultNumber = NumericKind::None;
+    if (branchKind == BranchKind::ElseIf)
+    {
+        defaultType = ValueType::Bool;
+    }
+    else if (branchKind == BranchKind::Case)
+    {
+        defaultType   = ValueType::Comparable;
+        defaultNumber = NumericKind::Int;
+    }
+
+    slot.expectedType     = static_cast<ValueType>(std::clamp(jsonSlot.value("expectedType", int(defaultType)), 0, int(ValueType::List)));
+    slot.numericKind      = static_cast<NumericKind>(std::clamp(jsonSlot.value("numericKind", int(defaultNumber)), 0, int(NumericKind::Double)));
+    slot.expectedTypeName = jsonSlot.value("expectedTypeName", std::string(""));
+    slot.acceptsReporter  = jsonSlot.value("acceptsReporter", true);
+    return slot;
 }
 
 static void resetEditorForProjectSwitch(EditorState& state)
@@ -36,69 +84,75 @@ static void resetEditorForProjectSwitch(EditorState& state)
 
     state.blocks.clear();
     state.zOrder.clear();
-    state.nextId = 0;
-    state.tabs = { { 0, tr(state, "tab.main", "Main"), 0.0f, 0.0f, 1.0f } };
-    state.activeTabId = 0;
-    state.nextTabId = 1;
+    state.nextBlockId   = 0;
+    state.tabs          = { { 0, translateText(state, "tab.main", "Main"), 0.0f, 0.0f, 1.0f } };
+    state.activeTabId   = 0;
+    state.nextTabId     = 1;
     state.renamingTabId = -1;
     state.tutorial.active = false;
 
-    state.missingTemplateIds.clear();
-    state.missingPackModalOpen = false;
+    state.modals.missingTemplateIds.clear();
+    state.modals.missingPackOpen = false;
 
-    state.blockUndoStack.clear();
-    state.blockRedoStack.clear();
-    state.hasDragUndoSnapshot = false;
-    state.dragUndoSnapshot = {};
-    state.hasPillUndoSnapshot = false;
-    state.pillUndoSnapshot = {};
-    state.pillEditOriginalValue.clear();
+    state.history.undoStack.clear();
+    state.history.redoStack.clear();
+    state.history.hasDragSnapshot = false;
+    state.history.dragSnapshot    = {};
+    state.history.hasPillSnapshot = false;
+    state.history.pillSnapshot    = {};
+    state.history.pillEditOriginalValue.clear();
 
-    state.draggedId = -1;
-    state.draggedSnapBlockId = -1;
-    state.draggedRoots.clear();
-    state.hoveredId = -1;
-    state.selectedIdLast = -1;
-    state.pendingDragId = -1;
-    state.pendingDragSingle = false;
-    state.pendingDeselectId = -1;
-    state.pendingCollapseSelectId = -1;
-    state.pendingTemplateIndex = -1;
-    state.pendingSymbolIndex = -1;
-    state.boxSelectActive = false;
-    state.boxSelectBaseIds.clear();
-    state.draggingOverDeleteZone = false;
-    state.contextBlockId = -1;
-    state.dynamicSymbolsDirty = true;
+    state.interaction.draggedBlockId               = -1;
+    state.interaction.draggedSnapBlockId           = -1;
+    state.interaction.draggedRoots.clear();
+    state.interaction.hoveredBlockId               = -1;
+    state.interaction.lastSelectedBlockId          = -1;
+    state.interaction.pendingDragBlockId           = -1;
+    state.interaction.pendingDragSingleOnly        = false;
+    state.interaction.pendingDeselectBlockId       = -1;
+    state.interaction.pendingCollapseSelectBlockId = -1;
+    state.interaction.pendingClickSyncBlockId      = -1;
+    state.interaction.pendingTemplateIndex         = -1;
+    state.interaction.pendingSymbolIndex           = -1;
+    state.interaction.boxSelectActive              = false;
+    state.interaction.boxSelectBaseIds.clear();
+    state.interaction.draggingOverDeleteZone       = false;
+    state.interaction.contextBlockId               = -1;
+    state.interaction.dynamicSymbolsDirty          = true;
+    state.interaction.selectionDirty               = true;
 
-    state.buildStatusText.clear();
-    state.buildStatusFullLog.clear();
-    state.buildStatusError = false;
-    if (state.codeEditorInitialized)
-        state.codeEditor.ClearMarkers();
+    state.tabBar.contextTabId      = -1;
+    state.tabBar.renameJustStarted = false;
+
+    state.status.text.clear();
+    state.status.fullLog.clear();
+    state.status.isError = false;
+    state.status.errorBlockIds.clear();
+    if (state.codePane.initialized)
+        state.codePane.editor.ClearMarkers();
 }
 
 void updateWindowTitle(const EditorState& state)
 {
-    if (!state.mainWindow)
+    if (!state.window.mainWindow)
         return;
 
-    std::string projName = state.projectDisplayName;
-    if (!state.currentProjectPath.empty())
-        projName = toUtf8(fromUtf8(state.currentProjectPath.c_str()).filename());
-    else if (projName.empty())
-        projName = tr(state, "project.untitled", "Untitled");
+    std::string projectName = state.project.displayName;
+    if (!state.project.currentPath.empty())
+        projectName = toUtf8(fromUtf8(state.project.currentPath.c_str()).filename());
+    else if (projectName.empty())
+        projectName = translateText(state, "project.untitled", "Untitled");
 
-    std::string title = "CuteeBlocks! - " + projName + (state.projectDirty ? "*" : "");
-    SDL_SetWindowTitle(state.mainWindow, title.c_str());
+    std::string title = "CuteeBlocks! - " + projectName + (state.project.dirty ? "*" : "");
+    SDL_SetWindowTitle(state.window.mainWindow, title.c_str());
 }
 
 void markProjectDirty(EditorState& state)
 {
-    if (state.suppressDirtyTracking || state.projectDirty)
+    if (state.project.suppressDirtyTracking || state.project.dirty)
         return;
 
-    state.projectDirty = true;
+    state.project.dirty = true;
     updateWindowTitle(state);
 }
 
@@ -111,213 +165,200 @@ bool saveProjectToFile(EditorState& state, const std::string& filePath)
     if (filePath.empty())
         return false;
 
-    filesystem::path outPath = fromUtf8(filePath.c_str());
-    if (outPath.extension().empty())
-        outPath.replace_extension(".json");
+    filesystem::path outputPath = fromUtf8(filePath.c_str());
+    if (outputPath.extension().empty())
+        outputPath.replace_extension(".json");
 
     syncActiveTabCamera(state);
 
-    json doc = json::object();
-    doc["cuteeProjectVersion"] = 1;
-    doc["camera"] = {
-        { "x",    state.camX },
-        { "y",    state.camY },
-        { "zoom", state.zoom }
+    json document = json::object();
+    document["cuteeProjectVersion"] = 2;
+    document["camera"] = {
+        { "x",    state.camera.x },
+        { "y",    state.camera.y },
+        { "zoom", state.camera.zoom }
     };
 
-    doc["activeTabId"] = state.activeTabId;
-    json tabsArr = json::array();
+    document["activeTabId"] = state.activeTabId;
+    json tabsArray = json::array();
     for (const ScriptTab& tab : state.tabs)
     {
-        tabsArr.push_back({
+        tabsArray.push_back({
             { "id",   tab.id },
             { "name", tab.name },
-            { "camX", tab.camX },
-            { "camY", tab.camY },
+            { "camX", tab.cameraX },
+            { "camY", tab.cameraY },
             { "zoom", tab.zoom }
-            });
+        });
     }
-    doc["tabs"] = std::move(tabsArr);
+    document["tabs"] = std::move(tabsArray);
 
-    json blocksArr = json::array();
+    auto serializeBlock = [&](const Block& block) -> json {
+        json slotsArray = json::array();
+        for (const ArgumentSlot& slot : block.slots)
+            slotsArray.push_back(serializeSlot(slot));
+
+        json branchesArray = json::array();
+        for (const BlockBranch& branch : block.branches)
+        {
+            json branchSlots = json::array();
+            for (const ArgumentSlot& slot : branch.slots)
+                branchSlots.push_back(serializeSlot(slot));
+
+            branchesArray.push_back({
+                { "kind",         int(branch.kind) },
+                { "codeFormat",   branch.codeFormat },
+                { "easyFormat",   branch.easyFormat },
+                { "cppFormat",    branch.cppFormat },
+                { "blockOpen",    branch.blockOpen },
+                { "blockClose",   branch.blockClose },
+                { "firstChildId", branch.firstChildId },
+                { "isInline",     branch.isInline },
+                { "slots",        std::move(branchSlots) }
+            });
+        }
+
+        return {
+            { "id",                block.id },
+            { "tabId",             block.tabId },
+            { "templateId",        block.templateId },
+            { "kind",              int(block.kind) },
+            { "returnType",        int(block.returnType) },
+            { "returnNumericKind", int(block.returnNumericKind) },
+            { "returnTypeName",    block.returnTypeName },
+            { "viewMode",          int(block.viewMode) },
+            { "x",                 block.rect.x },
+            { "y",                 block.rect.y },
+            { "slots",             std::move(slotsArray) },
+            { "branches",          std::move(branchesArray) },
+            { "nextId",            block.nextId },
+            { "prevId",            block.prevId },
+            { "parentId",          block.parentId },
+            { "parentBranchIndex", block.parentBranchIndex },
+            { "parentSlotIndex",   block.parentSlotIndex }
+        };
+    };
+
+    json blocksArray = json::array();
+    std::unordered_set<int> savedIds;
     for (int id : state.zOrder)
     {
-        const Block* b = findBlock(state, id);
-        if (!b)
-            continue;
-
-        json slotsArr = json::array();
-        for (const ArgSlot& slot : b->slots)
+        if (const Block* block = findBlock(state, id))
         {
-            slotsArr.push_back({
-                { "literal",         slot.literal },
-                { "shadowLiteral",   slot.shadowLiteral },
-                { "reporterBlockId", slot.reporterBlockId }
-                });
+            blocksArray.push_back(serializeBlock(*block));
+            savedIds.insert(id);
         }
-
-        json branchesArr = json::array();
-        for (const BlockBranch& br : b->branches)
-        {
-            json brSlots = json::array();
-            for (const ArgSlot& s : br.slots)
-            {
-                brSlots.push_back({
-                    { "literal",         s.literal },
-                    { "shadowLiteral",   s.shadowLiteral },
-                    { "reporterBlockId", s.reporterBlockId }
-                    });
-            }
-            branchesArr.push_back({
-                { "kind",         int(br.kind) },
-                { "codeFormat",   br.codeFormat },
-                { "easyFormat",   br.easyFormat },
-                { "cppFormat",    br.cppFormat },
-                { "blockOpen",    br.blockOpen },
-                { "blockClose",   br.blockClose },
-                { "firstChildId", br.firstChildId },
-                { "isInline",     br.isInline },
-                { "slots",        std::move(brSlots) }
-                });
-        }
-
-        blocksArr.push_back({
-            { "id",                b->id },
-            { "tabId",             b->tabId },
-            { "templateId",        b->templateId },
-            { "returnType",        int(b->returnType) },
-            { "returnNumericKind", int(b->returnNumericKind) },
-            { "returnTypeName",    b->returnTypeName },
-            { "viewMode",          int(b->viewMode) },
-            { "x",                 b->rect.x },
-            { "y",                 b->rect.y },
-            { "slots",             std::move(slotsArr) },
-            { "branches",          std::move(branchesArr) },
-            { "nextId",            b->nextId },
-            { "prevId",            b->prevId },
-            { "parentId",          b->parentId },
-            { "parentBranchIndex", b->parentBranchIndex },
-            { "parentSlotIndex",   b->parentSlotIndex }
-            });
     }
-    doc["blocks"] = std::move(blocksArr);
-
-    std::ofstream out(outPath, std::ios::binary);
-    if (!out)
+    // Defensive fallback in case any block exists in `state.blocks` outside `zOrder`
+    for (const auto& [id, block] : state.blocks)
     {
-        state.buildStatusText = "Failed to save project file :c";
-        state.buildStatusError = true;
-        state.buildStatusTimestamp = SDL_GetTicks();
+        if (!savedIds.contains(id))
+            blocksArray.push_back(serializeBlock(block));
+    }
+    document["blocks"] = std::move(blocksArray);
+
+    if (!writeTextFileAtomic(outputPath, document.dump(2) + '\n'))
+    {
+        setProjectStatus(state, translateText(state, "project.save_failed", "Failed to save project file :c"), true);
         return false;
     }
 
-    out << doc.dump(2) << '\n';
-    if (!out)
-    {
-        state.buildStatusText = "Disk write failed while saving project :c";
-        state.buildStatusError = true;
-        state.buildStatusTimestamp = SDL_GetTicks();
-        return false;
-    }
-
-    state.currentProjectPath = toUtf8(outPath);
-    state.projectDisplayName = toUtf8(outPath.filename());
-    state.lastProjectPath = state.currentProjectPath;
-    state.projectDirty = false;
+    state.project.currentPath      = toUtf8(outputPath);
+    state.project.displayName      = toUtf8(outputPath.filename());
+    state.settings.lastProjectPath = state.project.currentPath;
+    state.project.dirty            = false;
 
     saveAppSettings(state);
     updateWindowTitle(state);
 
-    state.buildStatusText = "Saved " + state.projectDisplayName + " :D";
-    state.buildStatusError = false;
-    state.buildStatusTimestamp = SDL_GetTicks();
+    setProjectStatus(
+        state,
+        std::string(translateText(state, "project.saved_prefix", "Saved ")) + state.project.displayName + " :D",
+        false
+    );
     return true;
 }
 
 bool loadProjectFromFile(EditorState& state, const std::string& filePath)
 {
-    filesystem::path inPath = fromUtf8(filePath.c_str());
-    std::ifstream in(inPath, std::ios::binary);
-    if (!in)
+    filesystem::path inputPath = fromUtf8(filePath.c_str());
+    std::ifstream input(inputPath, std::ios::binary);
+    if (!input)
     {
-        state.buildStatusText = "Could not open project file :c";
-        state.buildStatusError = true;
-        state.buildStatusTimestamp = SDL_GetTicks();
+        setProjectStatus(state, translateText(state, "project.open_failed", "Could not open project file :c"), true);
         return false;
     }
 
     try
     {
-        std::ostringstream ss;
-        ss << in.rdbuf();
-        json doc = json::parse(ss.str());
-        if (!doc.is_object() || !doc.contains("blocks") || !doc["blocks"].is_array())
+        std::ostringstream buffer;
+        buffer << input.rdbuf();
+        json document = json::parse(buffer.str());
+        if (!document.is_object() || !document.contains("blocks") || !document["blocks"].is_array())
         {
-            state.buildStatusText = "Invalid CuteeBlocks project JSON :c";
-            state.buildStatusError = true;
-            state.buildStatusTimestamp = SDL_GetTicks();
+            setProjectStatus(state, translateText(state, "project.invalid_json", "Invalid CuteeBlocks project JSON :c"), true);
             return false;
         }
 
-        state.suppressDirtyTracking = true;
+        state.project.suppressDirtyTracking = true;
         resetEditorForProjectSwitch(state);
 
-        if (doc.contains("tabs") && doc["tabs"].is_array() && !doc["tabs"].empty())
+        if (document.contains("tabs") && document["tabs"].is_array() && !document["tabs"].empty())
         {
             state.tabs.clear();
             int maxTabId = -1;
-            for (const json& tItem : doc["tabs"])
+            for (const json& tabJson : document["tabs"])
             {
-                if (!tItem.is_object())
+                if (!tabJson.is_object())
                     continue;
-                int tId = tItem.value("id", -1);
-                if (tId < 0 || findTabById(state, tId))
+                int tabId = tabJson.value("id", -1);
+                if (tabId < 0 || findTabById(state, tabId))
                     continue;
 
                 ScriptTab tab;
-                tab.id = tId;
-                tab.name = tItem.value("name", std::string(tr(state, "tab.default_prefix", "Script")));
-                tab.camX = tItem.value("camX", 0.0f);
-                tab.camY = tItem.value("camY", 0.0f);
-                tab.zoom = std::clamp(tItem.value("zoom", 1.0f), 0.35f, 2.5f);
+                tab.id      = tabId;
+                tab.name    = tabJson.value("name", std::string(translateText(state, "tab.default_prefix", "Script")));
+                tab.cameraX = tabJson.value("camX", 0.0f);
+                tab.cameraY = tabJson.value("camY", 0.0f);
+                tab.zoom    = std::clamp(tabJson.value("zoom", 1.0f), 0.15f, 2.5f);
                 state.tabs.push_back(std::move(tab));
-                maxTabId = std::max(maxTabId, tId);
+                maxTabId = std::max(maxTabId, tabId);
             }
             if (state.tabs.empty())
-                state.tabs = { { 0, tr(state, "tab.main", "Main"), 0.0f, 0.0f, 1.0f } };
+                state.tabs = { { 0, translateText(state, "tab.main", "Main"), 0.0f, 0.0f, 1.0f } };
 
             state.nextTabId = std::max(1, maxTabId + 1);
-            int savedActiveTab = doc.value("activeTabId", state.tabs[0].id);
+            int savedActiveTab = document.value("activeTabId", state.tabs[0].id);
             const ScriptTab* activeTab = findTabById(state, savedActiveTab);
             if (!activeTab)
                 activeTab = &state.tabs[0];
 
-            state.activeTabId = activeTab->id;
-            state.camX = activeTab->camX;
-            state.camY = activeTab->camY;
-            state.zoom = activeTab->zoom;
+            state.activeTabId    = activeTab->id;
+            state.camera.x       = activeTab->cameraX;
+            state.camera.y       = activeTab->cameraY;
+            state.camera.zoom    = activeTab->zoom;
         }
-        else if (doc.contains("camera") && doc["camera"].is_object())
+        else if (document.contains("camera") && document["camera"].is_object())
         {
-            const json& cam = doc["camera"];
-            state.camX = cam.value("x", 0.0f);
-            state.camY = cam.value("y", 0.0f);
-            state.zoom = std::clamp(cam.value("zoom", 1.0f), 0.35f, 2.5f);
-            state.tabs[0].camX = state.camX;
-            state.tabs[0].camY = state.camY;
-            state.tabs[0].zoom = state.zoom;
+            const json& cameraJson = document["camera"];
+            state.camera.x       = cameraJson.value("x", 0.0f);
+            state.camera.y       = cameraJson.value("y", 0.0f);
+            state.camera.zoom    = std::clamp(cameraJson.value("zoom", 1.0f), 0.15f, 2.5f);
+            state.tabs[0].cameraX = state.camera.x;
+            state.tabs[0].cameraY = state.camera.y;
+            state.tabs[0].zoom    = state.camera.zoom;
         }
         else
         {
-            state.camX = 0.0f;
-            state.camY = 0.0f;
-            state.zoom = 1.0f;
+            state.camera.x    = 0.0f;
+            state.camera.y    = 0.0f;
+            state.camera.zoom = 1.0f;
         }
 
         int maxBlockId = -1;
-        int missingTemplates = 0;
+        int missingTemplateCount = 0;
 
-        for (const json& item : doc["blocks"])
+        for (const json& item : document["blocks"])
         {
             if (!item.is_object())
                 continue;
@@ -327,217 +368,257 @@ bool loadProjectFromFile(EditorState& state, const std::string& filePath)
             if (savedId < 0 || templateId.empty() || state.blocks.contains(savedId))
                 continue;
 
-            const BlockTemplate* tmplt = findTemplateById(state.blockTemplates, templateId);
-            float x = item.value("x", 0.0f);
-            float y = item.value("y", 0.0f);
+            const BlockTemplate* blockTemplate = findTemplateById(state.blockTemplates, templateId);
+            float posX = item.value("x", 0.0f);
+            float posY = item.value("y", 0.0f);
 
-            Block& b = state.blocks[savedId];
-            b.id = savedId;
+            Block& block = state.blocks[savedId];
+            block.id = savedId;
             int savedTabId = item.value("tabId", state.tabs[0].id);
-            b.tabId = findTabById(state, savedTabId) ? savedTabId : state.tabs[0].id;
-            b.templateId = templateId;
+            block.tabId = findTabById(state, savedTabId) ? savedTabId : state.tabs[0].id;
+            block.templateId = templateId;
 
-            if (!tmplt)
+            if (!blockTemplate)
             {
-                // Safe non-crashing placeholder preserves all slots, branches & tree links for round-trip saving!
-                missingTemplates++;
-                if (std::find(state.missingTemplateIds.begin(), state.missingTemplateIds.end(), templateId) == state.missingTemplateIds.end())
-                    state.missingTemplateIds.push_back(templateId);
+                // Non-crashing placeholder preserves slots, branches, kind, and links for safe round-trip saving
+                missingTemplateCount++;
+                if (std::find(state.modals.missingTemplateIds.begin(), state.modals.missingTemplateIds.end(), templateId) ==
+                    state.modals.missingTemplateIds.end())
+                {
+                    state.modals.missingTemplateIds.push_back(templateId);
+                }
 
-                b.packId = "missing";
-                b.color = { 0x9E, 0x2A, 0x3B, 0xFF };
-                b.codeFormat = "[Missing: " + templateId + "]";
-                b.info = "Missing block template '" + templateId + "' — install the matching pack to restore it!";
-                b.warningText = b.info;
-                b.emitsCode = false;
-                b.kind = (item.contains("branches") && item["branches"].is_array() && !item["branches"].empty())
-                    ? BlockKind::Container
-                    : BlockKind::Statement;
+                block.packId      = "missing";
+                block.color       = { 0x9E, 0x2A, 0x3B, 0xFF };
+                block.codeFormat  = "[Missing: " + templateId + "]";
+                block.info        = "Missing block template '" + templateId + "' — install the matching pack to restore it!";
+                block.warningText = block.info;
+                block.emitsCode   = false;
+
+                if (item.contains("kind"))
+                {
+                    block.kind = static_cast<BlockKind>(std::clamp(item.value("kind", int(BlockKind::Statement)), 0, int(BlockKind::Reporter)));
+                }
+                else
+                {
+                    bool hasBranches = item.contains("branches") && item["branches"].is_array() && !item["branches"].empty();
+                    block.kind = hasBranches ? BlockKind::Container : BlockKind::Statement;
+                }
+
+                if (item.contains("returnType"))
+                    block.returnType = static_cast<ValueType>(std::clamp(item.value("returnType", int(ValueType::Any)), 0, int(ValueType::List)));
+                if (item.contains("returnNumericKind"))
+                    block.returnNumericKind = static_cast<NumericKind>(std::clamp(item.value("returnNumericKind", int(NumericKind::None)), 0, int(NumericKind::Double)));
+                if (item.contains("returnTypeName"))
+                    block.returnTypeName = item.value("returnTypeName", std::string(""));
 
                 if (item.contains("slots") && item["slots"].is_array())
                 {
-                    for (const json& js : item["slots"])
+                    for (const json& jsonSlot : item["slots"])
                     {
-                        if (!js.is_object()) continue;
-                        ArgSlot slot;
-                        slot.literal = js.value("literal", "");
-                        slot.shadowLiteral = js.value("shadowLiteral", slot.literal);
-                        slot.reporterBlockId = js.value("reporterBlockId", -1);
-                        slot.expectedType = ValueType::Any;
-                        b.slots.push_back(std::move(slot));
+                        if (!jsonSlot.is_object())
+                            continue;
+                        block.slots.push_back(deserializeBranchSlot(jsonSlot, BranchKind::Main));
                     }
                 }
             }
             else
             {
-                b.packId = tmplt->packId;
-                b.color = tmplt->color;
-                b.codeFormat = tmplt->codeFormat;
-                b.easyFormat = tmplt->easyFormat;
-                b.cppFormat = tmplt->cppFormat;
-                b.cppHeaderLines = tmplt->cppHeaderLines;
-                b.cppFooterLines = tmplt->cppFooterLines;
-                b.returnType = tmplt->returnType;
-                b.returnNumericKind = tmplt->returnNumericKind;
-                b.returnTypeName = tmplt->returnTypeName;
-                b.needsParentheses = tmplt->needsParentheses;
-                b.mutatorKind = tmplt->mutatorKind;
-                b.info = tmplt->info;
-                b.docUrl = tmplt->docUrl;
-                b.kind = tmplt->kind;
-                b.isEntry = tmplt->isEntry;
-                b.isTopLevel = tmplt->isTopLevel;
-                b.isFunction = tmplt->isFunction;
-                b.topLevelPriority = tmplt->topLevelPriority;
-                b.emitsCode = tmplt->emitsCode;
-                b.blockOpen = tmplt->blockOpen;
-                b.blockClose = tmplt->blockClose;
+                block.packId            = blockTemplate->packId;
+                block.color             = blockTemplate->color;
+                block.codeFormat        = blockTemplate->codeFormat;
+                block.easyFormat        = blockTemplate->easyFormat;
+                block.cppFormat         = blockTemplate->cppFormat;
+                block.cppHeaderLines    = blockTemplate->cppHeaderLines;
+                block.cppFooterLines    = blockTemplate->cppFooterLines;
+                block.returnType        = blockTemplate->returnType;
+                block.returnNumericKind = blockTemplate->returnNumericKind;
+                block.returnTypeName    = blockTemplate->returnTypeName;
+                block.needsParentheses  = blockTemplate->needsParentheses;
+                block.mutatorKind       = blockTemplate->mutatorKind;
+                block.info              = blockTemplate->info;
+                block.docUrl            = blockTemplate->docUrl;
+                block.kind              = blockTemplate->kind;
+                block.isEntry           = blockTemplate->isEntry;
+                block.isTopLevel        = blockTemplate->isTopLevel;
+                block.isFunction        = blockTemplate->isFunction;
+                block.topLevelPriority  = blockTemplate->topLevelPriority;
+                block.emitsCode         = blockTemplate->emitsCode;
+                block.blockOpen         = blockTemplate->blockOpen;
+                block.blockClose        = blockTemplate->blockClose;
 
                 if (item.contains("returnType"))
-                    b.returnType = static_cast<ValueType>(std::clamp(item.value("returnType", int(tmplt->returnType)), 0, int(ValueType::List)));
+                    block.returnType = static_cast<ValueType>(std::clamp(item.value("returnType", int(blockTemplate->returnType)), 0, int(ValueType::List)));
                 if (item.contains("returnNumericKind"))
-                    b.returnNumericKind = static_cast<NumericKind>(std::clamp(item.value("returnNumericKind", int(tmplt->returnNumericKind)), 0, int(NumericKind::Double)));
+                    block.returnNumericKind = static_cast<NumericKind>(std::clamp(item.value("returnNumericKind", int(blockTemplate->returnNumericKind)), 0, int(NumericKind::Double)));
                 if (item.contains("returnTypeName"))
-                    b.returnTypeName = item.value("returnTypeName", tmplt->returnTypeName);
+                    block.returnTypeName = item.value("returnTypeName", blockTemplate->returnTypeName);
 
-                b.slots.resize(tmplt->defaultArguments.size());
-                for (size_t i = 0; i < tmplt->defaultArguments.size(); i++)
+                block.slots.resize(blockTemplate->defaultArguments.size());
+                for (std::size_t index = 0; index < blockTemplate->defaultArguments.size(); index++)
                 {
-                    ArgSlot& slot = b.slots[i];
-                    slot.literal = tmplt->defaultArguments[i];
+                    ArgumentSlot& slot = block.slots[index];
+                    slot.literal       = blockTemplate->defaultArguments[index];
                     slot.shadowLiteral = slot.literal;
-                    if (i < tmplt->fields.size())
+                    if (index < blockTemplate->fields.size())
                     {
-                        slot.expectedType = tmplt->fields[i].valueType;
-                        slot.numericKind = tmplt->fields[i].numericKind;
-                        slot.expectedTypeName = tmplt->fields[i].typeName;
-                        slot.acceptsReporter = tmplt->fields[i].acceptsReporter;
+                        slot.expectedType     = blockTemplate->fields[index].valueType;
+                        slot.numericKind      = blockTemplate->fields[index].numericKind;
+                        slot.expectedTypeName = blockTemplate->fields[index].typeName;
+                        slot.acceptsReporter  = blockTemplate->fields[index].acceptsReporter;
                     }
                 }
 
                 if (item.contains("slots") && item["slots"].is_array())
                 {
                     const json& savedSlots = item["slots"];
-                    for (int i = 0; i < int(b.slots.size()) && i < int(savedSlots.size()); i++)
+                    for (int index = 0; index < int(block.slots.size()) && index < int(savedSlots.size()); index++)
                     {
-                        if (!savedSlots[i].is_object()) continue;
-                        b.slots[i].literal = savedSlots[i].value("literal", b.slots[i].literal);
-                        b.slots[i].shadowLiteral = savedSlots[i].value("shadowLiteral", b.slots[i].literal);
-                        b.slots[i].reporterBlockId = savedSlots[i].value("reporterBlockId", -1);
+                        if (!savedSlots[index].is_object())
+                            continue;
+                        block.slots[index].literal         = savedSlots[index].value("literal", block.slots[index].literal);
+                        block.slots[index].shadowLiteral   = savedSlots[index].value("shadowLiteral", block.slots[index].literal);
+                        block.slots[index].reporterBlockId = savedSlots[index].value("reporterBlockId", -1);
                     }
                 }
                 else if (item.contains("arguments") && item["arguments"].is_array())
                 {
                     const json& savedArgs = item["arguments"];
-                    for (int i = 0; i < int(b.slots.size()) && i < int(savedArgs.size()); i++)
+                    for (int index = 0; index < int(block.slots.size()) && index < int(savedArgs.size()); index++)
                     {
-                        if (savedArgs[i].is_string())
+                        if (savedArgs[index].is_string())
                         {
-                            b.slots[i].literal = savedArgs[i].get<std::string>();
-                            b.slots[i].shadowLiteral = b.slots[i].literal;
+                            block.slots[index].literal       = savedArgs[index].get<std::string>();
+                            block.slots[index].shadowLiteral = block.slots[index].literal;
                         }
                     }
                 }
             }
 
-            b.viewMode = static_cast<ContainerViewMode>(std::clamp(item.value("viewMode", 0), 0, 2));
+            // Migrate legacy whole-block Inline (saved integer 2) cleanly to per-branch inline
+            int rawViewMode = item.value("viewMode", 0);
+            bool migrateLegacyInline = (rawViewMode == 2);
+            block.viewMode = (rawViewMode == 1) ? ContainerViewMode::Folded : ContainerViewMode::Expanded;
 
-            if (b.kind == BlockKind::Container)
+            if (block.kind == BlockKind::Container)
             {
                 if (item.contains("branches") && item["branches"].is_array() && !item["branches"].empty())
                 {
-                    for (const json& jBr : item["branches"])
+                    for (const json& jsonBranch : item["branches"])
                     {
-                        if (!jBr.is_object()) continue;
-                        BlockBranch br;
-                        br.kind = static_cast<BranchKind>(std::clamp(jBr.value("kind", 0), 0, 4));
-                        br.codeFormat = jBr.value("codeFormat", "");
-                        br.easyFormat = jBr.value("easyFormat", "");
-                        br.cppFormat = jBr.value("cppFormat", "");
-                        br.blockOpen = jBr.value("blockOpen", std::string(" {"));
-                        br.blockClose = jBr.value("blockClose", std::string("}"));
-                        br.firstChildId = jBr.value("firstChildId", -1);
-                        br.isInline = jBr.value("isInline", false);
-                        br.headerHeight = br.isInline ? BLOCK_HEIGHT : 34.0f;
-                        if (jBr.contains("slots") && jBr["slots"].is_array())
+                        if (!jsonBranch.is_object())
+                            continue;
+                        BlockBranch branch;
+                        branch.kind         = static_cast<BranchKind>(std::clamp(jsonBranch.value("kind", 0), 0, 4));
+                        branch.codeFormat   = jsonBranch.value("codeFormat", "");
+                        branch.easyFormat   = jsonBranch.value("easyFormat", "");
+                        branch.cppFormat    = jsonBranch.value("cppFormat", "");
+                        branch.blockOpen    = jsonBranch.value("blockOpen", std::string(" {"));
+                        branch.blockClose   = jsonBranch.value("blockClose", std::string("}"));
+                        branch.firstChildId = jsonBranch.value("firstChildId", -1);
+                        branch.isInline     = jsonBranch.value("isInline", false);
+                        branch.headerHeight = branch.isInline ? kBlockHeight : 34.0f;
+
+                        if (jsonBranch.contains("slots") && jsonBranch["slots"].is_array())
                         {
-                            for (const json& js : jBr["slots"])
+                            for (const json& jsonSlot : jsonBranch["slots"])
                             {
-                                if (!js.is_object()) continue;
-                                ArgSlot s;
-                                s.literal = js.value("literal", "");
-                                s.shadowLiteral = js.value("shadowLiteral", s.literal);
-                                s.reporterBlockId = js.value("reporterBlockId", -1);
-                                br.slots.push_back(std::move(s));
+                                if (!jsonSlot.is_object())
+                                    continue;
+                                branch.slots.push_back(deserializeBranchSlot(jsonSlot, branch.kind));
                             }
                         }
-                        b.branches.push_back(std::move(br));
+                        block.branches.push_back(std::move(branch));
                     }
                 }
-                if (b.branches.empty() && b.mutatorKind != "switch")
+                if (block.branches.empty() && block.mutatorKind != "switch")
                 {
-                    BlockBranch mainBr;
-                    mainBr.kind = BranchKind::Main;
-                    mainBr.firstChildId = item.value("firstChildId", -1);
-                    b.branches.push_back(std::move(mainBr));
+                    BlockBranch mainBranch;
+                    mainBranch.kind         = BranchKind::Main;
+                    mainBranch.firstChildId = item.value("firstChildId", -1);
+                    block.branches.push_back(std::move(mainBranch));
                 }
             }
 
-            // Migrate legacy whole-block Inline (viewMode == 2) cleanly to per-branch inline
-            if (b.viewMode == ContainerViewMode::Inline)
-            {
-                b.viewMode = ContainerViewMode::Expanded;
-                if (!b.branches.empty())
-                    b.branches[0].isInline = true;
-            }
+            if (migrateLegacyInline && !block.branches.empty())
+                block.branches[0].isInline = true;
 
-            b.headerHeight = getBlockHeaderHeight(b.kind);
-            b.label = buildBlockCode(getBlockDisplayFormat(state, b), collectSlotTexts(state, b.slots));
-            b.partsNeedToUpdate = true;
-            b.rect = {
-                x,
-                y,
-                std::max(72.0f, float(b.label.size()) * 8.0f + 28.0f),
-                (b.kind == BlockKind::Container) ? (b.headerHeight + CONTAINER_MIN_INNER_H + CONTAINER_FOOTER_H) : b.headerHeight
+            block.headerHeight      = getBlockHeaderHeight(block.kind);
+            block.label             = buildBlockCode(getBlockDisplayFormat(state, block), collectSlotTexts(state, block.slots));
+            block.partsNeedToUpdate = true;
+            block.rect = {
+                posX,
+                posY,
+                std::max(72.0f, float(block.label.size()) * 8.0f + 28.0f),
+                (block.kind == BlockKind::Container)
+                    ? (block.headerHeight + kContainerMinimumInnerHeight + kContainerFooterHeight)
+                    : block.headerHeight
             };
 
-            b.nextId = item.value("nextId", -1);
-            b.prevId = item.value("prevId", -1);
-            b.parentId = item.value("parentId", -1);
-            b.parentBranchIndex = item.value("parentBranchIndex", 0);
-            b.parentSlotIndex = item.value("parentSlotIndex", -1);
+            block.nextId            = item.value("nextId", -1);
+            block.prevId            = item.value("prevId", -1);
+            block.parentId          = item.value("parentId", -1);
+            block.parentBranchIndex = item.value("parentBranchIndex", -1);
+            block.parentSlotIndex   = item.value("parentSlotIndex", -1);
 
             state.zOrder.push_back(savedId);
             maxBlockId = std::max(maxBlockId, savedId);
         }
 
-        state.nextId = maxBlockId + 1;
+        state.nextBlockId = maxBlockId + 1;
 
-        for (auto& [id, b] : state.blocks)
+        // Validate links, branch bounds, and reporter back-pointers
+        for (auto& [id, block] : state.blocks)
         {
-            if (b.nextId != -1 && !state.blocks.contains(b.nextId))     b.nextId = -1;
-            if (b.prevId != -1 && !state.blocks.contains(b.prevId))     b.prevId = -1;
-            if (b.parentId != -1 && !state.blocks.contains(b.parentId)) b.parentId = -1;
-            for (ArgSlot& s : b.slots)
+            if (block.nextId != -1 && !state.blocks.contains(block.nextId))     block.nextId = -1;
+            if (block.prevId != -1 && !state.blocks.contains(block.prevId))     block.prevId = -1;
+            if (block.parentId != -1 && !state.blocks.contains(block.parentId)) block.parentId = -1;
+
+            if (block.parentId != -1)
             {
-                if (s.reporterBlockId != -1 && !state.blocks.contains(s.reporterBlockId))
-                {
-                    s.reporterBlockId = -1;
-                    s.literal = s.shadowLiteral;
-                }
+                const Block* parent = findBlock(state, block.parentId);
+                bool validBranch = (block.parentSlotIndex >= 0 && block.parentBranchIndex == -1) ||
+                                   (parent && block.parentBranchIndex >= 0 && block.parentBranchIndex < int(parent->branches.size()));
+                if (!validBranch)
+                    block.parentBranchIndex = (block.parentSlotIndex >= 0) ? -1 : 0;
             }
-            for (BlockBranch& br : b.branches)
+            else
             {
-                if (br.firstChildId != -1 && !state.blocks.contains(br.firstChildId))
-                    br.firstChildId = -1;
-                for (ArgSlot& s : br.slots)
+                block.parentBranchIndex = -1;
+                block.parentSlotIndex   = -1;
+            }
+
+            auto validateSlotList = [&](std::vector<ArgumentSlot>& slots, int branchIndex) {
+                for (int slotIndex = 0; slotIndex < int(slots.size()); slotIndex++)
                 {
-                    if (s.reporterBlockId != -1 && !state.blocks.contains(s.reporterBlockId))
+                    ArgumentSlot& slot = slots[slotIndex];
+                    if (slot.reporterBlockId == -1)
+                        continue;
+
+                    Block* reporter = findBlock(state, slot.reporterBlockId);
+                    if (!reporter || reporter->id == id)
                     {
-                        s.reporterBlockId = -1;
-                        s.literal = s.shadowLiteral;
+                        slot.reporterBlockId = -1;
+                        slot.literal         = slot.shadowLiteral;
+                        continue;
                     }
+
+                    // Ensure nested reporter back-pointers stay consistent with the owning slot
+                    reporter->parentId          = id;
+                    reporter->parentBranchIndex = branchIndex;
+                    reporter->parentSlotIndex   = slotIndex;
+                    reporter->prevId            = -1;
+                    reporter->nextId            = -1;
                 }
+            };
+
+            validateSlotList(block.slots, -1);
+            for (int branchIndex = 0; branchIndex < int(block.branches.size()); branchIndex++)
+            {
+                BlockBranch& branch = block.branches[branchIndex];
+                if (branch.firstChildId != -1 && !state.blocks.contains(branch.firstChildId))
+                    branch.firstChildId = -1;
+                validateSlotList(branch.slots, branchIndex);
             }
         }
 
@@ -545,98 +626,106 @@ bool loadProjectFromFile(EditorState& state, const std::string& filePath)
         markCodeNeedToUpdate(state);
         rebuildCodeCacheIfNeeded(state);
 
-        state.currentProjectPath = toUtf8(inPath);
-        state.projectDisplayName = toUtf8(inPath.filename());
-        state.lastProjectPath = state.currentProjectPath;
-        state.projectDirty = false;
-        state.welcomeModalOpen = false;
-        state.suppressDirtyTracking = false;
+        state.project.currentPath           = toUtf8(inputPath);
+        state.project.displayName           = toUtf8(inputPath.filename());
+        state.settings.lastProjectPath      = state.project.currentPath;
+        state.project.dirty                 = false;
+        state.modals.welcomeOpen            = false;
+        state.project.suppressDirtyTracking = false;
 
         saveAppSettings(state);
         updateWindowTitle(state);
 
-        if (missingTemplates > 0)
+        if (missingTemplateCount > 0)
         {
-            state.buildStatusText = "Loaded with " + std::to_string(missingTemplates) + " missing block template(s) — saved safely as placeholders!";
-            state.buildStatusError = true;
-            state.missingPackModalOpen = true;
+            setProjectStatus(
+                state,
+                "Loaded with " + std::to_string(missingTemplateCount) + " missing block template(s) — saved safely as placeholders!",
+                true
+            );
+            state.modals.missingPackOpen = true;
         }
         else
         {
-            state.buildStatusText = "Opened " + state.projectDisplayName + " :D";
-            state.buildStatusError = false;
+            setProjectStatus(
+                state,
+                std::string(translateText(state, "project.opened_prefix", "Opened ")) + state.project.displayName + " :D",
+                false
+            );
         }
-        state.buildStatusTimestamp = SDL_GetTicks();
         return true;
     }
-    catch (const std::exception& ex)
+    catch (const std::exception& error)
     {
-        state.suppressDirtyTracking = false;
-        state.buildStatusText = std::string("Project JSON error: ") + ex.what();
-        state.buildStatusError = true;
-        state.buildStatusTimestamp = SDL_GetTicks();
+        state.project.suppressDirtyTracking = false;
+        setProjectStatus(state, std::string("Project JSON error: ") + error.what(), true);
         return false;
     }
 }
 
 void createNewBlankProject(EditorState& state)
 {
-    state.suppressDirtyTracking = true;
+    state.project.suppressDirtyTracking = true;
     resetEditorForProjectSwitch(state);
 
-    state.camX = 0.0f;
-    state.camY = 0.0f;
-    state.zoom = 1.0f;
+    state.camera.x    = 0.0f;
+    state.camera.y    = 0.0f;
+    state.camera.zoom = 1.0f;
 
-    if (const BlockTemplate* launchTmplt = findTemplateById(state.blockTemplates, "cpp.on_launch"))
-        spawnBlock(state, *launchTmplt, 48.0f, 36.0f);
+    if (const BlockTemplate* launchTemplate = findTemplateById(state.blockTemplates, "cpp.on_launch"))
+        spawnBlock(state, *launchTemplate, 48.0f, 36.0f);
 
     layoutAllBlocks(state);
     markCodeNeedToUpdate(state);
     rebuildCodeCacheIfNeeded(state);
 
-    state.currentProjectPath.clear();
-    state.projectDisplayName = tr(state, "project.untitled", "Untitled");
-    state.projectDirty = false;
-    state.welcomeModalOpen = false;
-    state.suppressDirtyTracking = false;
+    state.project.currentPath.clear();
+    state.project.displayName           = translateText(state, "project.untitled", "Untitled");
+    state.project.dirty                 = false;
+    state.modals.welcomeOpen            = false;
+    state.project.suppressDirtyTracking = false;
     updateWindowTitle(state);
 }
 
 void loadStarterMiniGameProject(EditorState& state)
 {
-    state.suppressDirtyTracking = true;
+    state.project.suppressDirtyTracking = true;
     resetEditorForProjectSwitch(state);
 
-    state.camX = 0.0f;
-    state.camY = 0.0f;
-    state.zoom = 1.0f;
+    state.camera.x    = 0.0f;
+    state.camera.y    = 0.0f;
+    state.camera.zoom = 1.0f;
 
     spawnStarterBlocks(state);
     markCodeNeedToUpdate(state);
     rebuildCodeCacheIfNeeded(state);
 
-    state.currentProjectPath.clear();
-    state.projectDisplayName = tr(state, "project.starter_name", "Starter Game");
-    state.projectDirty = false;
-    state.welcomeModalOpen = false;
-    state.suppressDirtyTracking = false;
+    state.project.currentPath.clear();
+    state.project.displayName           = translateText(state, "project.starter_name", "Starter Game");
+    state.project.dirty                 = false;
+    state.modals.welcomeOpen            = false;
+    state.project.suppressDirtyTracking = false;
     updateWindowTitle(state);
 }
 
 void loadNoodleJumpExampleProject(EditorState& state)
 {
-    state.suppressDirtyTracking = true;
+    state.project.suppressDirtyTracking = true;
     resetEditorForProjectSwitch(state);
-    state.camX = 0.0f; state.camY = 0.0f; state.zoom = 1.0f;
+
+    state.camera.x    = 0.0f;
+    state.camera.y    = 0.0f;
+    state.camera.zoom = 1.0f;
+
     spawnNoodleJumpBlocks(state);
     markCodeNeedToUpdate(state);
     rebuildCodeCacheIfNeeded(state);
-    state.currentProjectPath.clear();
-    state.projectDisplayName = "Noodle Jump";
-    state.projectDirty = false;
-    state.welcomeModalOpen = false;
-    state.suppressDirtyTracking = false;
+
+    state.project.currentPath.clear();
+    state.project.displayName           = "Noodle Jump";
+    state.project.dirty                 = false;
+    state.modals.welcomeOpen            = false;
+    state.project.suppressDirtyTracking = false;
     updateWindowTitle(state);
 }
 
@@ -648,24 +737,12 @@ void executeUnsavedActionNow(EditorState& state, PendingUnsavedAction action)
 {
     switch (action)
     {
-    case PendingUnsavedAction::NewProject:
-        createNewBlankProject(state);
-        break;
-    case PendingUnsavedAction::OpenProject:
-        openProjectOpenDialog(state);
-        break;
-    case PendingUnsavedAction::LoadStarter:
-        loadStarterMiniGameProject(state);
-        break;
-    case PendingUnsavedAction::LoadNoodleJump:
-        loadNoodleJumpExampleProject(state);
-        break;
-    case PendingUnsavedAction::StartTutorial:
-        startInteractiveTutorial(state);
-        break;
-    case PendingUnsavedAction::QuitApp:
-        state.quitConfirmed = true;
-        break;
+    case PendingUnsavedAction::NewProject:     createNewBlankProject(state);        break;
+    case PendingUnsavedAction::OpenProject:    openProjectOpenDialog(state);        break;
+    case PendingUnsavedAction::LoadStarter:    loadStarterMiniGameProject(state);   break;
+    case PendingUnsavedAction::LoadNoodleJump: loadNoodleJumpExampleProject(state); break;
+    case PendingUnsavedAction::StartTutorial:  startInteractiveTutorial(state);     break;
+    case PendingUnsavedAction::QuitApp:        state.project.quitConfirmed = true;  break;
     case PendingUnsavedAction::None:
     default:
         break;
@@ -677,14 +754,14 @@ void requestProjectAction(EditorState& state, PendingUnsavedAction action)
     if (action == PendingUnsavedAction::None)
         return;
 
-    if (!state.projectDirty)
+    if (!state.project.dirty)
     {
         executeUnsavedActionNow(state, action);
         return;
     }
 
-    state.pendingConfirmAction = action;
-    state.unsavedModalOpen = true;
+    state.project.pendingConfirmAction = action;
+    state.modals.unsavedOpen           = true;
 }
 
 static const SDL_DialogFileFilter kProjectFileFilters[] = {
@@ -692,112 +769,112 @@ static const SDL_DialogFileFilter kProjectFileFilters[] = {
     { "All Files (*.*)", "*" }
 };
 
-static void SDLCALL onProjectOpenDialogDone(void* userdata, const char* const* filelist, int)
+static void SDLCALL onProjectOpenDialogDone(void* userData, const char* const* fileList, int)
 {
-    EditorState* state = static_cast<EditorState*>(userdata);
-    if (!state || !state->projectDialogMutex)
+    EditorState* state = static_cast<EditorState*>(userData);
+    if (!state || !state->project.dialogMutex)
         return;
 
-    SDL_LockMutex(state->projectDialogMutex);
-    if (filelist && filelist[0] && filelist[0][0])
+    SDL_LockMutex(state->project.dialogMutex);
+    if (fileList && fileList[0] && fileList[0][0])
     {
-        state->pendingProjectAction = EditorState::PendingProjectDialog::Open;
-        state->pendingProjectPath = filelist[0];
+        state->project.pendingDialogAction = ProjectState::PendingDialogAction::Open;
+        state->project.pendingDialogPath   = fileList[0];
     }
     else
     {
-        state->pendingProjectAction = EditorState::PendingProjectDialog::Cancelled;
-        state->pendingProjectPath.clear();
+        state->project.pendingDialogAction = ProjectState::PendingDialogAction::Cancelled;
+        state->project.pendingDialogPath.clear();
     }
-    SDL_UnlockMutex(state->projectDialogMutex);
+    SDL_UnlockMutex(state->project.dialogMutex);
 }
 
-static void SDLCALL onProjectSaveDialogDone(void* userdata, const char* const* filelist, int)
+static void SDLCALL onProjectSaveDialogDone(void* userData, const char* const* fileList, int)
 {
-    EditorState* state = static_cast<EditorState*>(userdata);
-    if (!state || !state->projectDialogMutex)
+    EditorState* state = static_cast<EditorState*>(userData);
+    if (!state || !state->project.dialogMutex)
         return;
 
-    SDL_LockMutex(state->projectDialogMutex);
-    if (filelist && filelist[0] && filelist[0][0])
+    SDL_LockMutex(state->project.dialogMutex);
+    if (fileList && fileList[0] && fileList[0][0])
     {
-        state->pendingProjectAction = EditorState::PendingProjectDialog::Save;
-        state->pendingProjectPath = filelist[0];
+        state->project.pendingDialogAction = ProjectState::PendingDialogAction::Save;
+        state->project.pendingDialogPath   = fileList[0];
     }
     else
     {
-        state->pendingProjectAction = EditorState::PendingProjectDialog::Cancelled;
-        state->pendingProjectPath.clear();
+        state->project.pendingDialogAction = ProjectState::PendingDialogAction::Cancelled;
+        state->project.pendingDialogPath.clear();
     }
-    SDL_UnlockMutex(state->projectDialogMutex);
+    SDL_UnlockMutex(state->project.dialogMutex);
 }
 
 void openProjectOpenDialog(EditorState& state)
 {
-    if (!state.projectDialogMutex)
-        state.projectDialogMutex = SDL_CreateMutex();
+    if (!state.project.dialogMutex)
+        state.project.dialogMutex = SDL_CreateMutex();
 
-    std::string defLoc = toUtf8(getProjectsDefaultDir() / "");
-    SDL_ShowOpenFileDialog(onProjectOpenDialogDone, &state, state.mainWindow,
-        kProjectFileFilters, 2, defLoc.c_str(), false);
+    std::string defaultLocation = toUtf8(getProjectsDefaultDir() / "");
+    SDL_ShowOpenFileDialog(onProjectOpenDialogDone, &state, state.window.mainWindow,
+                           kProjectFileFilters, 2, defaultLocation.c_str(), false);
 }
 
 void openProjectSaveDialog(EditorState& state, bool saveAs, PendingUnsavedAction afterSaveAction)
 {
-    if (!saveAs && !state.currentProjectPath.empty())
+    if (!saveAs && !state.project.currentPath.empty())
     {
-        if (saveProjectToFile(state, state.currentProjectPath) && afterSaveAction != PendingUnsavedAction::None)
+        if (saveProjectToFile(state, state.project.currentPath) && afterSaveAction != PendingUnsavedAction::None)
             executeUnsavedActionNow(state, afterSaveAction);
         return;
     }
 
-    if (!state.projectDialogMutex)
-        state.projectDialogMutex = SDL_CreateMutex();
+    if (!state.project.dialogMutex)
+        state.project.dialogMutex = SDL_CreateMutex();
 
-    state.afterSaveAction = afterSaveAction;
+    state.project.afterSaveAction = afterSaveAction;
 
-    filesystem::path defPath = !state.currentProjectPath.empty()
-        ? fromUtf8(state.currentProjectPath.c_str())
+    filesystem::path defaultPath = !state.project.currentPath.empty()
+        ? fromUtf8(state.project.currentPath.c_str())
         : (getProjectsDefaultDir() / "my_project.json");
-    std::string defStr = toUtf8(defPath);
+    std::string defaultLocation = toUtf8(defaultPath);
 
-    SDL_ShowSaveFileDialog(onProjectSaveDialogDone, &state, state.mainWindow,
-        kProjectFileFilters, 2, defStr.c_str());
+    SDL_ShowSaveFileDialog(onProjectSaveDialogDone, &state, state.window.mainWindow,
+                           kProjectFileFilters, 2, defaultLocation.c_str());
 }
 
 void pollProjectDialogs(EditorState& state)
 {
-    if (!state.projectDialogMutex)
+    if (!state.project.dialogMutex)
         return;
 
-    EditorState::PendingProjectDialog action = EditorState::PendingProjectDialog::None;
-    std::string path;
+    ProjectState::PendingDialogAction action = ProjectState::PendingDialogAction::None;
+    std::string selectedPath;
 
-    SDL_LockMutex(state.projectDialogMutex);
-    if (state.pendingProjectAction != EditorState::PendingProjectDialog::None)
+    SDL_LockMutex(state.project.dialogMutex);
+    if (state.project.pendingDialogAction != ProjectState::PendingDialogAction::None)
     {
-        action = state.pendingProjectAction;
-        path = std::move(state.pendingProjectPath);
-        state.pendingProjectAction = EditorState::PendingProjectDialog::None;
-        state.pendingProjectPath.clear();
+        action       = state.project.pendingDialogAction;
+        selectedPath = std::move(state.project.pendingDialogPath);
+        state.project.pendingDialogAction = ProjectState::PendingDialogAction::None;
+        state.project.pendingDialogPath.clear();
     }
-    SDL_UnlockMutex(state.projectDialogMutex);
+    SDL_UnlockMutex(state.project.dialogMutex);
 
-    if (action == EditorState::PendingProjectDialog::Open)
+    if (action == ProjectState::PendingDialogAction::Open)
     {
-        loadProjectFromFile(state, path);
+        loadProjectFromFile(state, selectedPath);
     }
-    else if (action == EditorState::PendingProjectDialog::Save)
+    else if (action == ProjectState::PendingDialogAction::Save)
     {
-        PendingUnsavedAction nextAction = state.afterSaveAction;
-        state.afterSaveAction = PendingUnsavedAction::None;
+        PendingUnsavedAction nextAction = state.project.afterSaveAction;
+        state.project.afterSaveAction   = PendingUnsavedAction::None;
 
-        if (saveProjectToFile(state, path) && nextAction != PendingUnsavedAction::None)
+        if (saveProjectToFile(state, selectedPath) && nextAction != PendingUnsavedAction::None)
             executeUnsavedActionNow(state, nextAction);
     }
-    else if (action == EditorState::PendingProjectDialog::Cancelled)
+    else if (action == ProjectState::PendingDialogAction::Cancelled)
     {
-        state.afterSaveAction = PendingUnsavedAction::None;
+        state.project.afterSaveAction = PendingUnsavedAction::None;
     }
 }
 

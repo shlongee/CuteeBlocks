@@ -1,36 +1,40 @@
-#include "Compiler.h"
+// Compiler_Web.cpp : Cross-platform / WebGL2 stub keeping Windows headers out of non-Windows builds
 
-// Cross-platform fallback / future WebAssembly compiler backend :3
-// Keeps Windows-only headers (<windows.h>, <winhttp.h>) completely out of Web/Linux/macOS/Android builds
+#include "Compiler.h"
 
 ToolchainStatus checkToolchainStatus(const std::vector<SdkSpec>&)
 {
-	return { true, true,{} };
+    return { true, true, {} };
 }
 
 void startToolchainDownload(SetupDownloadState& download)
 {
-	download.mode = SetupPlaqueMode::None;
+    download.mode = SetupPlaqueMode::None;
 }
 
 void cancelToolchainDownload(SetupDownloadState& download)
 {
-	download.mode = SetupPlaqueMode::None;
+    download.mode = SetupPlaqueMode::None;
 }
 
 bool pollToolchainDownload(SetupDownloadState&)
 {
-	return false;
+    return false;
 }
 
 BuildResult buildAndRunCpp(const BuildConfig& config, SDL_Process*&)
 {
-	(void)config;
-	return {
-		false,
-		"Web/cross-platform compiler backend coming soon!",
-		""
-	};
+    (void)config;
+    return {
+        false,
+        "Web/cross-platform compiler backend coming soon!",
+        ""
+    };
+}
+
+void openFolderInOs(const std::filesystem::path& folderPath)
+{
+    (void)folderPath;
 }
 
 void openGameOutputFolder()

@@ -1,7 +1,8 @@
-// Tutorial.h : Manual 19-step interactive "Build Your First Game" spotlight tour for CuteeBlocks!
+// Tutorial.h : Self-healing, tab-aware interactive tutorial with gentle spotlight highlights
 #pragma once
 
 #include <imgui.h>
+#include <string>
 
 struct EditorState;
 
@@ -9,28 +10,37 @@ struct EditorState;
 
 struct TutorialState
 {
-	bool active = false;
-	int step = 0;
+    bool active = false;
+    int  step = 0;
+    int  lastPositionedStep = -1;
+    int  runCount = 0;
+    int  stepRunBaseline = 0;
+    bool milestoneDone[34]{};
 
-	// Screen rects captured every frame for spotlight highlighting (x0, y0, x1, y1)
-	ImVec4 settingsButtonRect{};
-	ImVec4 runButtonRect{};
-	ImVec4 scriptTabBarRect{};
-	ImVec4 canvasRect{};
-	ImVec4 codePaneRect{};
+    // Live UI rectangles captured each frame for spotlight cutouts (x0, y0, x1, y1)
+    ImVec4 modeButtonRect{};
+    ImVec4 settingsButtonRect{};
+    ImVec4 runButtonRect{};
+    ImVec4 searchBarRect{};
+    ImVec4 packFilterRect{};
+    ImVec4 scriptTabBarRect{};
+    ImVec4 canvasRect{};
+    ImVec4 codePaneRect{};
+
+    // Exact tab button and sidebar block card tracking
+    int         highlightTabId = -1;
+    ImVec4      highlightTabRect{};
+    std::string highlightTemplateId;
+    std::string previousHighlightTemplateId;
+    ImVec4      highlightTemplateRect{};
 };
 
 #pragma endregion
 
 #pragma region Public Functions
 
-// Resets the canvas to a fresh "On launch" project and starts Step 1/19 of the guided tour
 void startInteractiveTutorial(EditorState& state);
-
-// Stops the tutorial cleanly without erasing any blocks you built
 void stopInteractiveTutorial(EditorState& state, bool markCompleted);
-
-// Draws the clickable spotlight layer and undimmed floating instruction card above all IDE panes
 void drawInteractiveTutorial(EditorState& state);
 
 #pragma endregion

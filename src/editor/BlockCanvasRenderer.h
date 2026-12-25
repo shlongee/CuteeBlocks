@@ -8,47 +8,43 @@
 
 inline constexpr int kMaxSdfBranches = 16;
 
-// Uniform data for drawing one SDF shape (or snap bar) on the GPU
+// Uniform payload for drawing one SDF block shape (or snap indicator bar) on the GPU
 struct SdfBlockDrawItem
 {
-	ImVec4 bodyRect{};
-	ImVec4 headerRect{};
-	ImVec4 spineRect{};
-	ImVec4 footerRect{};
-	ImVec4 branchBars[kMaxSdfBranches]{};
-	ImVec2 branchMouths[kMaxSdfBranches]{};
-	int branchCount = 1;
-	int branchInlineMask = 0;
+    ImVec4 bodyRect{};
+    ImVec4 headerRect{};
+    ImVec4 spineRect{};
+    ImVec4 footerRect{};
+    ImVec4 branchBars[kMaxSdfBranches]{};
+    ImVec2 branchMouths[kMaxSdfBranches]{};
+    int    branchCount = 1;
+    int    branchInlineMask = 0;
 
-	ImVec4 color{};
-	ImVec4 accentColor{ 0.0f, 1.0f, 1.0f, 1.0f };
+    ImVec4 color{};
+    ImVec4 accentColor{ 0.0f, 1.0f, 1.0f, 1.0f };
 
-	int blockKind = 0;   // 0 = Statement, 1 = Container, 2 = Hat, 3 = Cap, 4 = Reporter
-	int valueShape = 0;  // 0 = Capsule (Number), 1 = Hex (Bool), 2 = String, 3 = Color, 4 = Octagon (Vec/Struct), 5 = Tag (Resource/List)
-	float cornerRadius = 10.0f;
-	float filletRadius = 5.0f;
-	float zoom = 1.0f;
-	bool selected = false;
-	bool hovered = false;
-	bool dragged = false;
-	bool isSnapBar = false;
+    int   blockKind = 0;   // 0 = Statement, 1 = Container, 2 = Hat, 3 = Cap, 4 = Reporter
+    int   valueShape = 0;  // 0 = Capsule, 1 = Hexagon, 2 = String, 3 = Color, 4 = Octagon, 5 = Tag
+    float zoom = 1.0f;
+    bool  selected = false;
+    bool  hovered = false;
+    bool  isSnapBar = false;
+    bool  isVerticalSnapBar = false;
 
-	int connFlags = 0;          // bit0=rightTab, bit1=leftSocket, bit2=hideTopSocket, bit3=hideBottomTab
-	float sideNotchY = 0.0f;
-	bool isVerticalSnapBar = false;
+    int   connectionFlags = 0; // bit0=rightTab, bit1=leftSocket, bit2=hideTopSocket, bit3=hideBottomTab
+    float sideNotchY = 0.0f;
 };
 
 class BlockCanvasRenderer;
 
 struct SdfDrawCallbackData
 {
-	BlockCanvasRenderer* renderer = nullptr;
-	SdfBlockDrawItem item{};
-	ImVec2 displayPos{};
-	ImVec2 displaySize{};
-	ImVec2 fbScale{};
-	int fbHeight = 0;
-	float timeSeconds = 0.0f;
+    BlockCanvasRenderer* renderer = nullptr;
+    SdfBlockDrawItem     item{};
+    ImVec2               displayPosition{};
+    ImVec2               displaySize{};
+    ImVec2               framebufferScale{};
+    int                  framebufferHeight = 0;
 };
 
 #pragma endregion
@@ -58,44 +54,40 @@ struct SdfDrawCallbackData
 class BlockCanvasRenderer
 {
 public:
-	bool init();
-	void shutdown();
+    bool init();
+    void shutdown();
 
-	static const char* getGlslVersion();
-	static void clearScreen(SDL_Window* window, const ImVec4& clearColor);
+    static const char* getGlslVersion();
+    static void clearScreen(SDL_Window* window, const ImVec4& clearColor);
 
-	void drawItem(const SdfDrawCallbackData& data, const ImVec4& clipRect) const;
-	static void renderCallback(const ImDrawList* parentList, const ImDrawCmd* cmd);
+    void drawItem(const SdfDrawCallbackData& data, const ImVec4& clipRect) const;
+    static void renderCallback(const ImDrawList* parentList, const ImDrawCmd* command);
 
 private:
-	unsigned int program = 0;
-	unsigned int emptyVao = 0;
+    unsigned int shaderProgram = 0;
+    unsigned int emptyVertexArray = 0;
 
-	int uQuadRect = -1;
-	int uDisplayPos = -1;
-	int uDisplaySize = -1;
-	int uBodyRect = -1;
-	int uHeaderRect = -1;
-	int uSpineRect = -1;
-	int uFooterRect = -1;
-	int uBranchBars = -1;
-	int uBranchMouths = -1;
-	int uBranchCount = -1;
-	int uBranchInlineMask = -1;
-	int uColor = -1;
-	int uAccentColor = -1;
-	int uBlockKind = -1;
-	int uValueShape = -1;
-	int uRadius = -1;
-	int uFillet = -1;
-	int uZoom = -1;
-	int uSelected = -1;
-	int uHovered = -1;
-	int uDragged = -1;
-	int uIsSnapBar = -1;
-	int uTime = -1;
-	int uConnFlags = -1;
-	int uSideNotchY = -1;
+    int uniformQuadRect = -1;
+    int uniformDisplayPos = -1;
+    int uniformDisplaySize = -1;
+    int uniformBodyRect = -1;
+    int uniformHeaderRect = -1;
+    int uniformSpineRect = -1;
+    int uniformFooterRect = -1;
+    int uniformBranchBars = -1;
+    int uniformBranchMouths = -1;
+    int uniformBranchCount = -1;
+    int uniformBranchInlineMask = -1;
+    int uniformColor = -1;
+    int uniformAccentColor = -1;
+    int uniformBlockKind = -1;
+    int uniformValueShape = -1;
+    int uniformConnectionFlags = -1;
+    int uniformSideNotchY = -1;
+    int uniformZoom = -1;
+    int uniformSelected = -1;
+    int uniformHovered = -1;
+    int uniformIsSnapBar = -1;
 };
 
 #pragma endregion

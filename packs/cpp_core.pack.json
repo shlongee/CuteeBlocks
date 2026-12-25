@@ -1,8 +1,8 @@
 {
   "packId": "cpp",
   "name": "C++ Core",
-  "version": "2.0",
-  "description": "Unified C++ blocks: control mutators, loops, variables, typed Math/Logic/Text/List reporters, functions, structs & enums :3",
+  "version": "2.1",
+  "description": "Core C++ blocks: control flow, mutators, variables, typed Math/Logic/Text/List reporters, functions, structs, and enums",
   "order": 1,
   "windowedApp": false,
   "includes": [
@@ -13,7 +13,8 @@
     "<algorithm>",
     "<cstdlib>",
     "<ctime>",
-    "<chrono>"
+    "<chrono>",
+    "<thread>"
   ],
   "linkFlagsWindows": [],
   "linkFlagsWeb": [],
@@ -154,23 +155,23 @@
     ],
     "cpp.math_2arg": [
       {
-        "label": "min (smaller)",
+        "label": "min  (smaller)",
         "value": "std::min"
       },
       {
-        "label": "max (larger)",
+        "label": "max  (larger)",
         "value": "std::max"
       },
       {
-        "label": "pow (power)",
+        "label": "pow  (power)",
         "value": "std::pow"
       },
       {
-        "label": "atan2",
+        "label": "atan2 (angle)",
         "value": "std::atan2"
       },
       {
-        "label": "fmod (float %)",
+        "label": "fmod (decimal %)",
         "value": "std::fmod"
       }
     ],
@@ -225,7 +226,7 @@
       "codeFormat": "On launch",
       "easyFormat": "When Program Starts",
       "defaultArguments": [],
-      "info": "Main entry point (int main)! Blocks snapped underneath run when your program launches :3",
+      "info": "Main entry point (int main). Blocks snapped underneath run when your program launches.",
       "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/main-function-and-command-line-args"
     },
 
@@ -246,7 +247,7 @@
           "valueType": "bool"
         }
       ],
-      "info": "Runs inner blocks if the condition is true. Click [+ else if] or [+ else] on the bottom bar to expand!",
+      "info": "Runs inner blocks when the condition is true. Select the block to add [+ else if] or [+ else] branches.",
       "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/if-else-statement-cpp"
     },
     {
@@ -254,7 +255,7 @@
       "category": "Control",
       "kind": "container",
       "mutatorKind": "switch",
-      "order": 15,
+      "order": 20,
       "color": "#D9822B",
       "codeFormat": "switch ({})",
       "easyFormat": "switch on {}",
@@ -267,14 +268,14 @@
           "valueType": "comparable"
         }
       ],
-      "info": "Single multi-case switcher! Click [+ case] or [+ default], reorder with ^ / v, and remove safely with x.",
+      "info": "Multi-case state switcher. Select to add [+ case] or [+ default], reorder with ^ / v, or remove with x.",
       "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/switch-statement-cpp"
     },
     {
       "id": "cpp.repeat",
       "category": "Control",
       "kind": "container",
-      "order": 20,
+      "order": 30,
       "color": "#D9822B",
       "codeFormat": "repeat ({})",
       "easyFormat": "repeat {} times",
@@ -288,13 +289,13 @@
           "numericKind": "int"
         }
       ],
-      "info": "Repeats inner blocks a fixed number of times!"
+      "info": "Repeats inner blocks a fixed number of times."
     },
     {
       "id": "cpp.while",
       "category": "Control",
       "kind": "container",
-      "order": 25,
+      "order": 40,
       "color": "#D9822B",
       "codeFormat": "while ({})",
       "easyFormat": "while {}",
@@ -306,7 +307,7 @@
           "valueType": "bool"
         }
       ],
-      "info": "Repeats inner blocks as long as the condition stays true!",
+      "info": "Repeats inner blocks as long as the condition stays true.",
       "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/while-statement-cpp"
     },
     {
@@ -314,26 +315,26 @@
       "category": "Control",
       "kind": "container",
       "easyHidden": true,
-      "order": 30,
+      "order": 50,
       "color": "#D9822B",
       "codeFormat": "for (int {} = {}; {} < {}; {}++)",
       "defaultArguments": [ "i", "0", "i", "5", "i" ],
       "fields": [
         {
           "kind": "variable",
-          "label": "Loop Variable",
+          "label": "Counter Variable",
           "declaresVar": true,
           "acceptsReporter": false
         },
         {
           "kind": "number",
-          "label": "Start",
+          "label": "Start Value",
           "valueType": "number",
           "numericKind": "int"
         },
         {
           "kind": "variable",
-          "label": "Loop Variable",
+          "label": "Counter Variable",
           "acceptsReporter": false
         },
         {
@@ -344,22 +345,22 @@
         },
         {
           "kind": "variable",
-          "label": "Loop Variable",
+          "label": "Counter Variable",
           "acceptsReporter": false
         }
       ],
-      "info": "Classic C++ counted for-loop exposing the loop counter variable!",
+      "info": "Classic C++ counted for-loop exposing its counter variable.",
       "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/for-statement-cpp"
     },
     {
       "id": "cpp.wait_seconds",
       "category": "Control",
       "kind": "statement",
-      "order": 35,
+      "order": 60,
       "color": "#D9822B",
       "codeFormat": "WaitSeconds({});",
       "easyFormat": "wait {} seconds",
-      "cppFormat": "for (auto _t0 = std::chrono::steady_clock::now(); std::chrono::duration<double>(std::chrono::steady_clock::now() - _t0).count() < ({}); );",
+      "cppFormat": "std::this_thread::sleep_for(std::chrono::duration<double>({}));",
       "defaultArguments": [ "1.0" ],
       "fields": [
         {
@@ -368,58 +369,58 @@
           "valueType": "number"
         }
       ],
-      "info": "Pauses execution for N seconds (portable C++ clock loop, works everywhere!)."
+      "info": "Sleeps the current thread for N seconds (0% CPU). For Raylib games, use a timer variable with dt instead of pausing inside the game loop."
     },
     {
       "id": "cpp.break",
       "category": "Control",
       "kind": "cap",
-      "order": 40,
+      "order": 70,
       "color": "#B83258",
       "codeFormat": "break;",
       "easyFormat": "stop loop",
       "defaultArguments": [],
-      "info": "Exits the current loop immediately (Cap block: nothing can snap below it!)."
+      "info": "Exits the current loop immediately (Cap block: nothing snaps underneath)."
     },
     {
       "id": "cpp.continue",
       "category": "Control",
       "kind": "cap",
-      "order": 42,
+      "order": 72,
       "color": "#B83258",
       "codeFormat": "continue;",
       "easyFormat": "skip to next loop turn",
       "defaultArguments": [],
-      "info": "Skips the rest of the current loop iteration and starts the next turn!"
+      "info": "Skips the rest of this loop turn and moves to the next iteration."
     },
     {
       "id": "cpp.stop_return",
       "category": "Control",
       "kind": "cap",
       "easyHidden": true,
-      "order": 45,
+      "order": 80,
       "color": "#B83258",
       "codeFormat": "return {};",
       "defaultArguments": [ "0" ],
       "fields": [
         {
-          "kind": "number",
+          "kind": "code",
           "label": "Return Value",
           "valueType": "any"
         }
       ],
-      "info": "Returns a value from the current function (or exits main with an exit code!)."
+      "info": "Returns a value from the current function (or exits main with an exit code)."
     },
     {
       "id": "cpp.return_void",
       "category": "Control",
       "kind": "cap",
       "easyHidden": true,
-      "order": 46,
+      "order": 82,
       "color": "#B83258",
       "codeFormat": "return;",
       "defaultArguments": [],
-      "info": "Exits a void function immediately!"
+      "info": "Exits a void function immediately."
     },
 
     {
@@ -450,14 +451,14 @@
           "valueType": "any"
         }
       ],
-      "info": "Creates a new local variable (choose int, float, double, bool, or std::string)!",
+      "info": "Creates a local variable (int, float, double, bool, or std::string).",
       "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/fundamental-types-cpp"
     },
     {
       "id": "cpp.compound_assign",
       "category": "Variables",
       "kind": "statement",
-      "order": 105,
+      "order": 110,
       "color": "#C03A8C",
       "codeFormat": "{} {} {};",
       "easyFormat": "update {} {} {}",
@@ -481,7 +482,7 @@
           "valueType": "any"
         }
       ],
-      "info": "Sets or modifies a variable (=, +=, -=, *=, /=, %=)!",
+      "info": "Sets or updates a variable (=, +=, -=, *=, /=, %=).",
       "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/assignment-operators"
     },
     {
@@ -491,7 +492,7 @@
       "isTopLevel": true,
       "topLevelPriority": 20,
       "easyHidden": true,
-      "order": 110,
+      "order": 120,
       "color": "#9130B8",
       "codeFormat": "{} {} = {};",
       "defaultArguments": [ "int", "score", "0" ],
@@ -521,7 +522,7 @@
       "category": "Variables",
       "kind": "statement",
       "easyHidden": true,
-      "order": 115,
+      "order": 130,
       "color": "#C03A8C",
       "codeFormat": "{} {} = {};",
       "defaultArguments": [ "Player", "player", "{}" ],
@@ -544,7 +545,7 @@
           "valueType": "any"
         }
       ],
-      "info": "Creates a local variable from one of your Struct or Enum types!"
+      "info": "Creates a local variable from a custom Struct or Enum type."
     },
     {
       "id": "cpp.global_struct_var",
@@ -553,7 +554,7 @@
       "isTopLevel": true,
       "topLevelPriority": 20,
       "easyHidden": true,
-      "order": 120,
+      "order": 140,
       "color": "#9130B8",
       "codeFormat": "{} {} = {};",
       "defaultArguments": [ "Player", "player", "{}" ],
@@ -576,14 +577,14 @@
           "valueType": "any"
         }
       ],
-      "info": "Global Struct/Enum variable shared across all Functions and Tabs!"
+      "info": "Global Struct or Enum variable shared across all Functions and Tabs."
     },
     {
       "id": "cpp.field_assign",
       "category": "Variables",
       "kind": "statement",
       "easyHidden": true,
-      "order": 125,
+      "order": 150,
       "color": "#C03A8C",
       "codeFormat": "{}.{} {} {};",
       "defaultArguments": [ "player", "x", "+=", "5" ],
@@ -611,7 +612,7 @@
           "valueType": "any"
         }
       ],
-      "info": "Reads or updates a member field inside a struct object (e.g. player.x += 5;)."
+      "info": "Updates a member field inside a struct object (e.g. player.x += 5;)."
     },
 
     {
@@ -630,13 +631,13 @@
           "valueType": "string"
         }
       ],
-      "info": "Prints a text message line to the console window!"
+      "info": "Prints a text line to the console window."
     },
     {
       "id": "cpp.print_value",
       "category": "Console & Notes",
       "kind": "statement",
-      "order": 162,
+      "order": 165,
       "color": "#2E9E75",
       "codeFormat": "std::cout << ({}) << std::endl;",
       "easyFormat": "print value {}",
@@ -648,13 +649,13 @@
           "valueType": "any"
         }
       ],
-      "info": "Prints any variable, number, or expression value to the console!"
+      "info": "Prints any variable, number, or expression value to the console."
     },
     {
       "id": "cpp.read_input",
       "category": "Console & Notes",
       "kind": "statement",
-      "order": 164,
+      "order": 170,
       "color": "#2E9E75",
       "codeFormat": "std::cin >> {};",
       "easyFormat": "ask input into {}",
@@ -667,24 +668,24 @@
           "acceptsReporter": false
         }
       ],
-      "info": "Waits for console input and stores it into a variable!"
+      "info": "Waits for console input and stores the answer in a variable."
     },
     {
       "id": "cpp.seed_random",
       "category": "Console & Notes",
       "kind": "statement",
-      "order": 166,
+      "order": 175,
       "color": "#2DA44E",
       "codeFormat": "std::srand((unsigned)std::time(nullptr));",
       "easyFormat": "shuffle random seed",
       "defaultArguments": [],
-      "info": "Seeds std::rand() with the clock time so random values change every run!"
+      "info": "Seeds std::rand() from the current clock so random values differ on each run."
     },
     {
       "id": "cpp.comment",
       "category": "Console & Notes",
       "kind": "statement",
-      "order": 170,
+      "order": 180,
       "color": "#4A7BD0",
       "codeFormat": "// {}",
       "easyFormat": "note: {}",
@@ -697,7 +698,7 @@
           "acceptsReporter": false
         }
       ],
-      "info": "Adds a C++ // comment note inside your stack (ignored by compiler)."
+      "info": "Adds a C++ // comment note inside your stack (ignored by the compiler)."
     },
 
     {
@@ -728,7 +729,7 @@
           "valueType": "number"
         }
       ],
-      "info": "Calculates arithmetic (+, -, *, /, %) and safely adds parentheses when nested!"
+      "info": "Arithmetic (+, -, *, /, %). Automatically adds parentheses when nested inside another expression."
     },
     {
       "id": "cpp.val_math_fn",
@@ -736,7 +737,7 @@
       "kind": "reporter",
       "returnType": "number",
       "returnNumericKind": "float",
-      "order": 205,
+      "order": 210,
       "color": "#2DA44E",
       "codeFormat": "{}({})",
       "easyFormat": "{} of {}",
@@ -754,14 +755,14 @@
           "valueType": "number"
         }
       ],
-      "info": "Applies a math function (abs, sqrt, round, floor, ceil, sin, cos, tan)."
+      "info": "Single-argument math function (abs, sqrt, round, floor, ceil, trig, exp, log)."
     },
     {
       "id": "cpp.val_math_2arg",
       "category": "Values - Math",
       "kind": "reporter",
       "returnType": "number",
-      "order": 210,
+      "order": 220,
       "color": "#2DA44E",
       "codeFormat": "{}({}, {})",
       "defaultArguments": [ "std::min", "x", "100" ],
@@ -783,7 +784,7 @@
           "valueType": "number"
         }
       ],
-      "info": "Two-number math helper (min, max, pow, atan2, fmod)."
+      "info": "Two-argument math helper (min, max, pow, atan2, fmod)."
     },
     {
       "id": "cpp.val_clamp",
@@ -791,7 +792,7 @@
       "kind": "reporter",
       "returnType": "number",
       "returnNumericKind": "float",
-      "order": 215,
+      "order": 230,
       "color": "#2DA44E",
       "codeFormat": "std::clamp((float)({}), (float)({}), (float)({}))",
       "easyFormat": "clamp {} between {} and {}",
@@ -813,7 +814,7 @@
           "valueType": "number"
         }
       ],
-      "info": "Keeps a number safely locked between Min and Max (great for screen bounds!)."
+      "info": "Clamps a number between Min and Max."
     },
     {
       "id": "cpp.val_lerp",
@@ -821,7 +822,7 @@
       "kind": "reporter",
       "returnType": "number",
       "returnNumericKind": "float",
-      "order": 220,
+      "order": 240,
       "color": "#2DA44E",
       "codeFormat": "std::lerp((float)({}), (float)({}), (float)({}))",
       "easyFormat": "blend {} to {} by {}",
@@ -843,7 +844,7 @@
           "valueType": "number"
         }
       ],
-      "info": "Smoothly blends between A and B (C++20 std::lerp)!"
+      "info": "Smoothly blends between A and B using C++20 std::lerp."
     },
     {
       "id": "cpp.val_random",
@@ -851,26 +852,26 @@
       "kind": "reporter",
       "returnType": "number",
       "returnNumericKind": "int",
-      "order": 225,
+      "order": 245,
       "color": "#2DA44E",
-      "codeFormat": "((std::rand() % ({})) + ({}))",
+      "codeFormat": "((std::rand() % std::max(1, ({}))) + ({}))",
       "easyFormat": "random {} values from {}",
       "defaultArguments": [ "6", "1" ],
       "fields": [
         {
           "kind": "number",
-          "label": "Count (e.g. 6)",
+          "label": "Count (min 1)",
           "valueType": "number",
           "numericKind": "int"
         },
         {
           "kind": "number",
-          "label": "Start (e.g. 1)",
+          "label": "Start Value",
           "valueType": "number",
           "numericKind": "int"
         }
       ],
-      "info": "Generates a random integer from Start up to Start + Count - 1 (no Raylib required!)."
+      "info": "Generates a random whole number from Start up to Start + Count - 1 (safe against Count = 0)."
     },
 
     {
@@ -891,7 +892,7 @@
           "acceptsReporter": false
         }
       ],
-      "info": "Constant true or false boolean chip!"
+      "info": "Constant true or false boolean chip."
     },
     {
       "id": "cpp.val_compare_eq",
@@ -921,7 +922,7 @@
           "valueType": "comparable"
         }
       ],
-      "info": "Checks whether two matching values (numbers, bools, strings) are equal (==) or not equal (!=)."
+      "info": "Checks equality (==) or inequality (!=) between two compatible values."
     },
     {
       "id": "cpp.val_compare_ord",
@@ -951,7 +952,7 @@
           "valueType": "number"
         }
       ],
-      "info": "Compares two numbers (<, <=, >, >=)!"
+      "info": "Compares two numbers (<, <=, >, >=)."
     },
     {
       "id": "cpp.val_logic",
@@ -981,7 +982,7 @@
           "valueType": "bool"
         }
       ],
-      "info": "Combines two boolean conditions using AND (&&) or OR (||)!"
+      "info": "Combines two boolean conditions using AND (&&) or OR (||)."
     },
     {
       "id": "cpp.val_not",
@@ -1000,7 +1001,7 @@
           "valueType": "bool"
         }
       ],
-      "info": "Flips true into false and false into true!"
+      "info": "Flips true to false and false to true."
     },
 
     {
@@ -1021,7 +1022,7 @@
           "acceptsReporter": false
         }
       ],
-      "info": "A reusable text literal chip!"
+      "info": "Reusable text literal chip (quotes are added automatically)."
     },
     {
       "id": "cpp.val_join_text",
@@ -1036,16 +1037,16 @@
       "fields": [
         {
           "kind": "text",
-          "label": "First Part",
+          "label": "Text (\"...\") or Var A",
           "valueType": "string"
         },
         {
           "kind": "text",
-          "label": "Second Part",
+          "label": "Text (\"...\") or Var B",
           "valueType": "string"
         }
       ],
-      "info": "Joins two pieces of text together into one std::string!"
+      "info": "Joins two std::string values or string variables. Put quotes around literal text or snap a text \"...\" chip inside."
     },
     {
       "id": "cpp.val_to_string",
@@ -1064,7 +1065,7 @@
           "valueType": "number"
         }
       ],
-      "info": "Converts any number safely into text (std::string)!"
+      "info": "Converts any number safely into std::string text."
     },
 
     {
@@ -1092,7 +1093,7 @@
           "acceptsReporter": false
         }
       ],
-      "info": "Defines a reusable function (emitted above main, callable from any Tab!).",
+      "info": "Defines a reusable void function (emitted above main, callable from any Tab).",
       "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/functions-cpp"
     },
     {
@@ -1126,7 +1127,7 @@
           "acceptsReporter": false
         }
       ],
-      "info": "Defines a function that returns a value (use return inside it!)."
+      "info": "Defines a function that returns a value (use return inside)."
     },
     {
       "id": "cpp.call_func",
@@ -1150,7 +1151,7 @@
           "valueType": "any"
         }
       ],
-      "info": "Calls one of your functions!"
+      "info": "Calls one of your custom functions."
     },
     {
       "id": "cpp.call_assign",
@@ -1164,7 +1165,7 @@
       "fields": [
         {
           "kind": "variable",
-          "label": "Store Answer In",
+          "label": "Store Result In",
           "acceptsReporter": false
         },
         {
@@ -1179,7 +1180,7 @@
           "valueType": "any"
         }
       ],
-      "info": "Calls a typed function and stores its return value into a variable!"
+      "info": "Calls a returning function and stores the result in a variable."
     },
     {
       "id": "cpp.val_call_expr",
@@ -1204,7 +1205,7 @@
           "valueType": "any"
         }
       ],
-      "info": "Calls a returning function right inside another block's slot!"
+      "info": "Calls a returning function directly inside another block's argument slot."
     },
 
     {
@@ -1228,7 +1229,7 @@
           "acceptsReporter": false
         }
       ],
-      "info": "Defines a custom object blueprint! Snap Struct Field blocks inside it.",
+      "info": "Defines a custom object blueprint. Snap Struct Field blocks inside it.",
       "docUrl": "https://learn.microsoft.com/en-us/cpp/cpp/struct-cpp"
     },
     {
@@ -1259,7 +1260,7 @@
           "valueType": "any"
         }
       ],
-      "info": "Adds a member variable inside a Struct (e.g. float x = 0;)."
+      "info": "Adds a built-in field inside a Struct (e.g. float x = 0;)."
     },
     {
       "id": "cpp.struct_field_custom",
@@ -1289,7 +1290,7 @@
           "valueType": "any"
         }
       ],
-      "info": "Adds a custom type field inside a Struct (e.g. Texture2D, Vector2, another Struct)."
+      "info": "Adds a custom type field inside a Struct (Texture2D, Vector2, another Struct, etc.)."
     },
     {
       "id": "cpp.enum",
@@ -1312,7 +1313,7 @@
           "acceptsReporter": false
         }
       ],
-      "info": "Defines named state constants (great with switch!)."
+      "info": "Defines named state constants (pairs cleanly with switch)."
     },
     {
       "id": "cpp.enum_value",
@@ -1331,7 +1332,7 @@
           "acceptsReporter": false
         }
       ],
-      "info": "One named option inside an Enum!"
+      "info": "One named option inside an Enum."
     },
 
     {
@@ -1359,7 +1360,7 @@
           "acceptsReporter": false
         }
       ],
-      "info": "Global dynamic list (std::vector) shared across all Functions and Tabs!",
+      "info": "Global dynamic list (std::vector) shared across all Functions and Tabs.",
       "docUrl": "https://en.cppreference.com/w/cpp/container/vector"
     },
     {
@@ -1385,7 +1386,7 @@
           "acceptsReporter": false
         }
       ],
-      "info": "Creates a local dynamic list (std::vector)!"
+      "info": "Creates a local dynamic list (std::vector)."
     },
     {
       "id": "cpp.list_add",
@@ -1410,7 +1411,7 @@
           "valueType": "any"
         }
       ],
-      "info": "Appends a new item to the end of a list!"
+      "info": "Appends a new item to the end of a list."
     },
     {
       "id": "cpp.list_remove_at",
@@ -1443,7 +1444,7 @@
           "numericKind": "int"
         }
       ],
-      "info": "Removes the item at index (use inside Reverse Loop when deleting items mid-loop!)."
+      "info": "Removes the item at Index (use inside Reverse Loop when erasing items mid-loop)."
     },
     {
       "id": "cpp.list_clear",
@@ -1463,7 +1464,7 @@
           "acceptsReporter": false
         }
       ],
-      "info": "Removes all items from a list!"
+      "info": "Removes all items from a list."
     },
     {
       "id": "cpp.list_set",
@@ -1494,7 +1495,7 @@
           "valueType": "any"
         }
       ],
-      "info": "Replaces the item at index in a list!"
+      "info": "Replaces the item at Index in a list."
     },
     {
       "id": "cpp.list_item_field",
@@ -1562,7 +1563,7 @@
           "acceptsReporter": false
         }
       ],
-      "info": "Loops through every item in a list (auto& lets you modify each item directly!)."
+      "info": "Loops through every item in a list by reference (auto& edits items directly)."
     },
     {
       "id": "cpp.list_reverse_for",
@@ -1582,7 +1583,7 @@
           "acceptsReporter": false
         }
       ],
-      "info": "Safe backward index loop (i from size-1 down to 0) so deleting items never skips or crashes!"
+      "info": "Safe backward index loop (i from size - 1 down to 0) so removing items never skips elements."
     },
     {
       "id": "cpp.val_list_size",
@@ -1605,7 +1606,7 @@
           "acceptsReporter": false
         }
       ],
-      "info": "Returns how many items are currently in the list!"
+      "info": "Returns the number of items currently inside a list."
     },
     {
       "id": "cpp.val_list_get",
@@ -1632,7 +1633,7 @@
           "numericKind": "int"
         }
       ],
-      "info": "Reads the item at index from a list!"
+      "info": "Reads the item at Index from a list."
     },
 
     {
@@ -1651,7 +1652,7 @@
           "acceptsReporter": false
         }
       ],
-      "info": "Write any custom 1-line C++ statement!",
+      "info": "Write any custom 1-line C++ statement.",
       "docUrl": "https://en.cppreference.com/w/"
     },
     {
@@ -1671,7 +1672,7 @@
           "acceptsReporter": false
         }
       ],
-      "info": "Write any custom 1-line C++ expression to plug into any block slot!"
+      "info": "Write any custom 1-line C++ expression to plug into a block slot."
     }
   ]
 }

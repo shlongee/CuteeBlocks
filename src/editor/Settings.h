@@ -1,4 +1,4 @@
-// Settings.h : Loads/saves settings.json, scans Themes/*.json library, and handles safe overwrite/revert/dialogs
+// Settings.h : Loads/saves settings.json, scans Themes/*.json, and handles safe overwrite/revert/dialogs
 #pragma once
 
 #include <string>

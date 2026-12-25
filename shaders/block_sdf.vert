@@ -8,16 +8,16 @@ out vec2 vPixelPos;
 
 void main()
 {
-	vec2 corners[4] = vec2[4](
-		vec2(uQuadRect.x, uQuadRect.y),
-		vec2(uQuadRect.z, uQuadRect.y),
-		vec2(uQuadRect.x, uQuadRect.w),
-		vec2(uQuadRect.z, uQuadRect.w)
-	);
-	vec2 pos = corners[gl_VertexID];
-	vPixelPos = pos;
+    vec2 corners[4] = vec2[4](
+        vec2(uQuadRect.x, uQuadRect.y),
+        vec2(uQuadRect.z, uQuadRect.y),
+        vec2(uQuadRect.x, uQuadRect.w),
+        vec2(uQuadRect.z, uQuadRect.w)
+    );
+    vec2 pixelPos = corners[gl_VertexID];
+    vPixelPos = pixelPos;
 
-	vec2 ndc = ((pos - uDisplayPos) / max(uDisplaySize, vec2(1.0))) * 2.0 - 1.0;
-	ndc.y = -ndc.y; // Top-left UI coords -> OpenGL bottom-left ndc
-	gl_Position = vec4(ndc, 0.0, 1.0);
+    vec2 normalizedDevicePos = ((pixelPos - uDisplayPos) / max(uDisplaySize, vec2(1.0))) * 2.0 - 1.0;
+    normalizedDevicePos.y = -normalizedDevicePos.y; // Top-left UI coords -> OpenGL bottom-left NDC
+    gl_Position = vec4(normalizedDevicePos, 0.0, 1.0);
 }

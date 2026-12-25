@@ -1,8 +1,8 @@
 {
   "packId": "vfx",
   "name": "VFX & Juice",
-  "version": "2.0",
-  "description": "HDR Dual-Kawase Bloom, Selective GlowLayer, linear-light ACES Tonemapping, Color Adjustments, SMH, Vignette, Chromatic Aberration, Lens Flare, all 6 Blend Modes, rich Particle Emitter & Screen Shake :3",
+  "version": "2.1",
+  "description": "Unity-URP-matched HDR Bloom, Selective GlowLayer, AP1 ACES & Neutral Tonemapping, White Balance, Color Adjustments, SMH, Vignette, Chromatic Aberration, Screen-Space Lens Flare & Ghosts, Streaks, Film Grain, Particles & Screen Shake",
   "order": 4,
   "windowedApp": true,
   "requiredSdks": [
@@ -18,22 +18,36 @@
       "fallbackUrl": "https://github.com/raysan5/raylib/releases/download/6.2/raylib-6.2_win64_mingw-w64.zip"
     }
   ],
-  "helperFiles": [ "cuteeblocks_vfx.h" ],
-  "includes": [ "<raylib.h>", "\"cuteeblocks_window.h\"", "\"cuteeblocks_vfx.h\"" ],
-  "linkFlagsWindows": [ "-lraylib", "-lopengl32", "-lgdi32", "-lwinmm" ],
-  "linkFlagsWeb": [ "-sUSE_GLFW=3" ],
+  "helperFiles": [
+    "cuteeblocks_window.h",
+    "cuteeblocks_vfx.h"
+  ],
+  "includes": [
+    "<raylib.h>",
+    "\"cuteeblocks_window.h\"",
+    "\"cuteeblocks_vfx.h\""
+  ],
+  "linkFlagsWindows": [
+    "-lraylib",
+    "-lopengl32",
+    "-lgdi32",
+    "-lwinmm"
+  ],
+  "linkFlagsWeb": [
+    "-sUSE_GLFW=3"
+  ],
   "presets": {
     "vfx.tonemaps": [
       {
-        "label": "None         (2D exact)",
+        "label": "None           (2D exact)",
         "value": "0"
       },
       {
-        "label": "ACES Filmic  (HDR)",
+        "label": "ACES Filmic    (Unity AP1)",
         "value": "1"
       },
       {
-        "label": "Reinhard     (soft)",
+        "label": "Unity Neutral  (soft HDR)",
         "value": "2"
       }
     ],
@@ -103,19 +117,34 @@
         "swatch": "#F5F5F5"
       },
       {
+        "label": "LIGHTGRAY",
+        "value": "LIGHTGRAY",
+        "swatch": "#C8C8C8"
+      },
+      {
+        "label": "GRAY",
+        "value": "GRAY",
+        "swatch": "#828282"
+      },
+      {
+        "label": "DARKGRAY",
+        "value": "DARKGRAY",
+        "swatch": "#505050"
+      },
+      {
         "label": "BLACK",
         "value": "BLACK",
         "swatch": "#000000"
       },
       {
-        "label": "GOLD",
-        "value": "GOLD",
-        "swatch": "#FFCB00"
+        "label": "BLANK",
+        "value": "BLANK",
+        "swatch": "#00000000"
       },
       {
-        "label": "ORANGE",
-        "value": "ORANGE",
-        "swatch": "#FFA100"
+        "label": "MAGENTA",
+        "value": "MAGENTA",
+        "swatch": "#FF00FF"
       },
       {
         "label": "PINK",
@@ -123,9 +152,59 @@
         "swatch": "#FF6DC2"
       },
       {
-        "label": "MAGENTA",
-        "value": "MAGENTA",
-        "swatch": "#FF00FF"
+        "label": "RED",
+        "value": "RED",
+        "swatch": "#E62937"
+      },
+      {
+        "label": "MAROON",
+        "value": "MAROON",
+        "swatch": "#BE2137"
+      },
+      {
+        "label": "ORANGE",
+        "value": "ORANGE",
+        "swatch": "#FFA100"
+      },
+      {
+        "label": "GOLD",
+        "value": "GOLD",
+        "swatch": "#FFCB00"
+      },
+      {
+        "label": "YELLOW",
+        "value": "YELLOW",
+        "swatch": "#FDF900"
+      },
+      {
+        "label": "BEIGE",
+        "value": "BEIGE",
+        "swatch": "#D3B083"
+      },
+      {
+        "label": "BROWN",
+        "value": "BROWN",
+        "swatch": "#7F6A4F"
+      },
+      {
+        "label": "DARKBROWN",
+        "value": "DARKBROWN",
+        "swatch": "#4C3F2F"
+      },
+      {
+        "label": "LIME",
+        "value": "LIME",
+        "swatch": "#009E2F"
+      },
+      {
+        "label": "GREEN",
+        "value": "GREEN",
+        "swatch": "#00E430"
+      },
+      {
+        "label": "DARKGREEN",
+        "value": "DARKGREEN",
+        "swatch": "#00752C"
       },
       {
         "label": "SKYBLUE",
@@ -148,19 +227,14 @@
         "swatch": "#C87AFF"
       },
       {
-        "label": "LIME",
-        "value": "LIME",
-        "swatch": "#009E2F"
+        "label": "VIOLET",
+        "value": "VIOLET",
+        "swatch": "#873CBE"
       },
       {
-        "label": "YELLOW",
-        "value": "YELLOW",
-        "swatch": "#FDF900"
-      },
-      {
-        "label": "RED",
-        "value": "RED",
-        "swatch": "#E62937"
+        "label": "DARKPURPLE",
+        "value": "DARKPURPLE",
+        "swatch": "#701F7E"
       }
     ]
   },
@@ -172,13 +246,13 @@
       "order": 10,
       "color": "#9A32CC",
       "codeFormat": "VfxBloom({}, {}, {});",
-      "easyFormat": "bloom glow: threshold {}, strength {}, scatter {}",
+      "easyFormat": "bloom glow: threshold {}, intensity {}, scatter {}",
       "cppFormat": "CuteVfxBloom({}, {}, {});",
       "defaultArguments": [ "0.85f", "0.42f", "0.68f" ],
       "fields": [
         {
           "kind": "number",
-          "label": "Threshold (0..1)",
+          "label": "Threshold (HDR)",
           "valueType": "number",
           "numericKind": "float"
         },
@@ -190,18 +264,58 @@
         },
         {
           "kind": "number",
-          "label": "Scatter (0.05..0.95)",
+          "label": "Scatter (0..1)",
           "valueType": "number",
           "numericKind": "float"
         }
       ],
-      "info": "Artifact-free 4-mip Dual-Kawase Bloom (like Unity URP)! Higher scatter = wider dreamy glow."
+      "info": "Unity-URP-matched separable Gaussian HDR Bloom pyramid. Scatter maps via lerp(0.05, 0.95, scatter)."
+    },
+    {
+      "id": "vfx.bloom_tint",
+      "category": "Post-Processing",
+      "kind": "statement",
+      "order": 12,
+      "color": "#9A32CC",
+      "codeFormat": "VfxBloomTint({});",
+      "easyFormat": "bloom tint {}",
+      "cppFormat": "CuteVfxBloomTint({});",
+      "defaultArguments": [ "Color{ 0, 176, 255, 255 }" ],
+      "fields": [
+        {
+          "kind": "dropdown",
+          "label": "Bloom Tint",
+          "preset": "raylib.colors",
+          "valueType": "color"
+        }
+      ],
+      "info": "Tints the Bloom glow in linear light (matches Unity URP Bloom Tint)."
+    },
+    {
+      "id": "vfx.bloom_quality",
+      "category": "Post-Processing",
+      "kind": "statement",
+      "easyHidden": true,
+      "order": 14,
+      "color": "#9A32CC",
+      "codeFormat": "VfxBloomHighQuality({});",
+      "cppFormat": "CuteVfxBloomQuality({});",
+      "defaultArguments": [ "true" ],
+      "fields": [
+        {
+          "kind": "dropdown",
+          "label": "Bicubic Upsample?",
+          "preset": "vfx.bools",
+          "valueType": "bool"
+        }
+      ],
+      "info": "Matches Unity URP High Quality Filtering (4-tap bicubic upsample). Turn false for extra speed on weaker mobile GPUs."
     },
     {
       "id": "vfx.selective_glow",
       "category": "Post-Processing",
       "kind": "statement",
-      "order": 15,
+      "order": 16,
       "color": "#9A32CC",
       "codeFormat": "VfxSelectiveGlow({}, {});",
       "easyFormat": "glow layers only? {}, glow power {}",
@@ -216,12 +330,12 @@
         },
         {
           "kind": "number",
-          "label": "Glow Power",
+          "label": "Glow Power (HDR)",
           "valueType": "number",
           "numericKind": "float"
         }
       ],
-      "info": "Set true so ONLY objects wrapped in GlowLayer(...) glow (keeps white UI text razor-sharp!)."
+      "info": "When true, only objects wrapped in GlowLayer(...) emit into Bloom (keeps UI text razor sharp)."
     },
     {
       "id": "vfx.glow_layer",
@@ -237,12 +351,12 @@
       "fields": [
         {
           "kind": "number",
-          "label": "Glow Intensity (0..1)",
+          "label": "Glow Intensity (HDR)",
           "valueType": "number",
           "numericKind": "float"
         }
       ],
-      "info": "Realistic selective colored glow! Everything drawn inside emits into the HDR bloom buffer!"
+      "info": "Everything drawn inside emits true HDR linear light into the Bloom buffer (values > 1.0 supported)."
     },
     {
       "id": "vfx.color_adjust",
@@ -280,7 +394,59 @@
           "numericKind": "float"
         }
       ],
-      "info": "Exposure (EV stops), Contrast, Saturation & Warm/Cool Temperature in proper linear light!"
+      "info": "Post Exposure (EV), Alexa LogC Contrast, Saturation, and LMS White Balance Temperature in linear light."
+    },
+    {
+      "id": "vfx.white_balance",
+      "category": "Post-Processing",
+      "kind": "statement",
+      "easyHidden": true,
+      "order": 22,
+      "color": "#9A32CC",
+      "codeFormat": "VfxWhiteBalance({}, {});",
+      "cppFormat": "CuteVfxWhiteBalance({}, {});",
+      "defaultArguments": [ "0.0f", "0.0f" ],
+      "fields": [
+        {
+          "kind": "number",
+          "label": "Temperature (-1..1)",
+          "valueType": "number",
+          "numericKind": "float"
+        },
+        {
+          "kind": "number",
+          "label": "Tint (-1..1)",
+          "valueType": "number",
+          "numericKind": "float"
+        }
+      ],
+      "info": "Unity-URP-matched LMS White Balance (Temperature warm/cool + Tint green/magenta)."
+    },
+    {
+      "id": "vfx.color_filter_hue",
+      "category": "Post-Processing",
+      "kind": "statement",
+      "easyHidden": true,
+      "order": 24,
+      "color": "#9A32CC",
+      "codeFormat": "VfxColorFilterHue({}, {});",
+      "cppFormat": "CuteVfxColorFilterHue({}, {});",
+      "defaultArguments": [ "WHITE", "0.0f" ],
+      "fields": [
+        {
+          "kind": "dropdown",
+          "label": "Color Filter",
+          "preset": "raylib.colors",
+          "valueType": "color"
+        },
+        {
+          "kind": "number",
+          "label": "Hue Shift (-180..180)",
+          "valueType": "number",
+          "numericKind": "float"
+        }
+      ],
+      "info": "Unity URP Color Adjustments filter multiply and HSV Hue Shift in degrees."
     },
     {
       "id": "vfx.smh",
@@ -318,7 +484,45 @@
           "numericKind": "float"
         }
       ],
-      "info": "3-way Shadows / Midtones / Highlights linear-space color grading!"
+      "info": "3-way linear Shadows / Midtones / Highlights color grading (converted sRGB -> Linear automatically)."
+    },
+    {
+      "id": "vfx.smh_range",
+      "category": "Post-Processing",
+      "kind": "statement",
+      "easyHidden": true,
+      "order": 32,
+      "color": "#9A32CC",
+      "codeFormat": "VfxSmhRange({}, {}, {}, {});",
+      "cppFormat": "CuteVfxSmhRange({}, {}, {}, {});",
+      "defaultArguments": [ "0.0f", "0.30f", "0.55f", "1.0f" ],
+      "fields": [
+        {
+          "kind": "number",
+          "label": "Shadows Start",
+          "valueType": "number",
+          "numericKind": "float"
+        },
+        {
+          "kind": "number",
+          "label": "Shadows End",
+          "valueType": "number",
+          "numericKind": "float"
+        },
+        {
+          "kind": "number",
+          "label": "Highlights Start",
+          "valueType": "number",
+          "numericKind": "float"
+        },
+        {
+          "kind": "number",
+          "label": "Highlights End",
+          "valueType": "number",
+          "numericKind": "float"
+        }
+      ],
+      "info": "Sets exact luminance transition boundaries matching Unity URP ShadowsMidtonesHighlights."
     },
     {
       "id": "vfx.tonemap",
@@ -338,7 +542,7 @@
           "acceptsReporter": false
         }
       ],
-      "info": "Use None for exact 2D colors, or ACES Filmic with Exposure/Bloom for cinematic HDR lighting!"
+      "info": "None = exact 2D colors, ACES Filmic = Unity AP1 RRT+ODT, Unity Neutral = soft minimal hue shift."
     },
     {
       "id": "vfx.vignette",
@@ -347,7 +551,7 @@
       "order": 50,
       "color": "#9A32CC",
       "codeFormat": "VfxVignette({}, {}, {});",
-      "easyFormat": "vignette strength {}, softness {}, color {}",
+      "easyFormat": "vignette intensity {}, smoothness {}, color {}",
       "cppFormat": "CuteVfxVignette({}, {}, {});",
       "defaultArguments": [ "0.32f", "0.60f", "Color{ 6, 18, 42, 255 }" ],
       "fields": [
@@ -370,7 +574,53 @@
           "valueType": "color"
         }
       ],
-      "info": "Softly darkens/tints the screen corners!"
+      "info": "Softly darkens or tints screen edges before color grading (matches Unity URP ApplyVignette)."
+    },
+    {
+      "id": "vfx.vignette_center",
+      "category": "Post-Processing",
+      "kind": "statement",
+      "easyHidden": true,
+      "order": 52,
+      "color": "#9A32CC",
+      "codeFormat": "VfxVignetteCenter({}, {});",
+      "cppFormat": "CuteVfxVignetteCenter({}, {});",
+      "defaultArguments": [ "0.5f", "0.25f" ],
+      "fields": [
+        {
+          "kind": "number",
+          "label": "Center X (0..1)",
+          "valueType": "number",
+          "numericKind": "float"
+        },
+        {
+          "kind": "number",
+          "label": "Center Y (0..1)",
+          "valueType": "number",
+          "numericKind": "float"
+        }
+      ],
+      "info": "Moves the Vignette anchor point (matches Unity Vignette Center X/Y UV coordinates)."
+    },
+    {
+      "id": "vfx.vignette_rounded",
+      "category": "Post-Processing",
+      "kind": "statement",
+      "easyHidden": true,
+      "order": 54,
+      "color": "#9A32CC",
+      "codeFormat": "VfxVignetteRounded({});",
+      "cppFormat": "CuteVfxVignetteRounded({});",
+      "defaultArguments": [ "false" ],
+      "fields": [
+        {
+          "kind": "dropdown",
+          "label": "Rounded?",
+          "preset": "vfx.bools",
+          "valueType": "bool"
+        }
+      ],
+      "info": "Applies aspect-ratio correction so the vignette forms a circle instead of matching screen aspect."
     },
     {
       "id": "vfx.chromatic",
@@ -390,7 +640,7 @@
           "numericKind": "float"
         }
       ],
-      "info": "Subtle radial RGB lens color fringing near screen edges!"
+      "info": "Unity URP 3-sample spectral chord RGB lens fringing near screen edges."
     },
     {
       "id": "vfx.lens_flare",
@@ -399,7 +649,7 @@
       "order": 70,
       "color": "#9A32CC",
       "codeFormat": "VfxLensFlare({}, {});",
-      "easyFormat": "lens flare strength {}, ghosts {}",
+      "easyFormat": "lens flare intensity {}, ghosts {}",
       "cppFormat": "CuteVfxLensFlare({}, {});",
       "defaultArguments": [ "0.28f", "4" ],
       "fields": [
@@ -411,12 +661,120 @@
         },
         {
           "kind": "number",
-          "label": "Ghosts (1..6)",
+          "label": "Ghosts (0..6)",
           "valueType": "number",
           "numericKind": "int"
         }
       ],
-      "info": "Screen-space ghost & halo lens flare sampled from the Dual-Kawase Bloom pyramid!"
+      "info": "Unity URP Screen-Space Lens Flare with chromatic halo and 0..6 mirrored ghost reflections."
+    },
+    {
+      "id": "vfx.anamorphic_streaks",
+      "category": "Post-Processing",
+      "kind": "statement",
+      "order": 72,
+      "color": "#9A32CC",
+      "codeFormat": "VfxStreaks({}, {}, {}, {});",
+      "easyFormat": "lens streaks: strength {}, length {}, threshold {}, chroma {}",
+      "cppFormat": "CuteVfxAnamorphicStreaks({}, {}, {}, {});",
+      "defaultArguments": [ "0.25f", "0.25f", "0.25f", "0.25f" ],
+      "fields": [
+        {
+          "kind": "number",
+          "label": "Streaks Intensity",
+          "valueType": "number",
+          "numericKind": "float"
+        },
+        {
+          "kind": "number",
+          "label": "Streaks Length",
+          "valueType": "number",
+          "numericKind": "float"
+        },
+        {
+          "kind": "number",
+          "label": "Streaks Threshold",
+          "valueType": "number",
+          "numericKind": "float"
+        },
+        {
+          "kind": "number",
+          "label": "Chromatic Fringe",
+          "valueType": "number",
+          "numericKind": "float"
+        }
+      ],
+      "info": "Horizontal anamorphic flare streaks matching Unity URP ScreenSpaceLensFlare."
+    },
+    {
+      "id": "vfx.lens_flare_ghosts",
+      "category": "Post-Processing",
+      "kind": "statement",
+      "easyHidden": true,
+      "order": 74,
+      "color": "#9A32CC",
+      "codeFormat": "VfxFlareGhosts({}, {}, {}, {});",
+      "cppFormat": "CuteVfxLensFlareGhosts({}, {}, {}, {});",
+      "defaultArguments": [ "0.25f", "0.35f", "0.85f", "WHITE" ],
+      "fields": [
+        {
+          "kind": "number",
+          "label": "Ghost Intensity",
+          "valueType": "number",
+          "numericKind": "float"
+        },
+        {
+          "kind": "number",
+          "label": "Dispersal",
+          "valueType": "number",
+          "numericKind": "float"
+        },
+        {
+          "kind": "number",
+          "label": "Threshold (HDR)",
+          "valueType": "number",
+          "numericKind": "float"
+        },
+        {
+          "kind": "dropdown",
+          "label": "Flare Tint",
+          "preset": "raylib.colors",
+          "valueType": "color"
+        }
+      ],
+      "info": "Fine-tunes mirrored lens flare ghost reflections (brightness, spread, HDR threshold, and tint)."
+    },
+    {
+      "id": "vfx.lens_flare_halo",
+      "category": "Post-Processing",
+      "kind": "statement",
+      "easyHidden": true,
+      "order": 76,
+      "color": "#9A32CC",
+      "codeFormat": "VfxFlareHalo({}, {}, {});",
+      "cppFormat": "CuteVfxLensFlareHalo({}, {}, {});",
+      "defaultArguments": [ "0.18f", "0.38f", "0.08f" ],
+      "fields": [
+        {
+          "kind": "number",
+          "label": "Halo Intensity",
+          "valueType": "number",
+          "numericKind": "float"
+        },
+        {
+          "kind": "number",
+          "label": "Halo Radius",
+          "valueType": "number",
+          "numericKind": "float"
+        },
+        {
+          "kind": "number",
+          "label": "Halo Thickness",
+          "valueType": "number",
+          "numericKind": "float"
+        }
+      ],
+      "info": "Enables a crisp thin circular lens halo ring around bright highlights (default 0 = off)."
     },
     {
       "id": "vfx.film_grain",
@@ -436,7 +794,7 @@
           "numericKind": "float"
         }
       ],
-      "info": "Subtle animated film grain that kills gradient banding!"
+      "info": "Luminance-weighted animated film grain that reduces gradient banding."
     },
     {
       "id": "vfx.reset",
@@ -448,8 +806,9 @@
       "codeFormat": "VfxReset();",
       "cppFormat": "CuteVfxReset();",
       "defaultArguments": [],
-      "info": "Resets all Post-Processing VFX back to neutral."
+      "info": "Resets all Post-Processing VFX parameters back to neutral defaults."
     },
+
     {
       "id": "vfx.blend_mode",
       "category": "Particles & Juice",
@@ -469,7 +828,7 @@
           "acceptsReporter": false
         }
       ],
-      "info": "All 6 Raylib blend modes: Alpha, Additive, Multiplied, Add Colors, Subtract Colors & Premultiply!"
+      "info": "All 6 Raylib blend modes: Alpha, Additive, Multiplied, Add Colors, Subtract Colors, and Premultiply."
     },
     {
       "id": "vfx.part_motion",
@@ -519,13 +878,13 @@
           "numericKind": "float"
         }
       ],
-      "info": "Configures direction cone, speed range, gravity & air drag for emitted particles!"
+      "info": "Configures emission direction cone, speed range, gravity, and air drag for particles."
     },
     {
       "id": "vfx.part_style",
       "category": "Particles & Juice",
       "kind": "statement",
-      "order": 208,
+      "order": 210,
       "color": "#E05A97",
       "codeFormat": "PartStyle({}, {}, {}, {}, {}, {});",
       "easyFormat": "particle look: size {}->{}, color {}->{}, shape {}, blend {}",
@@ -569,13 +928,13 @@
           "acceptsReporter": false
         }
       ],
-      "info": "Configures size curve, color gradient fade, shape (Circle/Square/Ring/Star Gem) & blend mode!"
+      "info": "Configures particle size curve, color fade, shape (Circle/Square/Ring/Star Gem), and blend mode."
     },
     {
       "id": "vfx.emit_particles",
       "category": "Particles & Juice",
       "kind": "statement",
-      "order": 210,
+      "order": 215,
       "color": "#E05A97",
       "codeFormat": "EmitParticles({}, {}, {}, {});",
       "easyFormat": "emit particles at ({}, {}), count {}, life {}",
@@ -607,13 +966,13 @@
           "numericKind": "float"
         }
       ],
-      "info": "Emits custom-styled particles using your latest PartMotion & PartStyle settings!"
+      "info": "Emits particles using the latest PartMotion and PartStyle settings."
     },
     {
       "id": "vfx.spawn_particles",
       "category": "Particles & Juice",
       "kind": "statement",
-      "order": 212,
+      "order": 220,
       "color": "#E05A97",
       "codeFormat": "SpawnParticles({}, {}, {}, {}, {}, {});",
       "easyFormat": "quick burst at ({}, {}), count {}, color {}, speed {}, life {}",
@@ -657,13 +1016,13 @@
           "numericKind": "float"
         }
       ],
-      "info": "Quick one-block sparkle burst (512-particle zero-allocation pool!)."
+      "info": "Quick one-block sparkle burst using the 512-particle zero-allocation pool."
     },
     {
       "id": "vfx.update_particles",
       "category": "Particles & Juice",
       "kind": "statement",
-      "order": 220,
+      "order": 225,
       "color": "#E05A97",
       "codeFormat": "UpdateParticles({});",
       "easyFormat": "update particles with {}",
@@ -677,72 +1036,14 @@
           "numericKind": "float"
         }
       ],
-      "info": "Updates all active particles (gravity, drag, spin, lifetime)."
-    },
-    {
-      "id": "vfx.draw_particles",
-      "category": "Particles & Juice",
-      "kind": "statement",
-      "order": 230,
-      "color": "#E05A97",
-      "codeFormat": "DrawParticles();",
-      "easyFormat": "draw particles",
-      "cppFormat": "CuteDrawParticles();",
-      "defaultArguments": [],
-      "info": "Draws all active particles (put inside GlowLayer for realistic glowing sparks!)."
-    },
-    {
-      "id": "vfx.screen_shake",
-      "category": "Particles & Juice",
-      "kind": "statement",
-      "order": 240,
-      "color": "#E05A97",
-      "codeFormat": "AddScreenShake({});",
-      "easyFormat": "screen shake {}",
-      "cppFormat": "CuteAddScreenShake({});",
-      "defaultArguments": [ "5.0f" ],
-      "fields": [
-        {
-          "kind": "number",
-          "label": "Shake Amount",
-          "valueType": "number",
-          "numericKind": "float"
-        }
-      ],
-      "info": "Adds a juicy decaying camera shake to VirtualScreen / Easy Window!"
-    },
-    {
-      "id": "vfx.shift_particles",
-      "category": "Particles & Juice",
-      "kind": "statement",
-      "order": 225,
-      "color": "#E05A97",
-      "codeFormat": "ShiftParticles({}, {});",
-      "easyFormat": "Shift active particles by dx {}, dy {}",
-      "cppFormat": "CuteShiftParticles({}, {});",
-      "defaultArguments": [ "0.0f", "cameraDeltaY" ],
-      "fields": [
-        {
-          "kind": "number",
-          "label": "Shift X",
-          "valueType": "number",
-          "numericKind": "float"
-        },
-        {
-          "kind": "number",
-          "label": "Shift Y",
-          "valueType": "number",
-          "numericKind": "float"
-        }
-      ],
-      "info": "Easy world-space trick: shifts all live particles when your camera scrolls!"
+      "info": "Updates all active particles (gravity, drag, spin, and lifetime)."
     },
     {
       "id": "vfx.part_space",
       "category": "Particles & Juice",
       "kind": "statement",
       "easyHidden": true,
-      "order": 226,
+      "order": 230,
       "color": "#E05A97",
       "codeFormat": "ParticleWorldSpace({}, {}, {});",
       "cppFormat": "CuteSetParticleSpace({}, {}, {});",
@@ -767,91 +1068,77 @@
           "numericKind": "float"
         }
       ],
-      "info": "Renders particles in camera world space (call every frame with cameraX, cameraY before DrawParticles!)."
+      "info": "Renders particles in camera world space (call each frame with cameraX, cameraY before DrawParticles)."
     },
     {
-      "id": "vfx.bloom_tint",
-      "category": "Post-Processing",
+      "id": "vfx.shift_particles",
+      "category": "Particles & Juice",
       "kind": "statement",
-      "order": 12,
-      "color": "#9A32CC",
-      "codeFormat": "VfxBloomTint({});",
-      "easyFormat": "bloom tint {}",
-      "cppFormat": "CuteVfxBloomTint({});",
-      "defaultArguments": [ "Color{ 0, 176, 255, 255 }" ],
+      "order": 235,
+      "color": "#E05A97",
+      "codeFormat": "ShiftParticles({}, {});",
+      "easyFormat": "shift active particles by dx {}, dy {}",
+      "cppFormat": "CuteShiftParticles({}, {});",
+      "defaultArguments": [ "0.0f", "cameraDeltaY" ],
       "fields": [
         {
-          "kind": "dropdown",
-          "label": "Bloom Tint",
-          "preset": "raylib.colors",
-          "valueType": "color"
+          "kind": "number",
+          "label": "Shift X",
+          "valueType": "number",
+          "numericKind": "float"
+        },
+        {
+          "kind": "number",
+          "label": "Shift Y",
+          "valueType": "number",
+          "numericKind": "float"
         }
       ],
-      "info": "Tints the Bloom glow (like Unity URP's Bloom Tint! Try Color{0, 176, 255, 255} for electric cyan neon)."
+      "info": "Shifts all live particles manually when your camera scrolls."
     },
     {
-      "id": "vfx.vignette_center",
-      "category": "Post-Processing",
+      "id": "vfx.draw_particles",
+      "category": "Particles & Juice",
+      "kind": "statement",
+      "order": 240,
+      "color": "#E05A97",
+      "codeFormat": "DrawParticles();",
+      "easyFormat": "draw particles",
+      "cppFormat": "CuteDrawParticles();",
+      "defaultArguments": [],
+      "info": "Draws all active particles (wrap in GlowLayer for realistic HDR glow)."
+    },
+    {
+      "id": "vfx.clear_particles",
+      "category": "Particles & Juice",
       "kind": "statement",
       "easyHidden": true,
-      "order": 52,
-      "color": "#9A32CC",
-      "codeFormat": "VfxVignetteCenter({}, {});",
-      "cppFormat": "CuteVfxVignetteCenter({}, {});",
-      "defaultArguments": [ "0.5f", "0.25f" ],
-      "fields": [
-        {
-          "kind": "number",
-          "label": "Center X (0..1)",
-          "valueType": "number",
-          "numericKind": "float"
-        },
-        {
-          "kind": "number",
-          "label": "Center Y (0..1)",
-          "valueType": "number",
-          "numericKind": "float"
-        }
-      ],
-      "info": "Shifts Vignette anchor point (matches Unity's Vignette Center X/Y!)."
+      "order": 245,
+      "color": "#B83258",
+      "codeFormat": "ClearParticles();",
+      "cppFormat": "CuteClearParticles();",
+      "defaultArguments": [],
+      "info": "Clears all active particles immediately (great when restarting a level)."
     },
     {
-      "id": "vfx.anamorphic_streaks",
-      "category": "Post-Processing",
+      "id": "vfx.screen_shake",
+      "category": "Particles & Juice",
       "kind": "statement",
-      "order": 72,
-      "color": "#9A32CC",
-      "codeFormat": "VfxStreaks({}, {}, {}, {});",
-      "easyFormat": "lens streaks: strength {}, length {}, threshold {}, chroma {}",
-      "cppFormat": "CuteVfxAnamorphicStreaks({}, {}, {}, {});",
-      "defaultArguments": [ "0.25f", "0.25f", "0.25f", "0.25f" ],
+      "order": 250,
+      "color": "#E05A97",
+      "codeFormat": "AddScreenShake({});",
+      "easyFormat": "screen shake {}",
+      "cppFormat": "CuteAddScreenShake({});",
+      "defaultArguments": [ "5.0f" ],
       "fields": [
         {
           "kind": "number",
-          "label": "Streaks Intensity",
-          "valueType": "number",
-          "numericKind": "float"
-        },
-        {
-          "kind": "number",
-          "label": "Streaks Length",
-          "valueType": "number",
-          "numericKind": "float"
-        },
-        {
-          "kind": "number",
-          "label": "Streaks Threshold",
-          "valueType": "number",
-          "numericKind": "float"
-        },
-        {
-          "kind": "number",
-          "label": "Chromatic Fringe",
+          "label": "Shake Amount",
           "valueType": "number",
           "numericKind": "float"
         }
       ],
-      "info": "Horizontal anamorphic flare streaks matching Unity URP's ScreenSpaceLensFlare!"
+      "info": "Adds frame-rate-independent decaying camera shake to VirtualScreen / Easy Window."
     }
   ]
 }

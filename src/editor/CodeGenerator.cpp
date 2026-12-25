@@ -1,25 +1,27 @@
-// CodeGenerator.cpp : Walks top-level declarations & entry Hat blocks across tabs, builds C++ source, and launches builds
-// link:HOW_IT_WORKS.md:Generating%20Code%20and%20Compiling
+// CodeGenerator.cpp : Walks top-level declarations & entry Hat blocks across tabs, builds C++ source & launches builds
 
 #include "CodeGenerator.h"
 #include "BlockTree.h"
 #include "Compiler.h"
+#include "CuteeUtils.h"
+#include "Localization.h"
 #include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <regex>
 #include <sstream>
 #include <vector>
-#include <regex>
 
 #pragma region Tree Walking Helpers
 
 struct TopLevelNodeRef
 {
-    int blockId  = -1;
-    int priority = 20;
-    int tabOrder = 0;
-    float posY   = 0.0f;
+    int   blockId = -1;
+    int   priority = 20;
+    int   tabOrder = 0;
+    float positionY = 0.0f;
 };
 
-// Returns IDs of all root "On launch" Hat blocks in one tab sorted top-to-bottom
 static std::vector<int> getSortedEntryIdsInTab(const EditorState& state, int tabId)
 {
     std::vector<int> entryIds;
@@ -31,16 +33,14 @@ static std::vector<int> getSortedEntryIdsInTab(const EditorState& state, int tab
     }
 
     std::sort(entryIds.begin(), entryIds.end(), [&](int idA, int idB) {
-        const Block* a = findBlock(state, idA);
-        const Block* b = findBlock(state, idB);
-        return (a ? a->rect.y : 0.0f) < (b ? b->rect.y : 0.0f);
+        const Block* blockA = findBlock(state, idA);
+        const Block* blockB = findBlock(state, idB);
+        return (blockA ? blockA->rect.y : 0.0f) < (blockB ? blockB->rect.y : 0.0f);
     });
     return entryIds;
 }
 
-// Collects all root-level top-level declaration nodes across all tabs, sorted by:
-// 1. priority (10 = struct/enum types, 20 = globals, 30 = functions)
-// 2. tab order, 3. vertical Y position, 4. block ID
+// Priority order: 10 = struct/enum types, 20 = globals, 30 = functions (then tab order, Y, ID)
 static std::vector<TopLevelNodeRef> getSortedTopLevelNodes(const EditorState& state)
 {
     std::vector<TopLevelNodeRef> nodes;
@@ -55,55 +55,68 @@ static std::vector<TopLevelNodeRef> getSortedTopLevelNodes(const EditorState& st
             if (!root || root->tabId != tabId || !root->isTopLevel || root->prevId != -1 || root->parentId != -1)
                 continue;
 
-            int curId = id;
-            for (int step = 0; curId != -1 && step < maxSteps; step++)
+            int currentId = id;
+            for (int step = 0; currentId != -1 && step < maxSteps; step++)
             {
-                const Block* b = findBlock(state, curId);
-                if (!b)
+                const Block* block = findBlock(state, currentId);
+                if (!block)
                     break;
 
-                if (b->isTopLevel && b->emitsCode)
-                    nodes.push_back({ b->id, b->topLevelPriority, tabOrder, b->rect.y });
-
-                curId = b->nextId;
+                if (block->isTopLevel && block->emitsCode)
+                    nodes.push_back({ block->id, block->topLevelPriority, tabOrder, block->rect.y });
+                currentId = block->nextId;
             }
         }
     }
 
-    std::sort(nodes.begin(), nodes.end(), [](const TopLevelNodeRef& a, const TopLevelNodeRef& b) {
-        if (a.priority != b.priority) return a.priority < b.priority;
-        if (a.tabOrder != b.tabOrder) return a.tabOrder < b.tabOrder;
-        if (std::abs(a.posY - b.posY) > 0.01f) return a.posY < b.posY;
-        return a.blockId < b.blockId;
+    std::sort(nodes.begin(), nodes.end(), [](const TopLevelNodeRef& left, const TopLevelNodeRef& right) {
+        if (left.priority != right.priority)   return left.priority < right.priority;
+        if (left.tabOrder != right.tabOrder)   return left.tabOrder < right.tabOrder;
+        if (std::abs(left.positionY - right.positionY) > 0.01f) return left.positionY < right.positionY;
+        return left.blockId < right.blockId;
     });
-
     return nodes;
 }
 
-static void pushPrefixedLines(const std::string& pad, const std::string& text, int blockId,
-    std::vector<std::string>& outLines, std::vector<int>& outIds)
+static void pushPrefixedLines(const std::string& indentText, const std::string& text, int blockId,
+    std::vector<std::string>& outLines, std::vector<int>& outBlockIds)
 {
-    size_t start = 0;
+    std::size_t start = 0;
     while (start <= text.size())
     {
-        size_t nl = text.find('\n', start);
-        std::string line = (nl == std::string::npos) ? text.substr(start) : text.substr(start, nl - start);
-        outLines.push_back(pad + line);
-        outIds.push_back(blockId);
-        if (nl == std::string::npos)
+        std::size_t newlinePos = text.find('\n', start);
+        std::string line = (newlinePos == std::string::npos) ? text.substr(start) : text.substr(start, newlinePos - start);
+        outLines.push_back(indentText + line);
+        outBlockIds.push_back(blockId);
+        if (newlinePos == std::string::npos)
             break;
-        start = nl + 1;
+        start = newlinePos + 1;
     }
 }
 
-static std::string emitReporterExprDepth(const EditorState& state, const Block& rep,
+static std::string escapePercentForPrintf(const std::string& rawText)
+{
+    std::string escaped;
+    escaped.reserve(rawText.size() + 4);
+    for (char ch : rawText)
+    {
+        if (ch == '%')
+            escaped += "%%";
+        else
+            escaped.push_back(ch);
+    }
+    return escaped;
+}
+
+static std::string emitReporterExpressionDepth(const EditorState& state, const Block& reporter,
     bool wrapIfBinary, int depth, int maxDepth);
 
 static std::string buildCppWithSlotAwareness(
     const EditorState& state,
     const std::string& format,
-    const std::vector<ArgSlot>& slots,
+    const std::vector<ArgumentSlot>& slots,
     bool wrapNestedBinary,
+    bool escapePrintfLabelSlot0,
     int depth,
     int maxDepth)
 {
@@ -113,9 +126,9 @@ static std::string buildCppWithSlotAwareness(
     std::string result;
     bool inStringLiteral = false;
 
-    auto updateQuoteParity = [&](const std::string& seg) {
+    auto updateQuoteParity = [&](const std::string& segment) {
         bool escaped = false;
-        for (char ch : seg)
+        for (char ch : segment)
         {
             if (escaped) { escaped = false; continue; }
             if (ch == '\\') escaped = true;
@@ -123,48 +136,49 @@ static std::string buildCppWithSlotAwareness(
         }
     };
 
-    for (size_t i = 0; i < parts.size(); i++)
+    for (std::size_t index = 0; index < parts.size(); index++)
     {
-        std::string seg = parts[i];
-        bool hasSlotAfter = (i < slots.size()) && (i + 1 < parts.size());
-        bool stripClosingQuoteFromPrev = false;
+        std::string segment = parts[index];
+        bool hasSlotAfter = (index < slots.size()) && (index + 1 < parts.size());
+        bool stripClosingQuoteFromNext = false;
 
-        if (hasSlotAfter && slots[i].reporterBlockId != -1)
+        // If a std::string Reporter plugs directly into a quoted `"{}"` placeholder, drop the quotes cleanly
+        if (hasSlotAfter && slots[index].reporterBlockId != -1)
         {
-            bool prevParity = inStringLiteral;
-            updateQuoteParity(seg);
+            bool previousParity = inStringLiteral;
+            updateQuoteParity(segment);
             bool exactQuotedPlaceholder = inStringLiteral &&
-                !seg.empty() && seg.back() == '"' &&
-                !parts[i + 1].empty() && parts[i + 1].front() == '"';
-            inStringLiteral = prevParity;
+                !segment.empty() && segment.back() == '"' &&
+                !parts[index + 1].empty() && parts[index + 1].front() == '"';
+            inStringLiteral = previousParity;
 
             if (exactQuotedPlaceholder)
             {
-                seg.pop_back();
-                stripClosingQuoteFromPrev = true;
+                segment.pop_back();
+                stripClosingQuoteFromNext = true;
             }
         }
 
-        result += seg;
-        updateQuoteParity(seg);
+        result += segment;
+        updateQuoteParity(segment);
 
         if (!hasSlotAfter)
             continue;
 
-        const ArgSlot& slot = slots[i];
+        const ArgumentSlot& slot = slots[index];
         if (slot.reporterBlockId != -1)
         {
-            if (const Block* rep = findBlock(state, slot.reporterBlockId); rep && depth < maxDepth)
+            if (const Block* reporter = findBlock(state, slot.reporterBlockId); reporter && depth < maxDepth)
             {
-                std::string expr = emitReporterExprDepth(state, *rep, wrapNestedBinary, depth + 1, maxDepth);
-                if (stripClosingQuoteFromPrev)
+                std::string expression = emitReporterExpressionDepth(state, *reporter, wrapNestedBinary, depth + 1, maxDepth);
+                if (stripClosingQuoteFromNext)
                 {
-                    result += "(std::string(" + expr + ").c_str())";
-                    parts[i + 1].erase(0, 1); // Consume matching closing quote
+                    result += "(std::string(" + expression + ").c_str())";
+                    parts[index + 1].erase(0, 1);
                 }
                 else
                 {
-                    result += expr;
+                    result += expression;
                 }
                 continue;
             }
@@ -172,258 +186,282 @@ static std::string buildCppWithSlotAwareness(
 
         if (inStringLiteral)
         {
-            result += escapeCppStringLiteral(slot.literal);
+            std::string safeLiteral = (escapePrintfLabelSlot0 && index == 0)
+                ? escapePercentForPrintf(slot.literal)
+                : slot.literal;
+            result += escapeCppStringLiteral(safeLiteral);
         }
         else
         {
-            std::string lit = slot.literal;
+            std::string literal = slot.literal;
             if (slot.expectedType == ValueType::Number && slot.numericKind == NumericKind::Float &&
-                !lit.empty() && lit.find('.') != std::string::npos &&
-                lit.back() != 'f' && lit.back() != 'F')
+                !literal.empty() && literal.find('.') != std::string::npos &&
+                literal.back() != 'f' && literal.back() != 'F')
             {
-                bool plainDec = true;
-                size_t start = (lit[0] == '-' || lit[0] == '+') ? 1 : 0;
-                for (size_t k = start; k < lit.size(); k++)
+                bool isDecimal = true;
+                std::size_t start = (literal[0] == '-' || literal[0] == '+') ? 1 : 0;
+                for (std::size_t charIndex = start; charIndex < literal.size(); charIndex++)
                 {
-                    unsigned char ch = static_cast<unsigned char>(lit[k]);
-                    if (!std::isdigit(ch) && ch != '.') { plainDec = false; break; }
+                    unsigned char ch = static_cast<unsigned char>(literal[charIndex]);
+                    if (!std::isdigit(ch) && ch != '.') { isDecimal = false; break; }
                 }
-                if (plainDec && lit.size() > start)
-                    lit.push_back('f');
+                if (isDecimal && literal.size() > start)
+                    literal.push_back('f');
             }
-            result += lit;
+            result += literal;
         }
     }
 
     return result;
 }
 
-static std::string emitReporterExprDepth(const EditorState& state, const Block& rep,
+static bool usesPrintfLabelSlot0(const Block& block)
+{
+    return block.templateId == "raylib.draw_text_number" ||
+           block.templateId == "raylib.draw_text_float";
+}
+
+static std::string emitReporterExpressionDepth(const EditorState& state, const Block& reporter,
     bool wrapIfBinary, int depth, int maxDepth)
 {
-    const std::string& fmt = rep.cppFormat.empty() ? rep.codeFormat : rep.cppFormat;
-    std::string expr = buildCppWithSlotAwareness(state, fmt, rep.slots, true, depth, maxDepth);
-    if (wrapIfBinary && rep.needsParentheses)
-        return "(" + expr + ")";
-    return expr;
+    const std::string& format = reporter.cppFormat.empty() ? reporter.codeFormat : reporter.cppFormat;
+    std::string expression = buildCppWithSlotAwareness(state, format, reporter.slots, true, false, depth, maxDepth);
+    return (wrapIfBinary && reporter.needsParentheses) ? ("(" + expression + ")") : expression;
 }
 
-static std::string buildBlockCppHeader(const EditorState& state, const Block& b, int maxDepth)
+static std::string buildBlockCppHeader(const EditorState& state, const Block& block, int maxDepth)
 {
-    const std::string& fmt = b.cppFormat.empty() ? b.codeFormat : b.cppFormat;
-    return buildCppWithSlotAwareness(state, fmt, b.slots, false, 0, maxDepth);
+    const std::string& format = block.cppFormat.empty() ? block.codeFormat : block.cppFormat;
+    return buildCppWithSlotAwareness(state, format, block.slots, false, usesPrintfLabelSlot0(block), 0, maxDepth);
 }
 
-static void collectCodeLinesDepth(const EditorState& state, int startId, int indent, bool followNext,
-    std::vector<std::string>& outLines, std::vector<int>& outIds, int depth, int maxDepth)
+static void collectCodeLinesDepth(const EditorState& state, int startId, int indentLevel, bool followNext,
+    std::vector<std::string>& outLines, std::vector<int>& outBlockIds, int depth, int maxDepth)
 {
-    std::string pad(indent * 2, ' ');
-    int loopedId = startId;
+    std::string indentText(indentLevel * 2, ' ');
+    int currentId = startId;
     int steps = 0;
 
-    while (loopedId != -1 && steps++ < maxDepth && depth < maxDepth)
+    while (currentId != -1 && steps++ < maxDepth && depth < maxDepth)
     {
-        const Block* b = findBlock(state, loopedId);
-        if (!b)
+        const Block* block = findBlock(state, currentId);
+        if (!block)
             break;
 
-        if (!b->emitsCode)
+        if (!block->emitsCode)
         {
             if (!followNext)
                 break;
-            loopedId = b->nextId;
+            currentId = block->nextId;
             continue;
         }
 
-        if (b->kind == BlockKind::Container)
+        if (block->kind == BlockKind::Container)
         {
-            if (b->mutatorKind == "switch")
+            if (block->mutatorKind == "switch")
             {
-                const std::string& fmt = b->cppFormat.empty() ? b->codeFormat : b->cppFormat;
-                std::string hdr = buildCppWithSlotAwareness(state, fmt, b->slots, false, depth, maxDepth);
-                pushPrefixedLines(pad, hdr + " {", b->id, outLines, outIds);
-                for (size_t bi = 0; bi < b->branches.size(); bi++)
+                const std::string& format = block->cppFormat.empty() ? block->codeFormat : block->cppFormat;
+                std::string header = buildCppWithSlotAwareness(state, format, block->slots, false, false, depth, maxDepth);
+                pushPrefixedLines(indentText, header + " {", block->id, outLines, outBlockIds);
+                for (const BlockBranch& branch : block->branches)
                 {
-                    const BlockBranch& br = b->branches[bi];
-                    const std::string& brFmt = br.cppFormat.empty() ? br.codeFormat : br.cppFormat;
-                    std::string brHdr = buildCppWithSlotAwareness(state, brFmt, br.slots, false, depth, maxDepth);
-                    pushPrefixedLines(pad + "  ", brHdr + br.blockOpen, b->id, outLines, outIds);
-                    if (br.firstChildId != -1)
-                        collectCodeLinesDepth(state, br.firstChildId, indent + 2, true, outLines, outIds, depth + 1, maxDepth);
-                    pushPrefixedLines(pad + "  ", br.blockClose, b->id, outLines, outIds);
+                    const std::string& branchFormat = branch.cppFormat.empty() ? branch.codeFormat : branch.cppFormat;
+                    std::string branchHeader = buildCppWithSlotAwareness(state, branchFormat, branch.slots, false, false, depth, maxDepth);
+                    pushPrefixedLines(indentText + "  ", branchHeader + branch.blockOpen, block->id, outLines, outBlockIds);
+                    if (branch.firstChildId != -1)
+                        collectCodeLinesDepth(state, branch.firstChildId, indentLevel + 2, true, outLines, outBlockIds, depth + 1, maxDepth);
+                    pushPrefixedLines(indentText + "  ", branch.blockClose, block->id, outLines, outBlockIds);
                 }
-                pushPrefixedLines(pad, "}", b->id, outLines, outIds);
+                pushPrefixedLines(indentText, "}", block->id, outLines, outBlockIds);
             }
-            else if (!b->cppHeaderLines.empty())
+            else if (!block->cppHeaderLines.empty())
             {
-                for (const std::string& hLine : b->cppHeaderLines)
-                    pushPrefixedLines(pad, buildCppWithSlotAwareness(state, hLine, b->slots, false, depth, maxDepth), b->id, outLines, outIds);
-                if (!b->branches.empty() && b->branches[0].firstChildId != -1)
-                    collectCodeLinesDepth(state, b->branches[0].firstChildId, indent + 1, true, outLines, outIds, depth + 1, maxDepth);
-                for (const std::string& fLine : b->cppFooterLines)
-                    pushPrefixedLines(pad, fLine, b->id, outLines, outIds);
+                for (const std::string& headerLine : block->cppHeaderLines)
+                {
+                    pushPrefixedLines(
+                        indentText,
+                        buildCppWithSlotAwareness(state, headerLine, block->slots, false, false, depth, maxDepth),
+                        block->id, outLines, outBlockIds
+                    );
+                }
+                if (!block->branches.empty() && block->branches[0].firstChildId != -1)
+                    collectCodeLinesDepth(state, block->branches[0].firstChildId, indentLevel + 1, true, outLines, outBlockIds, depth + 1, maxDepth);
+                for (const std::string& footerLine : block->cppFooterLines)
+                    pushPrefixedLines(indentText, footerLine, block->id, outLines, outBlockIds);
             }
             else
             {
-                // Supports normal C-mouth, all-inline, AND mixed inline + braced branches!
-                for (size_t bi = 0; bi < b->branches.size(); bi++)
+                for (std::size_t branchIndex = 0; branchIndex < block->branches.size(); branchIndex++)
                 {
-                    const BlockBranch& br = b->branches[bi];
-                    const std::string& fmt = (bi == 0)
-                        ? (b->cppFormat.empty() ? b->codeFormat : b->cppFormat)
-                        : (br.cppFormat.empty() ? br.codeFormat : br.cppFormat);
-                    const std::vector<ArgSlot>& slots = (bi == 0) ? b->slots : br.slots;
-                    const std::string& openStr  = (bi == 0) ? b->blockOpen  : br.blockOpen;
-                    const std::string& closeStr = (bi == 0) ? b->blockClose : br.blockClose;
+                    const BlockBranch& branch = block->branches[branchIndex];
+                    const std::string& format = (branchIndex == 0)
+                        ? (block->cppFormat.empty() ? block->codeFormat : block->cppFormat)
+                        : (branch.cppFormat.empty() ? branch.codeFormat : branch.cppFormat);
+                    const std::vector<ArgumentSlot>& slots = (branchIndex == 0) ? block->slots : branch.slots;
+                    const std::string& openText  = (branchIndex == 0) ? block->blockOpen  : branch.blockOpen;
+                    const std::string& closeText = (branchIndex == 0) ? block->blockClose : branch.blockClose;
 
-                    std::string hdr = buildCppWithSlotAwareness(state, fmt, slots, false, depth, maxDepth);
-                    if (br.isInline)
+                    std::string header = buildCppWithSlotAwareness(state, format, slots, false, false, depth, maxDepth);
+                    if (branch.isInline)
                     {
-                        if (br.firstChildId != -1)
+                        if (branch.firstChildId != -1)
                         {
-                            if (const Block* child = findBlock(state, br.firstChildId))
-                                pushPrefixedLines(pad, hdr + " " + buildBlockCppHeader(state, *child, maxDepth), b->id, outLines, outIds);
+                            if (const Block* child = findBlock(state, branch.firstChildId))
+                            {
+                                std::string childCode = buildBlockCppHeader(state, *child, maxDepth);
+                                // Wrap inline // comments in braces so a following `else` is never commented out
+                                if (childCode.starts_with("//"))
+                                {
+                                    pushPrefixedLines(indentText, header + openText, block->id, outLines, outBlockIds);
+                                    pushPrefixedLines(indentText + "  ", childCode, child->id, outLines, outBlockIds);
+                                    pushPrefixedLines(indentText, closeText, block->id, outLines, outBlockIds);
+                                }
+                                else
+                                {
+                                    pushPrefixedLines(indentText, header + " " + childCode, block->id, outLines, outBlockIds);
+                                }
+                            }
                         }
                         else
                         {
-                            pushPrefixedLines(pad, hdr + " { }", b->id, outLines, outIds);
+                            pushPrefixedLines(indentText, header + " { }", block->id, outLines, outBlockIds);
                         }
                     }
                     else
                     {
-                        pushPrefixedLines(pad, hdr + openStr, b->id, outLines, outIds);
-                        if (br.firstChildId != -1)
-                            collectCodeLinesDepth(state, br.firstChildId, indent + 1, true, outLines, outIds, depth + 1, maxDepth);
-                        pushPrefixedLines(pad, closeStr, b->id, outLines, outIds);
+                        pushPrefixedLines(indentText, header + openText, block->id, outLines, outBlockIds);
+                        if (branch.firstChildId != -1)
+                            collectCodeLinesDepth(state, branch.firstChildId, indentLevel + 1, true, outLines, outBlockIds, depth + 1, maxDepth);
+                        pushPrefixedLines(indentText, closeText, block->id, outLines, outBlockIds);
                     }
                 }
             }
         }
         else
         {
-            pushPrefixedLines(pad, buildBlockCppHeader(state, *b, maxDepth), b->id, outLines, outIds);
+            pushPrefixedLines(indentText, buildBlockCppHeader(state, *block, maxDepth), block->id, outLines, outBlockIds);
         }
 
         if (!followNext)
             break;
-
-        loopedId = b->nextId;
+        currentId = block->nextId;
     }
 }
 
 static void collectPacksInSubtreeDepth(const EditorState& state, int startId,
-    std::vector<std::string>& outUsed, int depth, int maxDepth)
+    std::vector<std::string>& outUsedPackIds, int depth, int maxDepth)
 {
-    int loopedId = startId;
+    int currentId = startId;
     int steps = 0;
 
-    while (loopedId != -1 && steps++ < maxDepth && depth < maxDepth)
+    while (currentId != -1 && steps++ < maxDepth && depth < maxDepth)
     {
-        const Block* b = findBlock(state, loopedId);
-        if (!b)
+        const Block* block = findBlock(state, currentId);
+        if (!block)
             break;
 
-        if (b->emitsCode && !b->packId.empty() &&
-            std::find(outUsed.begin(), outUsed.end(), b->packId) == outUsed.end())
+        if (block->emitsCode && !block->packId.empty() &&
+            std::find(outUsedPackIds.begin(), outUsedPackIds.end(), block->packId) == outUsedPackIds.end())
         {
-            outUsed.push_back(b->packId);
+            outUsedPackIds.push_back(block->packId);
         }
 
-        for (const ArgSlot& slot : b->slots)
+        for (const ArgumentSlot& slot : block->slots)
         {
             if (slot.reporterBlockId != -1)
-                collectPacksInSubtreeDepth(state, slot.reporterBlockId, outUsed, depth + 1, maxDepth);
+                collectPacksInSubtreeDepth(state, slot.reporterBlockId, outUsedPackIds, depth + 1, maxDepth);
         }
 
-        for (const BlockBranch& br : b->branches)
+        for (const BlockBranch& branch : block->branches)
         {
-            for (const ArgSlot& slot : br.slots)
+            for (const ArgumentSlot& slot : branch.slots)
             {
                 if (slot.reporterBlockId != -1)
-                    collectPacksInSubtreeDepth(state, slot.reporterBlockId, outUsed, depth + 1, maxDepth);
+                    collectPacksInSubtreeDepth(state, slot.reporterBlockId, outUsedPackIds, depth + 1, maxDepth);
             }
-            if (br.firstChildId != -1)
-                collectPacksInSubtreeDepth(state, br.firstChildId, outUsed, depth + 1, maxDepth);
+            if (branch.firstChildId != -1)
+                collectPacksInSubtreeDepth(state, branch.firstChildId, outUsedPackIds, depth + 1, maxDepth);
         }
 
-        loopedId = b->nextId;
+        currentId = block->nextId;
     }
 }
 
 static std::vector<std::string> collectUsedPackIds(const EditorState& state)
 {
-    std::vector<std::string> used;
+    std::vector<std::string> usedPackIds;
     int maxDepth = int(state.blocks.size()) + 1;
 
     for (const ScriptTab& tab : state.tabs)
     {
         for (int id : state.zOrder)
         {
-            const Block* b = findBlock(state, id);
-            if (!b || b->tabId != tab.id || b->prevId != -1 || b->parentId != -1)
+            const Block* block = findBlock(state, id);
+            if (!block || block->tabId != tab.id || block->prevId != -1 || block->parentId != -1)
                 continue;
-
-            if (b->isTopLevel || b->isEntry)
-                collectPacksInSubtreeDepth(state, id, used, 0, maxDepth);
+            if (block->isTopLevel || block->isEntry)
+                collectPacksInSubtreeDepth(state, id, usedPackIds, 0, maxDepth);
         }
     }
-    return used;
+    return usedPackIds;
 }
 
 #pragma endregion
 
 #pragma region Public Functions
 
-std::string getBlockFullCppText(const EditorState& state, const Block& b)
+std::string getBlockFullCppText(const EditorState& state, const Block& block)
 {
     int maxDepth = int(state.blocks.size()) + 1;
-    if (!b.emitsCode)
+    if (!block.emitsCode)
         return "int main() { ... }";
 
-    if (b.kind == BlockKind::Reporter)
-        return emitReporterExprDepth(state, b, false, 0, maxDepth);
+    if (block.kind == BlockKind::Reporter)
+        return emitReporterExpressionDepth(state, block, false, 0, maxDepth);
 
-    if (!b.cppHeaderLines.empty())
+    if (!block.cppHeaderLines.empty())
     {
-        std::string full;
-        for (const std::string& hLine : b.cppHeaderLines)
+        std::string fullText;
+        for (const std::string& headerLine : block.cppHeaderLines)
         {
-            if (!full.empty()) full.push_back('\n');
-            full += buildCppWithSlotAwareness(state, hLine, b.slots, false, 0, maxDepth);
+            if (!fullText.empty())
+                fullText.push_back('\n');
+            fullText += buildCppWithSlotAwareness(state, headerLine, block.slots, false, false, 0, maxDepth);
         }
-        full += "\n  // ...";
-        for (const std::string& fLine : b.cppFooterLines)
+        fullText += "\n  // ...";
+        for (const std::string& footerLine : block.cppFooterLines)
         {
-            full.push_back('\n');
-            full += fLine;
+            fullText.push_back('\n');
+            fullText += footerLine;
         }
-        return full;
+        return fullText;
     }
 
-    std::string header = buildBlockCppHeader(state, b, maxDepth);
-    if (b.kind == BlockKind::Container)
-        return header + b.blockOpen + "\n  // ...\n" + b.blockClose;
+    std::string header = buildBlockCppHeader(state, block, maxDepth);
+    if (block.kind == BlockKind::Container)
+        return header + block.blockOpen + "\n  // ...\n" + block.blockClose;
     return header;
 }
 
-std::string getBlockCppPreview(const EditorState& state, const Block& b)
+std::string getBlockCppPreview(const EditorState& state, const Block& block)
 {
-    std::string raw = getBlockFullCppText(state, b);
+    std::string rawText = getBlockFullCppText(state, block);
     std::string oneLine;
-    oneLine.reserve(raw.size());
-    bool prevSpace = false;
-    for (char ch : raw)
+    oneLine.reserve(rawText.size());
+    bool previousWasSpace = false;
+
+    for (char ch : rawText)
     {
         if (ch == '\r' || ch == '\n' || ch == '\t' || ch == ' ')
         {
-            if (!prevSpace && !oneLine.empty())
+            if (!previousWasSpace && !oneLine.empty())
                 oneLine.push_back(' ');
-            prevSpace = true;
+            previousWasSpace = true;
         }
         else
         {
             oneLine.push_back(ch);
-            prevSpace = false;
+            previousWasSpace = false;
         }
     }
     while (!oneLine.empty() && oneLine.back() == ' ')
@@ -447,25 +485,25 @@ void rebuildCodeCacheIfNeeded(EditorState& state)
     std::vector<std::string> usedPackIds = collectUsedPackIds(state);
     PackBuildRequirements requirements = gatherPackBuildRequirements(state.packs, usedPackIds);
 
-    for (const std::string& inc : requirements.includes)
-        pushBoilerplate("#include " + inc);
+    for (const std::string& includeHeader : requirements.includes)
+        pushBoilerplate("#include " + includeHeader);
     if (!requirements.includes.empty())
         pushBoilerplate("");
 
     int maxDepth = int(state.blocks.size()) + 1;
-    std::vector<TopLevelNodeRef> topNodes = getSortedTopLevelNodes(state);
+    std::vector<TopLevelNodeRef> topLevelNodes = getSortedTopLevelNodes(state);
 
     std::vector<int> typeAndGlobalIds;
     std::vector<int> functionIds;
-    for (const TopLevelNodeRef& ref : topNodes)
+    for (const TopLevelNodeRef& nodeRef : topLevelNodes)
     {
-        const Block* b = findBlock(state, ref.blockId);
-        if (!b)
+        const Block* block = findBlock(state, nodeRef.blockId);
+        if (!block)
             continue;
-        if (b->isFunction)
-            functionIds.push_back(ref.blockId);
+        if (block->isFunction)
+            functionIds.push_back(nodeRef.blockId);
         else
-            typeAndGlobalIds.push_back(ref.blockId);
+            typeAndGlobalIds.push_back(nodeRef.blockId);
     }
 
     for (int id : typeAndGlobalIds)
@@ -476,18 +514,18 @@ void rebuildCodeCacheIfNeeded(EditorState& state)
 
     if (!functionIds.empty())
     {
-        for (int funcId : functionIds)
+        for (int functionId : functionIds)
         {
-            if (const Block* fb = findBlock(state, funcId))
-                pushBoilerplate(buildBlockCppHeader(state, *fb, maxDepth) + ";");
+            if (const Block* functionBlock = findBlock(state, functionId))
+                pushBoilerplate(buildBlockCppHeader(state, *functionBlock, maxDepth) + ";");
         }
         pushBoilerplate("");
 
-        for (int funcId : functionIds)
-            collectCodeLinesDepth(state, funcId, 0, false, state.codeCache.displayLines, state.codeCache.lineBlockIds, 0, maxDepth);
+        for (int functionId : functionIds)
+            collectCodeLinesDepth(state, functionId, 0, false, state.codeCache.displayLines, state.codeCache.lineBlockIds, 0, maxDepth);
     }
 
-    if (!topNodes.empty())
+    if (!topLevelNodes.empty())
         pushBoilerplate("");
 
     pushBoilerplate("int main() {");
@@ -519,11 +557,11 @@ void rebuildCodeCacheIfNeeded(EditorState& state)
     if (newSource != state.codeCache.fullSource)
     {
         state.codeCache.fullSource = std::move(newSource);
-        state.codeTextJustUpdated = true;
-        if (state.codeEditorInitialized)
+        state.codeTextJustUpdated  = true;
+        if (state.codePane.initialized)
         {
-            state.codeEditor.SetText(state.codeCache.fullSource);
-            state.codeEditor.ClearMarkers();
+            state.codePane.editor.SetText(state.codeCache.fullSource);
+            state.codePane.editor.ClearMarkers();
         }
     }
 
@@ -532,16 +570,19 @@ void rebuildCodeCacheIfNeeded(EditorState& state)
 
 void applyCompilerErrorMarkers(EditorState& state, const std::string& fullLog)
 {
-    state.errorBlockIds.clear();
-    if (!state.codeEditorInitialized)
+    state.status.errorBlockIds.clear();
+    if (!state.codePane.initialized)
         return;
 
-    state.codeEditor.ClearMarkers();
+    state.codePane.editor.ClearMarkers();
     if (fullLog.empty())
         return;
 
-    // Matches: "main.cpp:42:15: error: ..." or "main.cpp:42: warning: ..."
-    std::regex errRegex(R"(main\.cpp:(\d+)(?::\d+)?:\s*(error|fatal error|warning):\s*(.+))", std::regex::icase);
+    static const std::regex kErrorRegex(
+        R"(main\.cpp:(\d+)(?::\d+)?:\s*(error|fatal error|warning):\s*(.+))",
+        std::regex::icase
+    );
+
     std::istringstream stream(fullLog);
     std::string line;
     int maxLine = int(state.codeCache.displayLines.size());
@@ -549,29 +590,30 @@ void applyCompilerErrorMarkers(EditorState& state, const std::string& fullLog)
     while (std::getline(stream, line))
     {
         std::smatch match;
-        if (!std::regex_search(line, match, errRegex))
+        if (!std::regex_search(line, match, kErrorRegex))
             continue;
 
-        int lineNum = 0;
-        try { lineNum = std::stoi(match[1].str()); }
+        int lineNumber = 0;
+        try { lineNumber = std::stoi(match[1].str()); }
         catch (...) { continue; }
 
-        if (lineNum < 1 || lineNum > maxLine)
+        if (lineNumber < 1 || lineNumber > maxLine)
             continue;
 
-        std::string kind = match[2].str();
-        std::string msg  = match[3].str();
-        bool isWarning = (kind == "warning" || kind == "Warning");
-        ImU32 markerColor = vec4ToU32(isWarning ? state.theme.colors.statusWarning : state.theme.colors.statusError);
-        state.codeEditor.AddMarker(size_t(lineNum - 1), markerColor, markerColor, msg, "");
+        std::string kind    = match[2].str();
+        std::string message = match[3].str();
+        bool isWarning      = startsWithIgnoreCase(kind, "warning");
+        ImU32 markerColor   = vec4ToU32(isWarning ? state.theme.colors.statusWarning : state.theme.colors.statusError);
+        state.codePane.editor.AddMarker(std::size_t(lineNumber - 1), markerColor, markerColor, message, "");
 
-        if (!isWarning && (lineNum - 1) < int(state.codeCache.lineBlockIds.size()))
+        if (!isWarning && (lineNumber - 1) < int(state.codeCache.lineBlockIds.size()))
         {
-            int errBlockId = state.codeCache.lineBlockIds[lineNum - 1];
-            if (errBlockId != -1 &&
-                std::find(state.errorBlockIds.begin(), state.errorBlockIds.end(), errBlockId) == state.errorBlockIds.end())
+            int errorBlockId = state.codeCache.lineBlockIds[lineNumber - 1];
+            if (errorBlockId != -1 &&
+                std::find(state.status.errorBlockIds.begin(), state.status.errorBlockIds.end(), errorBlockId) ==
+                    state.status.errorBlockIds.end())
             {
-                state.errorBlockIds.push_back(errBlockId);
+                state.status.errorBlockIds.push_back(errorBlockId);
             }
         }
     }
@@ -579,31 +621,33 @@ void applyCompilerErrorMarkers(EditorState& state, const std::string& fullLog)
 
 static std::string translateCommonCompilerError(const EditorState& state, const std::string& rawStatus)
 {
-    std::string lineNum = "?";
-    size_t linePos = rawStatus.find("Line ");
+    std::string lineNumberText = "?";
+    std::size_t linePos = rawStatus.find("Line ");
     if (linePos != std::string::npos)
     {
-        size_t colon = rawStatus.find(':', linePos + 5);
-        if (colon != std::string::npos)
-            lineNum = rawStatus.substr(linePos + 5, colon - (linePos + 5));
+        std::size_t colonPos = rawStatus.find(':', linePos + 5);
+        if (colonPos != std::string::npos)
+            lineNumberText = rawStatus.substr(linePos + 5, colonPos - (linePos + 5));
     }
 
-    auto extractQuoted = [](const std::string& s) -> std::string {
-        size_t q1 = s.find('\'');
-        size_t q2 = (q1 != std::string::npos) ? s.find('\'', q1 + 1) : std::string::npos;
-        return (q1 != std::string::npos && q2 != std::string::npos) ? s.substr(q1 + 1, q2 - q1 - 1) : "";
+    auto extractQuotedToken = [](const std::string& text) -> std::string {
+        std::size_t firstQuote  = text.find('\'');
+        std::size_t secondQuote = (firstQuote != std::string::npos) ? text.find('\'', firstQuote + 1) : std::string::npos;
+        return (firstQuote != std::string::npos && secondQuote != std::string::npos)
+            ? text.substr(firstQuote + 1, secondQuote - firstQuote - 1)
+            : "";
     };
 
     if (rawStatus.find("was not declared in this scope") != std::string::npos)
-        return buildBlockCode(tr(state, "gcc.undeclared", "Line {}: '{}' was not declared"), { lineNum, extractQuoted(rawStatus) });
+        return buildBlockCode(translateText(state, "gcc.undeclared", "Line {}: '{}' was not declared"), { lineNumberText, extractQuotedToken(rawStatus) });
     if (rawStatus.find("redeclaration of") != std::string::npos)
-        return buildBlockCode(tr(state, "gcc.redeclared", "Line {}: '{}' is already declared"), { lineNum, extractQuoted(rawStatus) });
+        return buildBlockCode(translateText(state, "gcc.redeclared", "Line {}: '{}' is already declared"), { lineNumberText, extractQuotedToken(rawStatus) });
     if (rawStatus.find("expected ';'") != std::string::npos)
-        return buildBlockCode(tr(state, "gcc.expected_semi", "Line {}: Missing ';' or syntax typo!"), { lineNum });
+        return buildBlockCode(translateText(state, "gcc.expected_semi", "Line {}: Missing ';' or syntax typo!"), { lineNumberText });
     if (rawStatus.find("cannot convert") != std::string::npos)
-        return buildBlockCode(tr(state, "gcc.cannot_convert", "Line {}: Incompatible value types!"), { lineNum });
+        return buildBlockCode(translateText(state, "gcc.cannot_convert", "Line {}: Incompatible value types!"), { lineNumberText });
     if (rawStatus.find("no matching function") != std::string::npos)
-        return buildBlockCode(tr(state, "gcc.no_match_fn", "Line {}: Wrong arguments passed to a function!"), { lineNum });
+        return buildBlockCode(translateText(state, "gcc.no_match_fn", "Line {}: Wrong arguments passed to a function!"), { lineNumberText });
 
     return rawStatus;
 }
@@ -626,9 +670,9 @@ void triggerBuildAndRun(EditorState& state)
         state.setupDownload.needCompiler    = missingCompiler;
         state.setupDownload.missingSdks     = status.missingSdks;
         state.setupDownload.folderExists    = status.folderExists;
-        state.setupDownload.errorMessage.clear();
         state.setupDownload.finishedSuccess = false;
-        state.setupDownload.mode            = SetupPlaqueMode::ConfirmDownload;
+        state.setupDownload.errorMessage.clear();
+        state.setupDownload.mode = SetupPlaqueMode::ConfirmDownload;
         SDL_UnlockMutex(state.setupDownload.mutex);
         return;
     }
@@ -637,26 +681,37 @@ void triggerBuildAndRun(EditorState& state)
 
     BuildConfig config;
     config.cppSource    = state.codeCache.fullSource;
+#ifdef __EMSCRIPTEN__
+    config.linkFlags    = requirements.linkFlagsWeb;
+#else
     config.linkFlags    = requirements.linkFlagsWindows;
+#endif
     config.requiredSdks = requirements.requiredSdks;
     config.helperFiles  = requirements.helperFiles;
     config.windowedApp  = requirements.windowedApp;
 
-    BuildResult result = buildAndRunCpp(config, state.runningGameProcess);
-    state.buildStatusText = result.success
+    BuildResult result = buildAndRunCpp(config, state.status.runningGameProcess);
+
+    if (result.success)
+        state.tutorial.runCount++;
+
+    state.status.text = result.success
         ? result.statusText
         : translateCommonCompilerError(state, result.statusText);
-    state.buildStatusError     = !result.success;
-    state.buildStatusFullLog   = result.fullLog;
-    state.buildStatusTimestamp = SDL_GetTicks();
+    state.status.isError   = !result.success;
+    state.status.fullLog   = result.fullLog;
+    state.status.timestamp = SDL_GetTicks();
 
     if (result.success)
     {
-        state.errorBlockIds.clear();
-        state.codeEditor.ClearMarkers();
+        state.status.errorBlockIds.clear();
+        if (state.codePane.initialized)
+            state.codePane.editor.ClearMarkers();
     }
     else
+    {
         applyCompilerErrorMarkers(state, result.fullLog);
+    }
 }
 
 #pragma endregion

@@ -27,7 +27,7 @@ void markProjectDirty(EditorState& state);
 bool saveProjectToFile(EditorState& state, const std::string& filePath);
 bool loadProjectFromFile(EditorState& state, const std::string& filePath);
 
-// Starts a blank canvas with 1 "On launch" Hat block, or loads the Catch the Coin! starter game
+// Starts a blank canvas with 1 "On launch" Hat block, or loads a built-in example project
 void createNewBlankProject(EditorState& state);
 void loadStarterMiniGameProject(EditorState& state);
 void loadNoodleJumpExampleProject(EditorState& state);
@@ -36,7 +36,7 @@ void loadNoodleJumpExampleProject(EditorState& state);
 void requestProjectAction(EditorState& state, PendingUnsavedAction action);
 void executeUnsavedActionNow(EditorState& state, PendingUnsavedAction action);
 
-// Opens native SDL3 Open/Save dialogs (Save writes straight to currentProjectPath if !saveAs && path exists)
+// Opens native SDL3 Open/Save dialogs (Save writes straight to currentPath if !saveAs && path exists)
 void openProjectOpenDialog(EditorState& state);
 void openProjectSaveDialog(EditorState& state, bool saveAs, PendingUnsavedAction afterSaveAction = PendingUnsavedAction::None);
 

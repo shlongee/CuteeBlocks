@@ -20,7 +20,7 @@ enum class ThemePreset
 // Every customizable UI, canvas, popup, and C++ syntax color in CuteeBlocks!
 struct CuteeColors
 {
-    // --- Windows & Text ---
+    // Windows & Text
     ImVec4 windowBg{};
     ImVec4 popupBg{};
     ImVec4 modalDimBg{};
@@ -32,7 +32,7 @@ struct CuteeColors
     ImVec4 textPrimary{};
     ImVec4 textDisabled{};
 
-    // --- Buttons & Controls ---
+    // Buttons & Controls
     ImVec4 frameBg{};
     ImVec4 frameHovered{};
     ImVec4 frameActive{};
@@ -53,7 +53,7 @@ struct CuteeColors
     ImVec4 dangerButton{};
     ImVec4 dangerButtonHovered{};
 
-    // --- Canvas & Blocks ---
+    // Canvas & Blocks
     ImVec4 canvasBg{};
     ImVec4 canvasDotGrid{};
     ImVec4 marqueeFill{};
@@ -68,7 +68,7 @@ struct CuteeColors
     ImVec4 pillSelectionBg{};
     ImVec4 pillCaret{};
 
-    // --- Virtual Inputs & Popups ---
+    // Virtual Inputs & Popups
     ImVec4 fieldPopupBg{};
     ImVec4 fieldPopupBorder{};
     ImVec4 readoutBg{};
@@ -82,7 +82,7 @@ struct CuteeColors
     ImVec4 varChipBg{};
     ImVec4 varChipText{};
 
-    // --- Code Editor (C++) ---
+    // Code Editor (C++)
     ImVec4 codeBg{};
     ImVec4 codeText{};
     ImVec4 codeKeyword{};
@@ -98,7 +98,7 @@ struct CuteeColors
     ImVec4 codeCurrentLineNumber{};
     ImVec4 codeCurrentLineBg{};
 
-    // --- Status & Notifications ---
+    // Status & Notifications
     ImVec4 statusText{};
     ImVec4 statusSuccess{};
     ImVec4 statusWarning{};
@@ -108,16 +108,17 @@ struct CuteeColors
 struct CuteeThemeState
 {
     ThemePreset preset = ThemePreset::TwilightDark;
+    bool        baseIsLight = false; // Keeps unlisted ImGui/TextEditor defaults matching light or dark base
     CuteeColors colors{};
 };
 
-// Points directly to one color field so Settings UI and JSON save/load can loop over all colors cleanly
+// Direct pointer mapping so Settings UI and JSON serialization share one single source of truth
 struct ThemeColorSlot
 {
     const char* key;
     const char* category;
     const char* label;
-    ImVec4* value;
+    ImVec4*     value;
 };
 
 #pragma endregion
@@ -127,19 +128,17 @@ struct ThemeColorSlot
 CuteeColors makeTwilightDarkColors();
 CuteeColors makeCuteeLightColors();
 
-// Apply `state.theme.colors` to ImGui style and C++ syntax editor live (initializes sizes if `dpiScale > 0`)
+void setThemePreset(EditorState& state, ThemePreset preset);
+
+// Applies `state.theme.colors` live (initializes widget sizing only when `dpiScale > 0`)
 void applyCuteeTheme(EditorState& state, float dpiScale = 0.0f);
-
-// Apply syntax highlighting colors to ImGuiColorTextEdit
 void applyCodeEditorPalette(EditorState& state);
-
-// Configure Code Editor language + palette on startup
 void initCodeEditor(EditorState& state);
 
-// List all color fields with JSON keys and friendly UI names
 std::vector<ThemeColorSlot> getThemeColorSlots(CuteeColors& colors);
 
-// Draws bold text cleanly without needing a separate bold .ttf font file :3
-void drawBoldText(ImDrawList* drawList, ImFont* font, float fontSize, ImVec2 pos, ImU32 color, const std::string& text);
+// Draws clean faux-bold text without shipping a separate bold .ttf file
+void drawBoldText(ImDrawList* drawList, ImFont* font, float fontSize, ImVec2 position,
+    ImU32 color, const std::string& text, float boldOffset = 0.7f);
 
 #pragma endregion

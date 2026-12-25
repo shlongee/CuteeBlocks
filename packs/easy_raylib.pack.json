@@ -1,8 +1,8 @@
 {
   "packId": "easy_raylib",
   "name": "Easy Raylib",
-  "version": "2.0",
-  "description": "Beginner-friendly Raylib wrapper blocks that handle window & game-loop boilerplate automatically :3",
+  "version": "2.1",
+  "description": "Beginner-friendly Raylib wrapper blocks that handle window and game-loop setup automatically",
   "order": 2,
   "windowedApp": true,
   "requiredSdks": [
@@ -65,6 +65,11 @@
         "swatch": "#000000"
       },
       {
+        "label": "BLANK",
+        "value": "BLANK",
+        "swatch": "#00000000"
+      },
+      {
         "label": "MAGENTA",
         "value": "MAGENTA",
         "swatch": "#FF00FF"
@@ -108,6 +113,11 @@
         "label": "BROWN",
         "value": "BROWN",
         "swatch": "#7F6A4F"
+      },
+      {
+        "label": "DARKBROWN",
+        "value": "DARKBROWN",
+        "swatch": "#4C3F2F"
       },
       {
         "label": "LIME",
@@ -180,12 +190,14 @@
         {
           "kind": "number",
           "label": "Window Width",
-          "valueType": "number"
+          "valueType": "number",
+          "numericKind": "int"
         },
         {
           "kind": "number",
           "label": "Window Height",
-          "valueType": "number"
+          "valueType": "number",
+          "numericKind": "int"
         },
         {
           "kind": "text",
@@ -199,7 +211,7 @@
           "valueType": "color"
         }
       ],
-      "info": "Opens a 60 FPS Raylib window and runs the game loop, ClearBackground, Begin/EndDrawing, and CloseWindow automatically!",
+      "info": "Opens a 60 FPS Raylib window and manages the game loop, ClearBackground, Begin/EndDrawing, and CloseWindow automatically.",
       "docUrl": "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore"
     }
   ]

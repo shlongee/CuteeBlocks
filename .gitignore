@@ -365,3 +365,6 @@ FodyWeavers.xsd
 # Raylib & w64devkit
 Compilers+Libraries/
 Your Project/
+Projects/
+Themes/
+settings.json

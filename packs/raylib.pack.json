@@ -2,7 +2,7 @@
   "packId": "raylib",
   "name": "Raylib",
   "version": "6.2",
-  "description": "Organized Raylib 6.2 blocks with typed Value Reporters for Input, Screen/Time, Colors, Vectors & Collisions :D",
+  "description": "Organized Raylib 6.2 blocks with typed Value Reporters for Input, Screen/Time, Colors, Vectors & Collisions",
   "order": 3,
   "windowedApp": true,
   "requiredSdks": [
@@ -165,6 +165,32 @@
         "swatch": "#701F7E"
       }
     ],
+    "raylib.texture_filters": [
+      {
+        "label": "POINT           (crisp pixel art)",
+        "value": "TEXTURE_FILTER_POINT"
+      },
+      {
+        "label": "BILINEAR        (smooth)",
+        "value": "TEXTURE_FILTER_BILINEAR"
+      },
+      {
+        "label": "TRILINEAR       (mipmapped)",
+        "value": "TEXTURE_FILTER_TRILINEAR"
+      },
+      {
+        "label": "ANISOTROPIC_4X  (sharp angled)",
+        "value": "TEXTURE_FILTER_ANISOTROPIC_4X"
+      },
+      {
+        "label": "ANISOTROPIC_8X",
+        "value": "TEXTURE_FILTER_ANISOTROPIC_8X"
+      },
+      {
+        "label": "ANISOTROPIC_16X",
+        "value": "TEXTURE_FILTER_ANISOTROPIC_16X"
+      }
+    ],
     "raylib.keys": [
       "KEY_W",
       "KEY_A",
@@ -195,11 +221,7 @@
       "KEY_F11",
       "KEY_NULL"
     ],
-    "raylib.mouse_buttons": [
-      "MOUSE_BUTTON_LEFT",
-      "MOUSE_BUTTON_RIGHT",
-      "MOUSE_BUTTON_MIDDLE"
-    ],
+    "raylib.mouse_buttons": [ "MOUSE_BUTTON_LEFT", "MOUSE_BUTTON_RIGHT", "MOUSE_BUTTON_MIDDLE" ],
     "raylib.cursors": [
       "MOUSE_CURSOR_DEFAULT",
       "MOUSE_CURSOR_ARROW",
@@ -262,162 +284,6 @@
       "docUrl": "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore"
     },
     {
-      "id": "raylib.global_texture",
-      "category": "Textures",
-      "kind": "statement",
-      "isTopLevel": true,
-      "topLevelPriority": 20,
-      "order": 598,
-      "color": "#9130B8",
-      "codeFormat": "Texture2D {} = {};",
-      "easyFormat": "Global sprite {}",
-      "defaultArguments": [ "sprite", "{}" ],
-      "fields": [
-        {
-          "kind": "variable",
-          "label": "Texture Var",
-          "declaresVar": true,
-          "acceptsReporter": false
-        },
-        {
-          "kind": "code",
-          "label": "Init (keep {})",
-          "acceptsReporter": false
-        }
-      ],
-      "info": "Declares a global Texture2D. Load it inside main() after InitWindow()!"
-    },
-    {
-      "id": "raylib.assign_load_texture",
-      "category": "Textures",
-      "kind": "statement",
-      "order": 602,
-      "color": "#2D8FDA",
-      "codeFormat": "{} = LoadTexture(\"{}\");",
-      "easyFormat": "Load sprite {} from \"{}\"",
-      "defaultArguments": [ "sprite", "assets/sprite.png" ],
-      "fields": [
-        {
-          "kind": "variable",
-          "label": "Texture Var",
-          "valueType": "resource",
-          "typeName": "Texture2D"
-        },
-        {
-          "kind": "text",
-          "label": "Image Path",
-          "valueType": "string"
-        }
-      ],
-      "info": "Loads an image into an existing global Texture2D variable (call once after InitWindow()!)."
-    },
-    {
-      "id": "raylib.global_font",
-      "category": "Text",
-      "kind": "statement",
-      "isTopLevel": true,
-      "topLevelPriority": 20,
-      "easyHidden": true,
-      "order": 528,
-      "color": "#9130B8",
-      "codeFormat": "Font {} = {};",
-      "defaultArguments": [ "uiFont", "{}" ],
-      "fields": [
-        {
-          "kind": "variable",
-          "label": "Font Var",
-          "declaresVar": true,
-          "acceptsReporter": false
-        },
-        {
-          "kind": "code",
-          "label": "Init (keep {})",
-          "acceptsReporter": false
-        }
-      ],
-      "info": "Declares a global Font. Load it inside main() after InitWindow()!"
-    },
-    {
-      "id": "raylib.assign_load_font_unicode",
-      "category": "Text",
-      "kind": "statement",
-      "easyHidden": true,
-      "order": 533,
-      "color": "#22A88B",
-      "codeFormat": "{} = CuteLoadFontUnicode(\"{}\", {});",
-      "defaultArguments": [ "uiFont", "assets/font.ttf", "32" ],
-      "fields": [
-        {
-          "kind": "variable",
-          "label": "Font Var",
-          "valueType": "resource",
-          "typeName": "Font"
-        },
-        {
-          "kind": "text",
-          "label": "Font File Path",
-          "valueType": "string"
-        },
-        {
-          "kind": "number",
-          "label": "Font Size",
-          "valueType": "number",
-          "numericKind": "int"
-        }
-      ],
-      "info": "Loads a Unicode TTF font into an existing global Font variable (call once after InitWindow()!)."
-    },
-    {
-      "id": "raylib.global_model",
-      "category": "Camera & 3D",
-      "kind": "statement",
-      "isTopLevel": true,
-      "topLevelPriority": 20,
-      "easyHidden": true,
-      "order": 813,
-      "color": "#9130B8",
-      "codeFormat": "Model {} = {};",
-      "defaultArguments": [ "model", "{}" ],
-      "fields": [
-        {
-          "kind": "variable",
-          "label": "Model Var",
-          "declaresVar": true,
-          "acceptsReporter": false
-        },
-        {
-          "kind": "code",
-          "label": "Init (keep {})",
-          "acceptsReporter": false
-        }
-      ],
-      "info": "Declares a global 3D Model. Load it inside main() after InitWindow()!"
-    },
-    {
-      "id": "raylib.assign_load_model",
-      "category": "Camera & 3D",
-      "kind": "statement",
-      "easyHidden": true,
-      "order": 817,
-      "color": "#2D8FDA",
-      "codeFormat": "{} = LoadModel(\"{}\");",
-      "defaultArguments": [ "model", "assets/model.glb" ],
-      "fields": [
-        {
-          "kind": "variable",
-          "label": "Model Var",
-          "valueType": "resource",
-          "typeName": "Model"
-        },
-        {
-          "kind": "text",
-          "label": "Model Path",
-          "valueType": "string"
-        }
-      ],
-      "info": "Loads a 3D model into an existing global Model variable (call once after InitWindow()!)."
-    },
-    {
       "id": "raylib.close_window",
       "category": "Window",
       "kind": "cap",
@@ -426,7 +292,7 @@
       "color": "#B83258",
       "codeFormat": "CloseWindow();",
       "defaultArguments": [],
-      "info": "Closes the Raylib window when the main loop ends (Cap block).",
+      "info": "Closes the Raylib window after the main loop finishes (Cap block).",
       "docUrl": "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore"
     },
     {
@@ -465,7 +331,7 @@
           "valueType": "string"
         }
       ],
-      "info": "Changes the window's title bar text!"
+      "info": "Updates the window title bar text."
     },
     {
       "id": "raylib.set_window_size",
@@ -490,7 +356,7 @@
           "numericKind": "int"
         }
       ],
-      "info": "Resizes the window in pixels!"
+      "info": "Resizes the window in pixels."
     },
     {
       "id": "raylib.toggle_fullscreen",
@@ -501,7 +367,7 @@
       "color": "#9A32CC",
       "codeFormat": "ToggleFullscreen();",
       "defaultArguments": [],
-      "info": "Switches between fullscreen and windowed mode!"
+      "info": "Switches between fullscreen and windowed mode."
     },
     {
       "id": "raylib.toggle_borderless",
@@ -512,7 +378,7 @@
       "color": "#9A32CC",
       "codeFormat": "ToggleBorderlessWindowed();",
       "defaultArguments": [],
-      "info": "Switches between borderless windowed fullscreen and normal window!"
+      "info": "Switches between borderless fullscreen and windowed mode."
     },
     {
       "id": "raylib.set_exit_key",
@@ -531,7 +397,7 @@
           "acceptsReporter": false
         }
       ],
-      "info": "Changes which key closes the window (choose KEY_NULL to disable Esc!)."
+      "info": "Changes which key closes the window (choose KEY_NULL to disable Esc)."
     },
     {
       "id": "raylib.show_cursor",
@@ -542,7 +408,7 @@
       "color": "#9A32CC",
       "codeFormat": "ShowCursor();",
       "defaultArguments": [],
-      "info": "Shows the mouse cursor on screen!"
+      "info": "Shows the mouse cursor on screen."
     },
     {
       "id": "raylib.hide_cursor",
@@ -553,7 +419,7 @@
       "color": "#9A32CC",
       "codeFormat": "HideCursor();",
       "defaultArguments": [],
-      "info": "Hides the mouse cursor (great for drawing your own custom cursor!)."
+      "info": "Hides the mouse cursor."
     },
     {
       "id": "raylib.disable_cursor",
@@ -564,7 +430,7 @@
       "color": "#9A32CC",
       "codeFormat": "DisableCursor();",
       "defaultArguments": [],
-      "info": "Locks and hides cursor inside the window (essential for 3D FPS camera!)."
+      "info": "Locks and hides cursor inside the window (for 3D FPS cameras)."
     },
     {
       "id": "raylib.enable_cursor",
@@ -575,7 +441,7 @@
       "color": "#9A32CC",
       "codeFormat": "EnableCursor();",
       "defaultArguments": [],
-      "info": "Unlocks cursor back to normal!"
+      "info": "Unlocks the mouse cursor back to normal."
     },
     {
       "id": "raylib.set_mouse_cursor",
@@ -594,7 +460,7 @@
           "acceptsReporter": false
         }
       ],
-      "info": "Changes the mouse cursor icon!"
+      "info": "Changes the mouse cursor icon."
     },
     {
       "id": "raylib.take_screenshot",
@@ -612,7 +478,7 @@
           "valueType": "string"
         }
       ],
-      "info": "Saves a screenshot PNG into Your Project folder!"
+      "info": "Saves a PNG screenshot into Your Project folder."
     },
 
     {
@@ -624,7 +490,7 @@
       "color": "#D9822B",
       "codeFormat": "while (!WindowShouldClose())",
       "defaultArguments": [],
-      "info": "Main game loop: repeats every frame until you close the window!",
+      "info": "Main game loop: repeats every frame until the window closes.",
       "docUrl": "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore"
     },
     {
@@ -643,7 +509,7 @@
           "valueType": "number"
         }
       ],
-      "info": "Pauses execution for N seconds using Raylib's WaitTime!"
+      "info": "Pauses execution for N seconds using Raylib's WaitTime."
     },
 
     {
@@ -655,7 +521,7 @@
       "color": "#2D8FDA",
       "codeFormat": "BeginDrawing();",
       "defaultArguments": [],
-      "info": "Starts drawing a new frame onto the Raylib canvas.",
+      "info": "Starts drawing a new frame onto the screen.",
       "docUrl": "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore"
     },
     {
@@ -675,7 +541,7 @@
           "valueType": "color"
         }
       ],
-      "info": "Clears the screen with a color!",
+      "info": "Clears the screen with a solid color.",
       "docUrl": "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore"
     },
     {
@@ -687,23 +553,19 @@
       "color": "#2D8FDA",
       "codeFormat": "EndDrawing();",
       "defaultArguments": [],
-      "info": "Finishes the frame and presents everything on screen!",
+      "info": "Finishes the frame and displays everything on screen.",
       "docUrl": "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore"
     },
     {
       "id": "raylib.virtual_screen",
       "category": "Drawing",
       "kind": "container",
-      "order": 525,
+      "order": 325,
       "color": "#2D8FDA",
       "codeFormat": "VirtualScreen({}, {})",
       "easyFormat": "scaled canvas {} x {}",
-      "cppHeaderLines": [
-        "CuteBeginVirtualScreen({}, {});"
-      ],
-      "cppFooterLines": [
-        "CuteEndVirtualScreen();"
-      ],
+      "cppHeaderLines": [ "CuteBeginVirtualScreen({}, {});" ],
+      "cppFooterLines": [ "CuteEndVirtualScreen();" ],
       "defaultArguments": [ "800", "450" ],
       "fields": [
         {
@@ -719,7 +581,7 @@
           "numericKind": "int"
         }
       ],
-      "info": "Scales everything drawn inside to fit any window/fullscreen size cleanly while keeping your exact coordinates and mouse positions!"
+      "info": "Scales drawing cleanly to any window/fullscreen size while keeping virtual coordinates and mouse positions consistent."
     },
     {
       "id": "raylib.begin_scissor",
@@ -756,7 +618,7 @@
           "numericKind": "int"
         }
       ],
-      "info": "Clips all drawing strictly inside a screen rectangle!"
+      "info": "Clips all drawing strictly inside a screen rectangle."
     },
     {
       "id": "raylib.end_scissor",
@@ -767,7 +629,7 @@
       "color": "#2D8FDA",
       "codeFormat": "EndScissorMode();",
       "defaultArguments": [],
-      "info": "Ends scissor clipping mode!"
+      "info": "Ends scissor clipping mode."
     },
 
     {
@@ -802,7 +664,7 @@
           "valueType": "color"
         }
       ],
-      "info": "Draws a filled circle at (x, y, radius, color)!",
+      "info": "Draws a filled circle.",
       "docUrl": "https://www.raylib.com/cheatsheet/cheatsheet.html#pshapes"
     },
     {
@@ -837,249 +699,14 @@
           "valueType": "color"
         }
       ],
-      "info": "Draws a hollow circle outline!"
-    },
-    {
-      "id": "raylib.draw_rectangle",
-      "category": "Shapes",
-      "kind": "statement",
-      "order": 410,
-      "color": "#22A88B",
-      "codeFormat": "DrawRectangle({}, {}, {}, {}, {});",
-      "easyFormat": "draw box at x {}, y {}, width {}, height {}, color {}",
-      "defaultArguments": [ "350", "380", "120", "24", "SKYBLUE" ],
-      "fields": [
-        {
-          "kind": "number",
-          "label": "X",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "Y",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "Width",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "Height",
-          "valueType": "number"
-        },
-        {
-          "kind": "dropdown",
-          "label": "Color",
-          "preset": "raylib.colors",
-          "valueType": "color"
-        }
-      ],
-      "info": "Draws a filled rectangle at (x, y, width, height, color)!",
-      "docUrl": "https://www.raylib.com/cheatsheet/cheatsheet.html#pshapes"
-    },
-    {
-      "id": "raylib.draw_rectangle_lines",
-      "category": "Shapes",
-      "kind": "statement",
-      "order": 415,
-      "color": "#22A88B",
-      "codeFormat": "DrawRectangleLines({}, {}, {}, {}, {});",
-      "easyFormat": "draw box outline at x {}, y {}, width {}, height {}, color {}",
-      "defaultArguments": [ "350", "380", "120", "24", "BLUE" ],
-      "fields": [
-        {
-          "kind": "number",
-          "label": "X",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "Y",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "Width",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "Height",
-          "valueType": "number"
-        },
-        {
-          "kind": "dropdown",
-          "label": "Color",
-          "preset": "raylib.colors",
-          "valueType": "color"
-        }
-      ],
-      "info": "Draws a rectangle outline!"
-    },
-    {
-      "id": "raylib.draw_line",
-      "category": "Shapes",
-      "kind": "statement",
-      "order": 420,
-      "color": "#22A88B",
-      "codeFormat": "DrawLine({}, {}, {}, {}, {});",
-      "easyFormat": "draw line from ({}, {}) to ({}, {}), color {}",
-      "defaultArguments": [ "0", "0", "800", "450", "BLUE" ],
-      "fields": [
-        {
-          "kind": "number",
-          "label": "Start X",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "Start Y",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "End X",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "End Y",
-          "valueType": "number"
-        },
-        {
-          "kind": "dropdown",
-          "label": "Color",
-          "preset": "raylib.colors",
-          "valueType": "color"
-        }
-      ],
-      "info": "Draws a straight line between two points!"
-    },
-    {
-      "id": "raylib.draw_pixel",
-      "category": "Shapes",
-      "kind": "statement",
-      "easyHidden": true,
-      "order": 425,
-      "color": "#22A88B",
-      "codeFormat": "DrawPixel({}, {}, {});",
-      "defaultArguments": [ "400", "225", "RED" ],
-      "fields": [
-        {
-          "kind": "number",
-          "label": "X",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "Y",
-          "valueType": "number"
-        },
-        {
-          "kind": "dropdown",
-          "label": "Color",
-          "preset": "raylib.colors",
-          "valueType": "color"
-        }
-      ],
-      "info": "Draws 1 single pixel!"
-    },
-    {
-      "id": "raylib.draw_line_ex",
-      "category": "Shapes",
-      "kind": "statement",
-      "easyHidden": true,
-      "order": 430,
-      "color": "#22A88B",
-      "codeFormat": "DrawLineEx({ (float)({}), (float)({}) }, { (float)({}), (float)({}) }, {}, {});",
-      "defaultArguments": [ "100", "100", "700", "350", "6.0f", "SKYBLUE" ],
-      "fields": [
-        {
-          "kind": "number",
-          "label": "Start X",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "Start Y",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "End X",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "End Y",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "Thickness",
-          "valueType": "number"
-        },
-        {
-          "kind": "dropdown",
-          "label": "Color",
-          "preset": "raylib.colors",
-          "valueType": "color"
-        }
-      ],
-      "info": "Draws a thick line between two points!"
-    },
-    {
-      "id": "raylib.draw_line_bezier",
-      "category": "Shapes",
-      "kind": "statement",
-      "easyHidden": true,
-      "order": 435,
-      "color": "#22A88B",
-      "codeFormat": "DrawLineBezier({ (float)({}), (float)({}) }, { (float)({}), (float)({}) }, {}, {});",
-      "defaultArguments": [ "100", "100", "700", "350", "4.0f", "MAGENTA" ],
-      "fields": [
-        {
-          "kind": "number",
-          "label": "Start X",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "Start Y",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "End X",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "End Y",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "Thickness",
-          "valueType": "number"
-        },
-        {
-          "kind": "dropdown",
-          "label": "Color",
-          "preset": "raylib.colors",
-          "valueType": "color"
-        }
-      ],
-      "info": "Draws a smooth S-curved cubic Bezier line!"
+      "info": "Draws a hollow circle outline."
     },
     {
       "id": "raylib.draw_circle_gradient",
       "category": "Shapes",
       "kind": "statement",
       "easyHidden": true,
-      "order": 440,
+      "order": 410,
       "color": "#22A88B",
       "codeFormat": "DrawCircleGradient({}, {}, {}, {}, {});",
       "defaultArguments": [ "400", "225", "80", "YELLOW", "MAGENTA" ],
@@ -1112,14 +739,14 @@
           "valueType": "color"
         }
       ],
-      "info": "Draws a glowing gradient circle!"
+      "info": "Draws a radial gradient circle."
     },
     {
       "id": "raylib.draw_ring",
       "category": "Shapes",
       "kind": "statement",
       "easyHidden": true,
-      "order": 445,
+      "order": 415,
       "color": "#22A88B",
       "codeFormat": "DrawRing({ (float)({}), (float)({}) }, {}, {}, {}, {}, {}, {});",
       "defaultArguments": [ "400", "225", "30", "55", "0", "360", "32", "ORANGE" ],
@@ -1167,14 +794,69 @@
           "valueType": "color"
         }
       ],
-      "info": "Draws a ring / radial arc (great for health bars & gauges!)."
+      "info": "Draws a filled ring or radial arc (great for gauges and cooldowns)."
+    },
+    {
+      "id": "raylib.draw_ring_lines",
+      "category": "Shapes",
+      "kind": "statement",
+      "easyHidden": true,
+      "order": 420,
+      "color": "#22A88B",
+      "codeFormat": "DrawRingLines({ (float)({}), (float)({}) }, {}, {}, {}, {}, {}, {});",
+      "defaultArguments": [ "400", "225", "30", "55", "0", "360", "32", "SKYBLUE" ],
+      "fields": [
+        {
+          "kind": "number",
+          "label": "Center X",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Center Y",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Inner Radius",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Outer Radius",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Start Angle",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "End Angle",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Segments",
+          "valueType": "number",
+          "numericKind": "int"
+        },
+        {
+          "kind": "dropdown",
+          "label": "Color",
+          "preset": "raylib.colors",
+          "valueType": "color"
+        }
+      ],
+      "info": "Draws a hollow ring or arc outline."
     },
     {
       "id": "raylib.draw_ellipse",
       "category": "Shapes",
       "kind": "statement",
       "easyHidden": true,
-      "order": 450,
+      "order": 425,
       "color": "#22A88B",
       "codeFormat": "DrawEllipse({}, {}, {}, {}, {});",
       "defaultArguments": [ "400", "225", "70", "40", "PINK" ],
@@ -1206,14 +888,93 @@
           "valueType": "color"
         }
       ],
-      "info": "Draws a filled oval / ellipse!"
+      "info": "Draws a filled ellipse."
+    },
+    {
+      "id": "raylib.draw_rectangle",
+      "category": "Shapes",
+      "kind": "statement",
+      "order": 430,
+      "color": "#22A88B",
+      "codeFormat": "DrawRectangle({}, {}, {}, {}, {});",
+      "easyFormat": "draw box at x {}, y {}, width {}, height {}, color {}",
+      "defaultArguments": [ "350", "380", "120", "24", "SKYBLUE" ],
+      "fields": [
+        {
+          "kind": "number",
+          "label": "X",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Y",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Width",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Height",
+          "valueType": "number"
+        },
+        {
+          "kind": "dropdown",
+          "label": "Color",
+          "preset": "raylib.colors",
+          "valueType": "color"
+        }
+      ],
+      "info": "Draws a filled rectangle.",
+      "docUrl": "https://www.raylib.com/cheatsheet/cheatsheet.html#pshapes"
+    },
+    {
+      "id": "raylib.draw_rectangle_lines",
+      "category": "Shapes",
+      "kind": "statement",
+      "order": 435,
+      "color": "#22A88B",
+      "codeFormat": "DrawRectangleLines({}, {}, {}, {}, {});",
+      "easyFormat": "draw box outline at x {}, y {}, width {}, height {}, color {}",
+      "defaultArguments": [ "350", "380", "120", "24", "BLUE" ],
+      "fields": [
+        {
+          "kind": "number",
+          "label": "X",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Y",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Width",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Height",
+          "valueType": "number"
+        },
+        {
+          "kind": "dropdown",
+          "label": "Color",
+          "preset": "raylib.colors",
+          "valueType": "color"
+        }
+      ],
+      "info": "Draws a rectangle outline."
     },
     {
       "id": "raylib.draw_rectangle_rounded",
       "category": "Shapes",
       "kind": "statement",
       "easyHidden": true,
-      "order": 455,
+      "order": 440,
       "color": "#22A88B",
       "codeFormat": "DrawRectangleRounded({ (float)({}), (float)({}), (float)({}), (float)({}) }, {}, {}, {});",
       "defaultArguments": [ "300", "200", "200", "60", "0.35f", "12", "PURPLE" ],
@@ -1256,14 +1017,68 @@
           "valueType": "color"
         }
       ],
-      "info": "Draws a rounded-corner rectangle!"
+      "info": "Draws a rounded-corner rectangle."
+    },
+    {
+      "id": "raylib.draw_rectangle_pro",
+      "category": "Shapes",
+      "kind": "statement",
+      "easyHidden": true,
+      "order": 445,
+      "color": "#22A88B",
+      "codeFormat": "DrawRectanglePro({ (float)({}), (float)({}), (float)({}), (float)({}) }, { (float)({}), (float)({}) }, {}, {});",
+      "defaultArguments": [ "400", "225", "80", "40", "40", "20", "0.0f", "MAGENTA" ],
+      "fields": [
+        {
+          "kind": "number",
+          "label": "Center X",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Center Y",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Width",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Height",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Origin X",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Origin Y",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Rotation",
+          "valueType": "number"
+        },
+        {
+          "kind": "dropdown",
+          "label": "Color",
+          "preset": "raylib.colors",
+          "valueType": "color"
+        }
+      ],
+      "info": "Draws a rotated rectangle centered around (Origin X, Origin Y)."
     },
     {
       "id": "raylib.draw_rectangle_grad_v",
       "category": "Shapes",
       "kind": "statement",
       "easyHidden": true,
-      "order": 460,
+      "order": 450,
       "color": "#22A88B",
       "codeFormat": "DrawRectangleGradientV({}, {}, {}, {}, {}, {});",
       "defaultArguments": [ "0", "0", "800", "450", "SKYBLUE", "DARKBLUE" ],
@@ -1301,7 +1116,203 @@
           "valueType": "color"
         }
       ],
-      "info": "Draws a vertical gradient rectangle!"
+      "info": "Draws a vertical gradient rectangle (great for skies and water)."
+    },
+    {
+      "id": "raylib.draw_capsule",
+      "category": "Shapes",
+      "kind": "statement",
+      "order": 452,
+      "color": "#22A88B",
+      "codeFormat": "DrawCapsule({}, {}, {}, {}, {});",
+      "easyFormat": "draw capsule at ({}, {}), w {}, h {}, color {}",
+      "cppFormat": "CuteDrawCapsule({}, {}, {}, {}, {});",
+      "defaultArguments": [ "400", "225", "160", "22", "SKYBLUE" ],
+      "fields": [
+        {
+          "kind": "number",
+          "label": "Center X",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Center Y",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Width",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Height",
+          "valueType": "number"
+        },
+        {
+          "kind": "dropdown",
+          "label": "Color",
+          "preset": "raylib.colors",
+          "valueType": "color"
+        }
+      ],
+      "info": "Draws a smooth centered capsule/pill shape."
+    },
+    {
+      "id": "raylib.draw_line",
+      "category": "Shapes",
+      "kind": "statement",
+      "order": 455,
+      "color": "#22A88B",
+      "codeFormat": "DrawLine({}, {}, {}, {}, {});",
+      "easyFormat": "draw line from ({}, {}) to ({}, {}), color {}",
+      "defaultArguments": [ "0", "0", "800", "450", "BLUE" ],
+      "fields": [
+        {
+          "kind": "number",
+          "label": "Start X",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Start Y",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "End X",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "End Y",
+          "valueType": "number"
+        },
+        {
+          "kind": "dropdown",
+          "label": "Color",
+          "preset": "raylib.colors",
+          "valueType": "color"
+        }
+      ],
+      "info": "Draws a straight line between two points."
+    },
+    {
+      "id": "raylib.draw_line_ex",
+      "category": "Shapes",
+      "kind": "statement",
+      "easyHidden": true,
+      "order": 458,
+      "color": "#22A88B",
+      "codeFormat": "DrawLineEx({ (float)({}), (float)({}) }, { (float)({}), (float)({}) }, {}, {});",
+      "defaultArguments": [ "100", "100", "700", "350", "6.0f", "SKYBLUE" ],
+      "fields": [
+        {
+          "kind": "number",
+          "label": "Start X",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Start Y",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "End X",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "End Y",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Thickness",
+          "valueType": "number"
+        },
+        {
+          "kind": "dropdown",
+          "label": "Color",
+          "preset": "raylib.colors",
+          "valueType": "color"
+        }
+      ],
+      "info": "Draws a thick line between two points."
+    },
+    {
+      "id": "raylib.draw_line_bezier",
+      "category": "Shapes",
+      "kind": "statement",
+      "easyHidden": true,
+      "order": 460,
+      "color": "#22A88B",
+      "codeFormat": "DrawLineBezier({ (float)({}), (float)({}) }, { (float)({}), (float)({}) }, {}, {});",
+      "defaultArguments": [ "100", "100", "700", "350", "4.0f", "MAGENTA" ],
+      "fields": [
+        {
+          "kind": "number",
+          "label": "Start X",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Start Y",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "End X",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "End Y",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Thickness",
+          "valueType": "number"
+        },
+        {
+          "kind": "dropdown",
+          "label": "Color",
+          "preset": "raylib.colors",
+          "valueType": "color"
+        }
+      ],
+      "info": "Draws a smooth S-curved cubic Bezier line."
+    },
+    {
+      "id": "raylib.draw_pixel",
+      "category": "Shapes",
+      "kind": "statement",
+      "easyHidden": true,
+      "order": 462,
+      "color": "#22A88B",
+      "codeFormat": "DrawPixel({}, {}, {});",
+      "defaultArguments": [ "400", "225", "RED" ],
+      "fields": [
+        {
+          "kind": "number",
+          "label": "X",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Y",
+          "valueType": "number"
+        },
+        {
+          "kind": "dropdown",
+          "label": "Color",
+          "preset": "raylib.colors",
+          "valueType": "color"
+        }
+      ],
+      "info": "Draws a single pixel."
     },
     {
       "id": "raylib.draw_triangle",
@@ -1350,7 +1361,56 @@
           "valueType": "color"
         }
       ],
-      "info": "Draws a filled triangle (specify vertices counter-clockwise!)."
+      "info": "Draws a filled triangle (specify vertices counter-clockwise)."
+    },
+    {
+      "id": "raylib.draw_triangle_lines",
+      "category": "Shapes",
+      "kind": "statement",
+      "easyHidden": true,
+      "order": 468,
+      "color": "#22A88B",
+      "codeFormat": "DrawTriangleLines({ (float)({}), (float)({}) }, { (float)({}), (float)({}) }, { (float)({}), (float)({}) }, {});",
+      "defaultArguments": [ "400", "120", "320", "280", "480", "280", "LIME" ],
+      "fields": [
+        {
+          "kind": "number",
+          "label": "V1 X",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "V1 Y",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "V2 X",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "V2 Y",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "V3 X",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "V3 Y",
+          "valueType": "number"
+        },
+        {
+          "kind": "dropdown",
+          "label": "Color",
+          "preset": "raylib.colors",
+          "valueType": "color"
+        }
+      ],
+      "info": "Draws a triangle outline."
     },
     {
       "id": "raylib.draw_poly",
@@ -1395,7 +1455,57 @@
           "valueType": "color"
         }
       ],
-      "info": "Draws a regular polygon (pentagon, hexagon...)!"
+      "info": "Draws a filled regular polygon."
+    },
+    {
+      "id": "raylib.draw_poly_lines",
+      "category": "Shapes",
+      "kind": "statement",
+      "easyHidden": true,
+      "order": 475,
+      "color": "#22A88B",
+      "codeFormat": "DrawPolyLinesEx({ (float)({}), (float)({}) }, {}, {}, {}, {}, {});",
+      "defaultArguments": [ "400", "225", "6", "60", "0.0f", "4.0f", "SKYBLUE" ],
+      "fields": [
+        {
+          "kind": "number",
+          "label": "Center X",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Center Y",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Sides",
+          "valueType": "number",
+          "numericKind": "int"
+        },
+        {
+          "kind": "number",
+          "label": "Radius",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Rotation",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Thickness",
+          "valueType": "number"
+        },
+        {
+          "kind": "dropdown",
+          "label": "Color",
+          "preset": "raylib.colors",
+          "valueType": "color"
+        }
+      ],
+      "info": "Draws a thick regular polygon outline."
     },
 
     {
@@ -1436,14 +1546,14 @@
           "valueType": "color"
         }
       ],
-      "info": "Draws text on screen (text, x, y, fontSize, color).",
+      "info": "Draws text using the default ASCII font.",
       "docUrl": "https://www.raylib.com/cheatsheet/cheatsheet.html#ptext"
     },
     {
       "id": "raylib.draw_text_number",
       "category": "Text",
       "kind": "statement",
-      "order": 510,
+      "order": 505,
       "color": "#22A88B",
       "codeFormat": "DrawText(TextFormat(\"{}: %i\", {}), {}, {}, {}, {});",
       "easyFormat": "draw score label \"{}\", value {}, x {}, y {}, size {}, color {}",
@@ -1485,14 +1595,14 @@
           "valueType": "color"
         }
       ],
-      "info": "Draws a live changing whole number on screen!"
+      "info": "Draws a live changing whole number (percent signs are escaped safely)."
     },
     {
       "id": "raylib.draw_text_float",
       "category": "Text",
       "kind": "statement",
       "easyHidden": true,
-      "order": 515,
+      "order": 510,
       "color": "#22A88B",
       "codeFormat": "DrawText(TextFormat(\"{}: %.2f\", {}), {}, {}, {}, {});",
       "defaultArguments": [ "Speed", "x", "20", "80", "24", "SKYBLUE" ],
@@ -1532,13 +1642,13 @@
           "valueType": "color"
         }
       ],
-      "info": "Draws a live changing decimal number (2 decimals) on screen!"
+      "info": "Draws a live changing decimal number with 2 decimal places."
     },
     {
       "id": "raylib.draw_fps",
       "category": "Text",
       "kind": "statement",
-      "order": 520,
+      "order": 515,
       "color": "#22A88B",
       "codeFormat": "DrawFPS({}, {});",
       "easyFormat": "show FPS at x {}, y {}",
@@ -1555,14 +1665,40 @@
           "valueType": "number"
         }
       ],
-      "info": "Draws the live frame rate counter on screen!"
+      "info": "Draws the live frame rate counter on screen."
+    },
+    {
+      "id": "raylib.global_font",
+      "category": "Text",
+      "kind": "statement",
+      "isTopLevel": true,
+      "topLevelPriority": 20,
+      "easyHidden": true,
+      "order": 520,
+      "color": "#9130B8",
+      "codeFormat": "Font {} = {};",
+      "defaultArguments": [ "uiFont", "{}" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Font Var",
+          "declaresVar": true,
+          "acceptsReporter": false
+        },
+        {
+          "kind": "code",
+          "label": "Init (default {})",
+          "acceptsReporter": false
+        }
+      ],
+      "info": "Declares a global Font. Load it once inside main() after InitWindow()."
     },
     {
       "id": "raylib.load_font",
       "category": "Text",
       "kind": "statement",
       "easyHidden": true,
-      "order": 530,
+      "order": 525,
       "color": "#C03A8C",
       "codeFormat": "Font {} = LoadFont(\"{}\");",
       "defaultArguments": [ "myFont", "font.ttf" ],
@@ -1579,13 +1715,13 @@
           "valueType": "string"
         }
       ],
-      "info": "Loads a custom .ttf/.otf font file from Your Project folder!"
+      "info": "Loads a custom .ttf/.otf font file from Your Project folder."
     },
     {
       "id": "raylib.load_font_unicode",
       "category": "Text",
       "kind": "statement",
-      "order": 532,
+      "order": 528,
       "color": "#C03A8C",
       "codeFormat": "Font {} = CuteLoadFontUnicode(\"{}\", {});",
       "easyFormat": "load font {} from \"{}\", size {}",
@@ -1609,16 +1745,46 @@
           "numericKind": "int"
         }
       ],
-      "info": "Loads a .ttf font with full English + Cyrillic support for DrawTextEx!"
+      "info": "Loads a .ttf font with English + Cyrillic + punctuation glyphs for DrawTextEx."
+    },
+    {
+      "id": "raylib.assign_load_font_unicode",
+      "category": "Text",
+      "kind": "statement",
+      "easyHidden": true,
+      "order": 530,
+      "color": "#22A88B",
+      "codeFormat": "{} = CuteLoadFontUnicode(\"{}\", {});",
+      "defaultArguments": [ "uiFont", "assets/font.ttf", "32" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Font Var",
+          "valueType": "resource",
+          "typeName": "Font"
+        },
+        {
+          "kind": "text",
+          "label": "Font File Path",
+          "valueType": "string"
+        },
+        {
+          "kind": "number",
+          "label": "Font Size",
+          "valueType": "number",
+          "numericKind": "int"
+        }
+      ],
+      "info": "Loads a Unicode TTF font into an existing global Font variable (call once after InitWindow)."
     },
     {
       "id": "raylib.draw_text_ex",
       "category": "Text",
       "kind": "statement",
-      "easyFormat": "draw fancy text {} \"{}\" at ({}, {}), size {}, spacing {}, color {}",
       "order": 535,
       "color": "#22A88B",
       "codeFormat": "DrawTextEx({}, \"{}\", { (float)({}), (float)({}) }, {}, {}, {});",
+      "easyFormat": "draw fancy text {} \"{}\" at ({}, {}), size {}, spacing {}, color {}",
       "defaultArguments": [ "myFont", "Hello!", "100", "100", "32", "2.0f", "WHITE" ],
       "fields": [
         {
@@ -1659,13 +1825,13 @@
           "valueType": "color"
         }
       ],
-      "info": "Draws text with a custom loaded Font!"
+      "info": "Draws text with a custom loaded Font (supports Cyrillic when loaded with load_font_unicode)."
     },
     {
       "id": "raylib.draw_text_ex_centered",
       "category": "Text",
       "kind": "statement",
-      "order": 537,
+      "order": 538,
       "color": "#22A88B",
       "codeFormat": "CuteDrawTextCentered({}, \"{}\", {}, {}, {}, {}, {});",
       "easyFormat": "draw centered text {} \"{}\" at centerX {}, y {}, size {}, spacing {}, color {}",
@@ -1709,16 +1875,16 @@
           "valueType": "color"
         }
       ],
-      "info": "Draws text perfectly horizontally centered around centerX using a loaded Font (supports Cyrillic!)."
+      "info": "Draws text centered horizontally around centerX using a loaded Font."
     },
     {
       "id": "raylib.unload_font",
       "category": "Text",
       "kind": "statement",
-      "easyFormat": "unload font {}",
-      "order": 540,
+      "order": 545,
       "color": "#B83258",
       "codeFormat": "UnloadFont({});",
+      "easyFormat": "unload font {}",
       "defaultArguments": [ "myFont" ],
       "fields": [
         {
@@ -1728,17 +1894,43 @@
           "typeName": "Font"
         }
       ],
-      "info": "Frees a loaded custom Font from GPU memory!"
+      "info": "Frees a loaded custom Font from GPU memory."
     },
 
+    {
+      "id": "raylib.global_texture",
+      "category": "Textures",
+      "kind": "statement",
+      "isTopLevel": true,
+      "topLevelPriority": 20,
+      "order": 600,
+      "color": "#9130B8",
+      "codeFormat": "Texture2D {} = {};",
+      "easyFormat": "Global sprite {}",
+      "defaultArguments": [ "sprite", "{}" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Texture Var",
+          "declaresVar": true,
+          "acceptsReporter": false
+        },
+        {
+          "kind": "code",
+          "label": "Init (default {})",
+          "acceptsReporter": false
+        }
+      ],
+      "info": "Declares a global Texture2D. Load it once inside main() after InitWindow()."
+    },
     {
       "id": "raylib.load_texture",
       "category": "Textures",
       "kind": "statement",
-      "easyFormat": "load sprite {} from \"{}\"",
-      "order": 600,
+      "order": 605,
       "color": "#C03A8C",
       "codeFormat": "Texture2D {} = LoadTexture(\"{}\");",
+      "easyFormat": "load sprite {} from \"{}\"",
       "defaultArguments": [ "sprite", "sprite.png" ],
       "fields": [
         {
@@ -1753,16 +1945,65 @@
           "valueType": "string"
         }
       ],
-      "info": "Loads a PNG/JPG/BMP texture from Your Project folder into VRAM!"
+      "info": "Loads a PNG/JPG/BMP sprite from Your Project folder into VRAM."
+    },
+    {
+      "id": "raylib.assign_load_texture",
+      "category": "Textures",
+      "kind": "statement",
+      "order": 608,
+      "color": "#2D8FDA",
+      "codeFormat": "{} = LoadTexture(\"{}\");",
+      "easyFormat": "Load sprite {} from \"{}\"",
+      "defaultArguments": [ "sprite", "assets/sprite.png" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Texture Var",
+          "valueType": "resource",
+          "typeName": "Texture2D"
+        },
+        {
+          "kind": "text",
+          "label": "Image Path",
+          "valueType": "string"
+        }
+      ],
+      "info": "Loads an image into an existing global Texture2D variable (call once after InitWindow)."
+    },
+    {
+      "id": "raylib.set_texture_filter",
+      "category": "Textures",
+      "kind": "statement",
+      "easyHidden": true,
+      "order": 610,
+      "color": "#2D8FDA",
+      "codeFormat": "SetTextureFilter({}, {});",
+      "defaultArguments": [ "sprite", "TEXTURE_FILTER_POINT" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Texture Var",
+          "valueType": "resource",
+          "typeName": "Texture2D"
+        },
+        {
+          "kind": "dropdown",
+          "label": "Filter Mode",
+          "preset": "raylib.texture_filters",
+          "acceptsReporter": false
+        }
+      ],
+      "info": "Sets crisp pixel-art (POINT) or smooth (BILINEAR/TRILINEAR) texture filtering."
     },
     {
       "id": "raylib.draw_texture",
       "category": "Textures",
       "kind": "statement",
-      "easyFormat": "draw sprite {} at x {}, y {}, tint {}",
-      "order": 605,
+      "order": 612,
       "color": "#2D8FDA",
       "codeFormat": "DrawTexture({}, {}, {}, {});",
+      "easyFormat": "draw sprite {} at x {}, y {}, tint {}",
       "defaultArguments": [ "sprite", "100", "100", "WHITE" ],
       "fields": [
         {
@@ -1788,14 +2029,14 @@
           "valueType": "color"
         }
       ],
-      "info": "Draws a loaded Texture2D (use WHITE for original colors)!"
+      "info": "Draws a loaded Texture2D (WHITE preserves original colors)."
     },
     {
       "id": "raylib.draw_texture_ex",
       "category": "Textures",
       "kind": "statement",
       "easyHidden": true,
-      "order": 610,
+      "order": 615,
       "color": "#2D8FDA",
       "codeFormat": "DrawTextureEx({}, { (float)({}), (float)({}) }, {}, {}, {});",
       "defaultArguments": [ "sprite", "200", "150", "0.0f", "1.0f", "WHITE" ],
@@ -1833,13 +2074,13 @@
           "valueType": "color"
         }
       ],
-      "info": "Draws a Texture2D with rotation and scale!"
+      "info": "Draws a Texture2D with rotation and uniform scale."
     },
     {
       "id": "raylib.draw_texture_flip",
       "category": "Textures",
       "kind": "statement",
-      "order": 612,
+      "order": 618,
       "color": "#2D8FDA",
       "codeFormat": "CuteDrawTextureFlip({}, {}, {}, {}, {}, {});",
       "easyFormat": "draw sprite {} centered at x {}, y {}, scale {}, flipX {}, tint {}",
@@ -1878,13 +2119,13 @@
           "valueType": "color"
         }
       ],
-      "info": "Draws a Texture2D centered at (x, y), scaled cleanly for pixel art, with horizontal flipping (flipX = true faces left!)."
+      "info": "Draws a centered Texture2D with optional horizontal flip."
     },
     {
       "id": "raylib.draw_texture_feet_rot",
       "category": "Textures",
       "kind": "statement",
-      "order": 614,
+      "order": 620,
       "color": "#2D8FDA",
       "codeFormat": "DrawTextureFeetRot({}, {}, {}, {}, {}, {}, {});",
       "easyFormat": "draw sprite {} feet at ({}, {}), scale {}, angle {}, flip {}, tint {}",
@@ -1929,16 +2170,16 @@
           "valueType": "color"
         }
       ],
-      "info": "Draws a sprite pivoted at its bottom-center feet (perfect for jumping/leaning characters!)."
+      "info": "Draws a sprite pivoted at its bottom-center feet (ideal for jumping characters)."
     },
     {
       "id": "raylib.unload_texture",
       "category": "Textures",
       "kind": "statement",
-      "easyFormat": "unload sprite {}",
-      "order": 615,
+      "order": 625,
       "color": "#B83258",
       "codeFormat": "UnloadTexture({});",
+      "easyFormat": "unload sprite {}",
       "defaultArguments": [ "sprite" ],
       "fields": [
         {
@@ -1948,7 +2189,7 @@
           "typeName": "Texture2D"
         }
       ],
-      "info": "Unloads a Texture2D from GPU memory before closing!"
+      "info": "Unloads a Texture2D from GPU memory before closing."
     },
 
     {
@@ -1960,108 +2201,7 @@
       "codeFormat": "InitAudioDevice();",
       "easyFormat": "turn on sound",
       "defaultArguments": [],
-      "info": "Initializes the audio system (call before loading Sounds or Music!)."
-    },
-    {
-      "id": "raylib.global_sound",
-      "category": "Audio",
-      "kind": "statement",
-      "isTopLevel": true,
-      "topLevelPriority": 20,
-      "order": 662,
-      "color": "#9130B8",
-      "codeFormat": "Sound {} = {};",
-      "easyFormat": "Global sound {}",
-      "cppFormat": "Sound {} = {};",
-      "defaultArguments": [ "jumpSfx", "{}" ],
-      "fields": [
-        {
-          "kind": "variable",
-          "label": "Sound Var",
-          "declaresVar": true,
-          "acceptsReporter": false
-        },
-        {
-          "kind": "code",
-          "label": "Init (keep {})",
-          "acceptsReporter": false
-        }
-      ],
-      "info": "Declares a global Sound shared by all Functions/Tabs. Load it inside main() after InitAudioDevice()!"
-    },
-    {
-      "id": "raylib.assign_load_sound",
-      "category": "Audio",
-      "kind": "statement",
-      "order": 666,
-      "color": "#C2419D",
-      "codeFormat": "{} = LoadSound(\"{}\");",
-      "easyFormat": "Load sound {} from \"{}\"",
-      "defaultArguments": [ "jumpSfx", "assets/jump.wav" ],
-      "fields": [
-        {
-          "kind": "variable",
-          "label": "Sound Var",
-          "valueType": "resource",
-          "typeName": "Sound"
-        },
-        {
-          "kind": "text",
-          "label": "Sound Path",
-          "valueType": "string"
-        }
-      ],
-      "info": "Loads a sound file into an existing global Sound variable (call once after InitAudioDevice()!)."
-    },
-    {
-      "id": "raylib.global_music",
-      "category": "Audio",
-      "kind": "statement",
-      "isTopLevel": true,
-      "topLevelPriority": 20,
-      "easyHidden": true,
-      "order": 682,
-      "color": "#9130B8",
-      "codeFormat": "Music {} = {};",
-      "defaultArguments": [ "bgMusic", "{}" ],
-      "fields": [
-        {
-          "kind": "variable",
-          "label": "Music Var",
-          "declaresVar": true,
-          "acceptsReporter": false
-        },
-        {
-          "kind": "code",
-          "label": "Init (keep {})",
-          "acceptsReporter": false
-        }
-      ],
-      "info": "Declares a global Music stream. Load it inside main() after InitAudioDevice()!"
-    },
-    {
-      "id": "raylib.assign_load_music",
-      "category": "Audio",
-      "kind": "statement",
-      "easyHidden": true,
-      "order": 686,
-      "color": "#C2419D",
-      "codeFormat": "{} = LoadMusicStream(\"{}\");",
-      "defaultArguments": [ "bgMusic", "assets/music.mp3" ],
-      "fields": [
-        {
-          "kind": "variable",
-          "label": "Music Var",
-          "valueType": "resource",
-          "typeName": "Music"
-        },
-        {
-          "kind": "text",
-          "label": "Music Path",
-          "valueType": "string"
-        }
-      ],
-      "info": "Loads music into an existing global Music variable (call once after InitAudioDevice()!)."
+      "info": "Initializes audio playback (call before loading Sounds or Music)."
     },
     {
       "id": "raylib.close_audio",
@@ -2072,7 +2212,7 @@
       "codeFormat": "CloseAudioDevice();",
       "easyFormat": "turn off sound",
       "defaultArguments": [],
-      "info": "Shuts down the audio system cleanly at the end!"
+      "info": "Shuts down the audio system cleanly before exiting."
     },
     {
       "id": "raylib.set_master_volume",
@@ -2091,6 +2231,32 @@
         }
       ],
       "info": "Sets master audio volume (0.0 = mute, 1.0 = full)."
+    },
+    {
+      "id": "raylib.global_sound",
+      "category": "Audio",
+      "kind": "statement",
+      "isTopLevel": true,
+      "topLevelPriority": 20,
+      "order": 662,
+      "color": "#9130B8",
+      "codeFormat": "Sound {} = {};",
+      "easyFormat": "Global sound {}",
+      "defaultArguments": [ "jumpSfx", "{}" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Sound Var",
+          "declaresVar": true,
+          "acceptsReporter": false
+        },
+        {
+          "kind": "code",
+          "label": "Init (default {})",
+          "acceptsReporter": false
+        }
+      ],
+      "info": "Declares a global Sound shared across all Tabs. Load once after InitAudioDevice()."
     },
     {
       "id": "raylib.load_sound",
@@ -2114,7 +2280,31 @@
           "valueType": "string"
         }
       ],
-      "info": "Loads a sound effect (.wav/.ogg/.mp3)!"
+      "info": "Loads a sound effect (.wav/.ogg/.mp3)."
+    },
+    {
+      "id": "raylib.assign_load_sound",
+      "category": "Audio",
+      "kind": "statement",
+      "order": 668,
+      "color": "#C2419D",
+      "codeFormat": "{} = LoadSound(\"{}\");",
+      "easyFormat": "Load sound {} from \"{}\"",
+      "defaultArguments": [ "jumpSfx", "assets/jump.wav" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Sound Var",
+          "valueType": "resource",
+          "typeName": "Sound"
+        },
+        {
+          "kind": "text",
+          "label": "Sound Path",
+          "valueType": "string"
+        }
+      ],
+      "info": "Loads a sound into an existing global Sound variable (call once after InitAudioDevice)."
     },
     {
       "id": "raylib.play_sound",
@@ -2133,14 +2323,14 @@
           "typeName": "Sound"
         }
       ],
-      "info": "Plays a sound effect!"
+      "info": "Plays a sound effect."
     },
     {
       "id": "raylib.stop_sound",
       "category": "Audio",
       "kind": "statement",
       "easyHidden": true,
-      "order": 675,
+      "order": 674,
       "color": "#C2419D",
       "codeFormat": "StopSound({});",
       "defaultArguments": [ "sfx" ],
@@ -2152,7 +2342,57 @@
           "typeName": "Sound"
         }
       ],
-      "info": "Stops a playing sound effect!"
+      "info": "Stops a playing sound effect."
+    },
+    {
+      "id": "raylib.set_sound_pitch",
+      "category": "Audio",
+      "kind": "statement",
+      "easyHidden": true,
+      "order": 676,
+      "color": "#C2419D",
+      "codeFormat": "SetSoundPitch({}, {});",
+      "defaultArguments": [ "sfx", "1.0f" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Sound Var",
+          "valueType": "resource",
+          "typeName": "Sound"
+        },
+        {
+          "kind": "number",
+          "label": "Pitch",
+          "valueType": "number",
+          "numericKind": "float"
+        }
+      ],
+      "info": "Changes playback speed and pitch (1.0 = normal)."
+    },
+    {
+      "id": "raylib.set_sound_volume",
+      "category": "Audio",
+      "kind": "statement",
+      "easyHidden": true,
+      "order": 678,
+      "color": "#C2419D",
+      "codeFormat": "SetSoundVolume({}, {});",
+      "defaultArguments": [ "sfx", "1.0f" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Sound Var",
+          "valueType": "resource",
+          "typeName": "Sound"
+        },
+        {
+          "kind": "number",
+          "label": "Volume (0..1)",
+          "valueType": "number",
+          "numericKind": "float"
+        }
+      ],
+      "info": "Sets individual sound effect volume."
     },
     {
       "id": "raylib.unload_sound",
@@ -2171,7 +2411,33 @@
           "typeName": "Sound"
         }
       ],
-      "info": "Frees a loaded Sound!"
+      "info": "Frees a loaded Sound from memory."
+    },
+    {
+      "id": "raylib.global_music",
+      "category": "Audio",
+      "kind": "statement",
+      "isTopLevel": true,
+      "topLevelPriority": 20,
+      "easyHidden": true,
+      "order": 682,
+      "color": "#9130B8",
+      "codeFormat": "Music {} = {};",
+      "defaultArguments": [ "bgMusic", "{}" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Music Var",
+          "declaresVar": true,
+          "acceptsReporter": false
+        },
+        {
+          "kind": "code",
+          "label": "Init (default {})",
+          "acceptsReporter": false
+        }
+      ],
+      "info": "Declares a global Music stream. Load once after InitAudioDevice()."
     },
     {
       "id": "raylib.load_music",
@@ -2195,7 +2461,31 @@
           "valueType": "string"
         }
       ],
-      "info": "Streams a background music track from disk!"
+      "info": "Streams a background music track from disk."
+    },
+    {
+      "id": "raylib.assign_load_music",
+      "category": "Audio",
+      "kind": "statement",
+      "easyHidden": true,
+      "order": 688,
+      "color": "#C2419D",
+      "codeFormat": "{} = LoadMusicStream(\"{}\");",
+      "defaultArguments": [ "bgMusic", "assets/music.mp3" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Music Var",
+          "valueType": "resource",
+          "typeName": "Music"
+        },
+        {
+          "kind": "text",
+          "label": "Music Path",
+          "valueType": "string"
+        }
+      ],
+      "info": "Loads music into an existing global Music variable (call once after InitAudioDevice)."
     },
     {
       "id": "raylib.play_music",
@@ -2214,7 +2504,7 @@
           "typeName": "Music"
         }
       ],
-      "info": "Starts playing background music!"
+      "info": "Starts playing a background music stream."
     },
     {
       "id": "raylib.update_music",
@@ -2233,7 +2523,7 @@
           "typeName": "Music"
         }
       ],
-      "info": "Must be called every frame inside the game loop to keep music streaming!"
+      "info": "Call every frame inside the game loop to keep music streaming."
     },
     {
       "id": "raylib.stop_music",
@@ -2252,7 +2542,7 @@
           "typeName": "Music"
         }
       ],
-      "info": "Stops background music playback!"
+      "info": "Stops background music playback."
     },
     {
       "id": "raylib.unload_music",
@@ -2271,7 +2561,27 @@
           "typeName": "Music"
         }
       ],
-      "info": "Unloads a Music stream!"
+      "info": "Unloads a Music stream from memory."
+    },
+    {
+      "id": "raylib.val_is_sound_playing",
+      "category": "Audio",
+      "kind": "reporter",
+      "returnType": "bool",
+      "easyHidden": true,
+      "order": 715,
+      "color": "#C2419D",
+      "codeFormat": "IsSoundPlaying({})",
+      "defaultArguments": [ "sfx" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Sound Var",
+          "valueType": "resource",
+          "typeName": "Sound"
+        }
+      ],
+      "info": "True while a sound effect is currently playing."
     },
 
     {
@@ -2321,7 +2631,7 @@
           "valueType": "number"
         }
       ],
-      "info": "Creates a 2D Camera (offset, target, rotation, zoom)!"
+      "info": "Creates a 2D Camera (offset, target, rotation, zoom)."
     },
     {
       "id": "raylib.begin_mode_2d",
@@ -2340,7 +2650,7 @@
           "typeName": "Camera2D"
         }
       ],
-      "info": "Starts drawing with a 2D camera!"
+      "info": "Starts drawing through a 2D camera."
     },
     {
       "id": "raylib.end_mode_2d",
@@ -2351,7 +2661,7 @@
       "color": "#4A7BD0",
       "codeFormat": "EndMode2D();",
       "defaultArguments": [],
-      "info": "Ends 2D camera mode!"
+      "info": "Ends 2D camera mode."
     },
     {
       "id": "raylib.camera_3d",
@@ -2405,7 +2715,7 @@
           "valueType": "number"
         }
       ],
-      "info": "Creates a 3D perspective Camera!"
+      "info": "Creates a perspective 3D Camera."
     },
     {
       "id": "raylib.update_camera",
@@ -2430,7 +2740,7 @@
           "acceptsReporter": false
         }
       ],
-      "info": "Auto-updates a 3D camera with built-in Orbital, Free, First-Person, or Third-Person controls!"
+      "info": "Updates a 3D camera using Orbital, Free, First-Person, or Third-Person controls."
     },
     {
       "id": "raylib.begin_mode_3d",
@@ -2449,7 +2759,7 @@
           "typeName": "Camera3D"
         }
       ],
-      "info": "Starts 3D world rendering!"
+      "info": "Starts 3D world rendering."
     },
     {
       "id": "raylib.end_mode_3d",
@@ -2460,7 +2770,7 @@
       "color": "#4A7BD0",
       "codeFormat": "EndMode3D();",
       "defaultArguments": [],
-      "info": "Ends 3D world rendering!"
+      "info": "Ends 3D world rendering."
     },
     {
       "id": "raylib.draw_grid",
@@ -2484,7 +2794,7 @@
           "valueType": "number"
         }
       ],
-      "info": "Draws a 3D reference ground grid (inside BeginMode3D)."
+      "info": "Draws a 3D reference ground grid inside BeginMode3D."
     },
     {
       "id": "raylib.draw_cube",
@@ -2533,7 +2843,7 @@
           "valueType": "color"
         }
       ],
-      "info": "Draws a solid 3D cube!"
+      "info": "Draws a solid 3D cube."
     },
     {
       "id": "raylib.draw_cube_wires",
@@ -2582,7 +2892,7 @@
           "valueType": "color"
         }
       ],
-      "info": "Draws a 3D wireframe cube outline!"
+      "info": "Draws a 3D wireframe cube outline."
     },
     {
       "id": "raylib.draw_sphere",
@@ -2621,7 +2931,7 @@
           "valueType": "color"
         }
       ],
-      "info": "Draws a solid 3D sphere!"
+      "info": "Draws a solid 3D sphere."
     },
     {
       "id": "raylib.draw_cylinder",
@@ -2676,7 +2986,7 @@
           "valueType": "color"
         }
       ],
-      "info": "Draws a 3D cylinder or cone!"
+      "info": "Draws a 3D cylinder or cone."
     },
     {
       "id": "raylib.draw_plane",
@@ -2720,7 +3030,33 @@
           "valueType": "color"
         }
       ],
-      "info": "Draws a flat 3D floor plane!"
+      "info": "Draws a flat 3D floor plane."
+    },
+    {
+      "id": "raylib.global_model",
+      "category": "Camera & 3D",
+      "kind": "statement",
+      "isTopLevel": true,
+      "topLevelPriority": 20,
+      "easyHidden": true,
+      "order": 812,
+      "color": "#9130B8",
+      "codeFormat": "Model {} = {};",
+      "defaultArguments": [ "model", "{}" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Model Var",
+          "declaresVar": true,
+          "acceptsReporter": false
+        },
+        {
+          "kind": "code",
+          "label": "Init (default {})",
+          "acceptsReporter": false
+        }
+      ],
+      "info": "Declares a global 3D Model. Load once inside main() after InitWindow()."
     },
     {
       "id": "raylib.load_model",
@@ -2744,14 +3080,38 @@
           "valueType": "string"
         }
       ],
-      "info": "Loads a 3D model file (.obj/.glb)!"
+      "info": "Loads a 3D model file (.obj/.glb)."
+    },
+    {
+      "id": "raylib.assign_load_model",
+      "category": "Camera & 3D",
+      "kind": "statement",
+      "easyHidden": true,
+      "order": 818,
+      "color": "#2D8FDA",
+      "codeFormat": "{} = LoadModel(\"{}\");",
+      "defaultArguments": [ "model", "assets/model.glb" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Model Var",
+          "valueType": "resource",
+          "typeName": "Model"
+        },
+        {
+          "kind": "text",
+          "label": "Model Path",
+          "valueType": "string"
+        }
+      ],
+      "info": "Loads a 3D model into an existing global Model variable (call once after InitWindow)."
     },
     {
       "id": "raylib.draw_model",
       "category": "Camera & 3D",
       "kind": "statement",
       "easyHidden": true,
-      "order": 820,
+      "order": 822,
       "color": "#2D8FDA",
       "codeFormat": "DrawModel({}, { (float)({}), (float)({}), (float)({}) }, {}, {});",
       "defaultArguments": [ "model", "0", "0", "0", "1.0f", "WHITE" ],
@@ -2789,14 +3149,14 @@
           "valueType": "color"
         }
       ],
-      "info": "Draws a loaded 3D Model at (x, y, z)!"
+      "info": "Draws a loaded 3D Model at (x, y, z)."
     },
     {
       "id": "raylib.unload_model",
       "category": "Camera & 3D",
       "kind": "statement",
       "easyHidden": true,
-      "order": 825,
+      "order": 830,
       "color": "#B83258",
       "codeFormat": "UnloadModel({});",
       "defaultArguments": [ "model" ],
@@ -2808,7 +3168,7 @@
           "typeName": "Model"
         }
       ],
-      "info": "Frees a loaded 3D Model!"
+      "info": "Frees a loaded 3D Model from GPU memory."
     },
 
     {
@@ -2829,8 +3189,7 @@
           "acceptsReporter": false
         }
       ],
-      "info": "True while a keyboard key is held down (snap into if / while / &&!).",
-      "docUrl": "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore"
+      "info": "True while a keyboard key is held down."
     },
     {
       "id": "raylib.val_key_pressed",
@@ -2850,7 +3209,27 @@
           "acceptsReporter": false
         }
       ],
-      "info": "True once on the exact frame a key is pressed!"
+      "info": "True once on the exact frame a key is pressed."
+    },
+    {
+      "id": "raylib.val_key_pressed_repeat",
+      "category": "Values - Input",
+      "kind": "reporter",
+      "returnType": "bool",
+      "easyHidden": true,
+      "order": 908,
+      "color": "#3B6AD8",
+      "codeFormat": "IsKeyPressedRepeat({})",
+      "defaultArguments": [ "KEY_RIGHT" ],
+      "fields": [
+        {
+          "kind": "dropdown",
+          "label": "Keyboard Key",
+          "preset": "raylib.keys",
+          "acceptsReporter": false
+        }
+      ],
+      "info": "True on initial press and repeated key holds."
     },
     {
       "id": "raylib.val_key_released",
@@ -2870,7 +3249,20 @@
           "acceptsReporter": false
         }
       ],
-      "info": "True once on the exact frame a key is let go!"
+      "info": "True once on the frame a key is released."
+    },
+    {
+      "id": "raylib.val_get_char_pressed",
+      "category": "Values - Input",
+      "kind": "reporter",
+      "returnType": "number",
+      "returnNumericKind": "int",
+      "easyHidden": true,
+      "order": 912,
+      "color": "#3B6AD8",
+      "codeFormat": "GetCharPressed()",
+      "defaultArguments": [],
+      "info": "Returns the next Unicode character typed (0 when queue is empty)."
     },
     {
       "id": "raylib.val_mouse_down",
@@ -2890,7 +3282,7 @@
           "acceptsReporter": false
         }
       ],
-      "info": "True while a mouse button is held down!"
+      "info": "True while a mouse button is held down."
     },
     {
       "id": "raylib.val_mouse_pressed",
@@ -2910,7 +3302,84 @@
           "acceptsReporter": false
         }
       ],
-      "info": "True once when a mouse button is clicked!"
+      "info": "True once on the frame a mouse button is clicked."
+    },
+    {
+      "id": "raylib.val_mouse_x",
+      "category": "Values - Input",
+      "kind": "reporter",
+      "returnType": "number",
+      "returnNumericKind": "int",
+      "order": 930,
+      "color": "#3B6AD8",
+      "codeFormat": "GetMouseX()",
+      "easyFormat": "mouse X",
+      "defaultArguments": [],
+      "info": "Mouse cursor horizontal X coordinate."
+    },
+    {
+      "id": "raylib.val_mouse_y",
+      "category": "Values - Input",
+      "kind": "reporter",
+      "returnType": "number",
+      "returnNumericKind": "int",
+      "order": 935,
+      "color": "#3B6AD8",
+      "codeFormat": "GetMouseY()",
+      "easyFormat": "mouse Y",
+      "defaultArguments": [],
+      "info": "Mouse cursor vertical Y coordinate."
+    },
+    {
+      "id": "raylib.val_mouse_delta_x",
+      "category": "Values - Input",
+      "kind": "reporter",
+      "returnType": "number",
+      "returnNumericKind": "float",
+      "easyHidden": true,
+      "order": 938,
+      "color": "#3B6AD8",
+      "codeFormat": "GetMouseDelta().x",
+      "defaultArguments": [],
+      "info": "Mouse horizontal movement since the previous frame."
+    },
+    {
+      "id": "raylib.val_mouse_delta_y",
+      "category": "Values - Input",
+      "kind": "reporter",
+      "returnType": "number",
+      "returnNumericKind": "float",
+      "easyHidden": true,
+      "order": 939,
+      "color": "#3B6AD8",
+      "codeFormat": "GetMouseDelta().y",
+      "defaultArguments": [],
+      "info": "Mouse vertical movement since the previous frame."
+    },
+    {
+      "id": "raylib.val_mouse_pos",
+      "category": "Values - Input",
+      "kind": "reporter",
+      "returnType": "vec2",
+      "easyHidden": true,
+      "order": 940,
+      "color": "#3B6AD8",
+      "codeFormat": "GetMousePosition()",
+      "defaultArguments": [],
+      "info": "Returns mouse position as a Vector2 {x, y}."
+    },
+    {
+      "id": "raylib.val_mouse_wheel",
+      "category": "Values - Input",
+      "kind": "reporter",
+      "returnType": "number",
+      "returnNumericKind": "float",
+      "easyHidden": true,
+      "order": 945,
+      "color": "#3B6AD8",
+      "codeFormat": "GetMouseWheelMove()",
+      "defaultArguments": [],
+      "info": "Returns mouse wheel scroll amount this frame."
     },
     {
       "id": "raylib.val_gamepad_down",
@@ -2918,7 +3387,7 @@
       "kind": "reporter",
       "returnType": "bool",
       "easyHidden": true,
-      "order": 925,
+      "order": 948,
       "color": "#3B6AD8",
       "codeFormat": "IsGamepadButtonDown({}, {})",
       "defaultArguments": [ "0", "GAMEPAD_BUTTON_RIGHT_FACE_DOWN" ],
@@ -2936,58 +3405,7 @@
           "acceptsReporter": false
         }
       ],
-      "info": "True while a gamepad/controller button is held down!"
-    },
-    {
-      "id": "raylib.val_mouse_x",
-      "category": "Values - Input",
-      "kind": "reporter",
-      "returnType": "number",
-      "returnNumericKind": "int",
-      "order": 930,
-      "color": "#3B6AD8",
-      "codeFormat": "GetMouseX()",
-      "easyFormat": "mouse X",
-      "defaultArguments": [],
-      "info": "Returns the mouse cursor's horizontal X position!"
-    },
-    {
-      "id": "raylib.val_mouse_y",
-      "category": "Values - Input",
-      "kind": "reporter",
-      "returnType": "number",
-      "returnNumericKind": "int",
-      "order": 935,
-      "color": "#3B6AD8",
-      "codeFormat": "GetMouseY()",
-      "easyFormat": "mouse Y",
-      "defaultArguments": [],
-      "info": "Returns the mouse cursor's vertical Y position!"
-    },
-    {
-      "id": "raylib.val_mouse_pos",
-      "category": "Values - Input",
-      "kind": "reporter",
-      "returnType": "vec2",
-      "easyHidden": true,
-      "order": 940,
-      "color": "#3B6AD8",
-      "codeFormat": "GetMousePosition()",
-      "defaultArguments": [],
-      "info": "Returns mouse position as a Vector2 {x, y}!"
-    },
-    {
-      "id": "raylib.val_mouse_wheel",
-      "category": "Values - Input",
-      "kind": "reporter",
-      "returnType": "number",
-      "returnNumericKind": "float",
-      "easyHidden": true,
-      "order": 945,
-      "color": "#3B6AD8",
-      "codeFormat": "GetMouseWheelMove()",
-      "defaultArguments": [],
-      "info": "Returns mouse wheel scroll amount this frame!"
+      "info": "True while a controller button is held down."
     },
 
     {
@@ -3000,7 +3418,19 @@
       "color": "#9A32CC",
       "codeFormat": "WindowShouldClose()",
       "defaultArguments": [],
-      "info": "True when the user clicks the window close button or presses Escape!"
+      "info": "True when the user closes the window or presses the exit key."
+    },
+    {
+      "id": "raylib.val_is_window_resized",
+      "category": "Values - Screen & Time",
+      "kind": "reporter",
+      "returnType": "bool",
+      "easyHidden": true,
+      "order": 952,
+      "color": "#9A32CC",
+      "codeFormat": "IsWindowResized()",
+      "defaultArguments": [],
+      "info": "True on the exact frame the window was resized."
     },
     {
       "id": "raylib.val_screen_width",
@@ -3013,7 +3443,7 @@
       "codeFormat": "GetScreenWidth()",
       "easyFormat": "window width",
       "defaultArguments": [],
-      "info": "Current window width in pixels!"
+      "info": "Current window width in pixels."
     },
     {
       "id": "raylib.val_screen_height",
@@ -3026,7 +3456,7 @@
       "codeFormat": "GetScreenHeight()",
       "easyFormat": "window height",
       "defaultArguments": [],
-      "info": "Current window height in pixels!"
+      "info": "Current window height in pixels."
     },
     {
       "id": "raylib.val_frame_time",
@@ -3039,7 +3469,7 @@
       "codeFormat": "GetFrameTime()",
       "easyFormat": "delta time",
       "defaultArguments": [],
-      "info": "Seconds since last frame (multiply speeds by dt for smooth frame-independent movement!)."
+      "info": "Seconds elapsed since last frame (multiply speeds by dt for smooth movement)."
     },
     {
       "id": "raylib.val_time",
@@ -3052,7 +3482,46 @@
       "codeFormat": "GetTime()",
       "easyFormat": "time elapsed",
       "defaultArguments": [],
-      "info": "Total seconds since InitWindow!"
+      "info": "Total seconds since InitWindow()."
+    },
+    {
+      "id": "raylib.val_fps",
+      "category": "Values - Screen & Time",
+      "kind": "reporter",
+      "returnType": "number",
+      "returnNumericKind": "int",
+      "easyHidden": true,
+      "order": 972,
+      "color": "#9A32CC",
+      "codeFormat": "GetFPS()",
+      "defaultArguments": [],
+      "info": "Returns current frames per second."
+    },
+    {
+      "id": "raylib.val_measure_text",
+      "category": "Values - Screen & Time",
+      "kind": "reporter",
+      "returnType": "number",
+      "returnNumericKind": "int",
+      "easyHidden": true,
+      "order": 974,
+      "color": "#22A88B",
+      "codeFormat": "MeasureText(\"{}\", {})",
+      "defaultArguments": [ "Hello!", "24" ],
+      "fields": [
+        {
+          "kind": "text",
+          "label": "Text",
+          "valueType": "string"
+        },
+        {
+          "kind": "number",
+          "label": "Font Size",
+          "valueType": "number",
+          "numericKind": "int"
+        }
+      ],
+      "info": "Measures default-font text width in pixels."
     },
     {
       "id": "raylib.val_random",
@@ -3079,8 +3548,9 @@
           "numericKind": "int"
         }
       ],
-      "info": "Picks a random whole number between Min and Max (inclusive)!"
+      "info": "Returns a random whole number between Min and Max (inclusive)."
     },
+
     {
       "id": "raylib.global_color",
       "category": "Values - Colors",
@@ -3106,13 +3576,13 @@
           "valueType": "color"
         }
       ],
-      "info": "Global named Color variable shared across all Functions and Tabs (emitted above main!)."
+      "info": "Global named Color variable shared across all Functions and Tabs."
     },
     {
       "id": "raylib.var_color",
       "category": "Values - Colors",
       "kind": "statement",
-      "order": 992,
+      "order": 995,
       "color": "#C03A8C",
       "codeFormat": "Color {} = {};",
       "easyFormat": "create color {} = {}",
@@ -3131,7 +3601,7 @@
           "valueType": "color"
         }
       ],
-      "info": "Creates a reusable local Color variable (click the pill for presets or Custom Color Picker!)."
+      "info": "Creates a local Color variable (presets or custom color picker)."
     },
     {
       "id": "raylib.val_color_hsv",
@@ -3163,7 +3633,7 @@
           "valueType": "number"
         }
       ],
-      "info": "Creates a custom rainbow Color from Hue, Saturation, Value!"
+      "info": "Creates a Color from Hue, Saturation, and Value."
     },
     {
       "id": "raylib.val_color_fade",
@@ -3189,8 +3659,93 @@
           "valueType": "number"
         }
       ],
-      "info": "Makes any color semi-transparent!"
+      "info": "Returns a semi-transparent version of a color."
     },
+    {
+      "id": "raylib.val_color_alpha",
+      "category": "Values - Colors",
+      "kind": "reporter",
+      "returnType": "color",
+      "easyHidden": true,
+      "order": 1012,
+      "color": "#2D8FDA",
+      "codeFormat": "ColorAlpha({}, {})",
+      "defaultArguments": [ "SKYBLUE", "0.5f" ],
+      "fields": [
+        {
+          "kind": "dropdown",
+          "label": "Color",
+          "preset": "raylib.colors",
+          "valueType": "color"
+        },
+        {
+          "kind": "number",
+          "label": "Alpha (0..1)",
+          "valueType": "number",
+          "numericKind": "float"
+        }
+      ],
+      "info": "Returns a color with explicit alpha (0.0 transparent .. 1.0 opaque)."
+    },
+    {
+      "id": "raylib.val_color_brightness",
+      "category": "Values - Colors",
+      "kind": "reporter",
+      "returnType": "color",
+      "easyHidden": true,
+      "order": 1014,
+      "color": "#2D8FDA",
+      "codeFormat": "ColorBrightness({}, {})",
+      "defaultArguments": [ "SKYBLUE", "0.25f" ],
+      "fields": [
+        {
+          "kind": "dropdown",
+          "label": "Color",
+          "preset": "raylib.colors",
+          "valueType": "color"
+        },
+        {
+          "kind": "number",
+          "label": "Factor (-1..1)",
+          "valueType": "number",
+          "numericKind": "float"
+        }
+      ],
+      "info": "Brightens (+) or darkens (-) a color."
+    },
+    {
+      "id": "raylib.val_color_lerp",
+      "category": "Values - Colors",
+      "kind": "reporter",
+      "returnType": "color",
+      "easyHidden": true,
+      "order": 1016,
+      "color": "#2D8FDA",
+      "codeFormat": "ColorLerp({}, {}, {})",
+      "defaultArguments": [ "SKYBLUE", "MAGENTA", "0.5f" ],
+      "fields": [
+        {
+          "kind": "dropdown",
+          "label": "Color A",
+          "preset": "raylib.colors",
+          "valueType": "color"
+        },
+        {
+          "kind": "dropdown",
+          "label": "Color B",
+          "preset": "raylib.colors",
+          "valueType": "color"
+        },
+        {
+          "kind": "number",
+          "label": "Amount (0..1)",
+          "valueType": "number",
+          "numericKind": "float"
+        }
+      ],
+      "info": "Smoothly blends between two Raylib colors."
+    },
+
     {
       "id": "raylib.val_vec2",
       "category": "Values - Vectors",
@@ -3214,7 +3769,7 @@
           "valueType": "number"
         }
       ],
-      "info": "Creates a 2D position Vector2 {x, y} (fits cleanly into collision blocks!)."
+      "info": "Creates a 2D position Vector2 {x, y}."
     },
 
     {
@@ -3249,7 +3804,7 @@
           "valueType": "number"
         }
       ],
-      "info": "True if two circles overlap! Drop Vec2(x, y) chips into the Center slots."
+      "info": "True if two circles overlap (drop Vec2 chips into the Center slots)."
     },
     {
       "id": "raylib.val_col_recs",
@@ -3303,7 +3858,7 @@
           "valueType": "number"
         }
       ],
-      "info": "True if two rectangles overlap!"
+      "info": "True if two rectangles overlap."
     },
     {
       "id": "raylib.val_col_circle_rec",
@@ -3352,7 +3907,7 @@
           "valueType": "number"
         }
       ],
-      "info": "True if a circle touches a rectangle!"
+      "info": "True if a circle touches a rectangle."
     },
     {
       "id": "raylib.val_col_point_rec",
@@ -3396,7 +3951,7 @@
           "valueType": "number"
         }
       ],
-      "info": "True if a point (like mouse cursor) is inside a rectangle!"
+      "info": "True if a point (like the mouse cursor) is inside a rectangle."
     },
     {
       "id": "raylib.val_col_point_circle",
@@ -3435,543 +3990,7 @@
           "valueType": "number"
         }
       ],
-      "info": "True if a point (like mouse cursor) is inside a circle!"
-    },
-    {
-      "id": "raylib.draw_capsule",
-      "category": "Shapes",
-      "kind": "statement",
-      "order": 456,
-      "color": "#22A88B",
-      "codeFormat": "DrawCapsule({}, {}, {}, {}, {});",
-      "easyFormat": "draw pill at ({}, {}), w {}, h {}, color {}",
-      "cppFormat": "CuteDrawCapsule({}, {}, {}, {}, {});",
-      "defaultArguments": [ "400", "225", "160", "22", "SKYBLUE" ],
-      "fields": [
-        {
-          "kind": "number",
-          "label": "Center X",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "Center Y",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "Width",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "Height",
-          "valueType": "number"
-        },
-        {
-          "kind": "dropdown",
-          "label": "Color",
-          "preset": "raylib.colors",
-          "valueType": "color"
-        }
-      ],
-      "info": "Draws a smooth centered capsule/pill platform (like Square + Circle corner children in Unity!)."
-    },
-    {
-      "id": "raylib.draw_rectangle_pro",
-      "category": "Shapes",
-      "kind": "statement",
-      "easyHidden": true,
-      "order": 457,
-      "color": "#22A88B",
-      "codeFormat": "DrawRectanglePro({ (float)({}), (float)({}), (float)({}), (float)({}) }, { (float)({}), (float)({}) }, {}, {});",
-      "defaultArguments": [ "400", "225", "80", "40", "40", "20", "0.0f", "MAGENTA" ],
-      "fields": [
-        {
-          "kind": "number",
-          "label": "Center X",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "Center Y",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "Width",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "Height",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "Origin X",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "Origin Y",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "Rotation",
-          "valueType": "number"
-        },
-        {
-          "kind": "dropdown",
-          "label": "Color",
-          "preset": "raylib.colors",
-          "valueType": "color"
-        }
-      ],
-      "info": "Draws a rotated rectangle centered at (Origin X, Origin Y)!"
-    },
-    {
-      "id": "raylib.draw_ring_lines",
-      "category": "Shapes",
-      "kind": "statement",
-      "easyHidden": true,
-      "order": 446,
-      "color": "#22A88B",
-      "codeFormat": "DrawRingLines({ (float)({}), (float)({}) }, {}, {}, {}, {}, {}, {});",
-      "defaultArguments": [ "400", "225", "30", "55", "0", "360", "32", "SKYBLUE" ],
-      "fields": [
-        {
-          "kind": "number",
-          "label": "Center X",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "Center Y",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "Inner Radius",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "Outer Radius",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "Start Angle",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "End Angle",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "Segments",
-          "valueType": "number",
-          "numericKind": "int"
-        },
-        {
-          "kind": "dropdown",
-          "label": "Color",
-          "preset": "raylib.colors",
-          "valueType": "color"
-        }
-      ],
-      "info": "Draws a hollow ring / arc outline!"
-    },
-    {
-      "id": "raylib.draw_poly_lines",
-      "category": "Shapes",
-      "kind": "statement",
-      "easyHidden": true,
-      "order": 472,
-      "color": "#22A88B",
-      "codeFormat": "DrawPolyLinesEx({ (float)({}), (float)({}) }, {}, {}, {}, {}, {});",
-      "defaultArguments": [ "400", "225", "6", "60", "0.0f", "4.0f", "SKYBLUE" ],
-      "fields": [
-        {
-          "kind": "number",
-          "label": "Center X",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "Center Y",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "Sides",
-          "valueType": "number",
-          "numericKind": "int"
-        },
-        {
-          "kind": "number",
-          "label": "Radius",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "Rotation",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "Thickness",
-          "valueType": "number"
-        },
-        {
-          "kind": "dropdown",
-          "label": "Color",
-          "preset": "raylib.colors",
-          "valueType": "color"
-        }
-      ],
-      "info": "Draws a thick polygon outline!"
-    },
-    {
-      "id": "raylib.draw_triangle_lines",
-      "category": "Shapes",
-      "kind": "statement",
-      "easyHidden": true,
-      "order": 467,
-      "color": "#22A88B",
-      "codeFormat": "DrawTriangleLines({ (float)({}), (float)({}) }, { (float)({}), (float)({}) }, { (float)({}), (float)({}) }, {});",
-      "defaultArguments": [ "400", "120", "320", "280", "480", "280", "LIME" ],
-      "fields": [
-        {
-          "kind": "number",
-          "label": "V1 X",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "V1 Y",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "V2 X",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "V2 Y",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "V3 X",
-          "valueType": "number"
-        },
-        {
-          "kind": "number",
-          "label": "V3 Y",
-          "valueType": "number"
-        },
-        {
-          "kind": "dropdown",
-          "label": "Color",
-          "preset": "raylib.colors",
-          "valueType": "color"
-        }
-      ],
-      "info": "Draws a triangle outline!"
-    },
-    {
-      "id": "raylib.set_texture_filter",
-      "category": "Textures",
-      "kind": "statement",
-      "easyHidden": true,
-      "order": 616,
-      "color": "#2D8FDA",
-      "codeFormat": "SetTextureFilter({}, {});",
-      "defaultArguments": [ "sprite", "TEXTURE_FILTER_POINT" ],
-      "fields": [
-        {
-          "kind": "variable",
-          "label": "Texture Var",
-          "valueType": "resource",
-          "typeName": "Texture2D"
-        },
-        {
-          "kind": "code",
-          "label": "Filter (POINT/BILINEAR)",
-          "acceptsReporter": false
-        }
-      ],
-      "info": "Sets pixel-art crisp (TEXTURE_FILTER_POINT) or smooth (TEXTURE_FILTER_BILINEAR) filtering!"
-    },
-    {
-      "id": "raylib.set_sound_pitch",
-      "category": "Audio",
-      "kind": "statement",
-      "easyHidden": true,
-      "order": 676,
-      "color": "#C2419D",
-      "codeFormat": "SetSoundPitch({}, {});",
-      "defaultArguments": [ "sfx", "1.0f" ],
-      "fields": [
-        {
-          "kind": "variable",
-          "label": "Sound Var",
-          "valueType": "resource",
-          "typeName": "Sound"
-        },
-        {
-          "kind": "number",
-          "label": "Pitch",
-          "valueType": "number",
-          "numericKind": "float"
-        }
-      ],
-      "info": "Changes sound playback speed & pitch (1.0 = normal, 1.5 = higher!)."
-    },
-    {
-      "id": "raylib.set_sound_volume",
-      "category": "Audio",
-      "kind": "statement",
-      "easyHidden": true,
-      "order": 677,
-      "color": "#C2419D",
-      "codeFormat": "SetSoundVolume({}, {});",
-      "defaultArguments": [ "sfx", "1.0f" ],
-      "fields": [
-        {
-          "kind": "variable",
-          "label": "Sound Var",
-          "valueType": "resource",
-          "typeName": "Sound"
-        },
-        {
-          "kind": "number",
-          "label": "Volume (0..1)",
-          "valueType": "number",
-          "numericKind": "float"
-        }
-      ],
-      "info": "Sets individual sound effect volume!"
-    },
-    {
-      "id": "raylib.val_fps",
-      "category": "Values - Screen & Time",
-      "kind": "reporter",
-      "returnType": "number",
-      "returnNumericKind": "int",
-      "easyHidden": true,
-      "order": 972,
-      "color": "#9A32CC",
-      "codeFormat": "GetFPS()",
-      "defaultArguments": [],
-      "info": "Returns current frames per second!"
-    },
-    {
-      "id": "raylib.val_is_window_resized",
-      "category": "Values - Screen & Time",
-      "kind": "reporter",
-      "returnType": "bool",
-      "easyHidden": true,
-      "order": 952,
-      "color": "#9A32CC",
-      "codeFormat": "IsWindowResized()",
-      "defaultArguments": [],
-      "info": "True on the exact frame the window was resized!"
-    },
-    {
-      "id": "raylib.val_is_sound_playing",
-      "category": "Values - Input",
-      "kind": "reporter",
-      "returnType": "bool",
-      "easyHidden": true,
-      "order": 946,
-      "color": "#C2419D",
-      "codeFormat": "IsSoundPlaying({})",
-      "defaultArguments": [ "sfx" ],
-      "fields": [
-        {
-          "kind": "variable",
-          "label": "Sound Var",
-          "valueType": "resource",
-          "typeName": "Sound"
-        }
-      ],
-      "info": "True while a sound effect is actively playing!"
-    },
-    {
-      "id": "raylib.val_key_pressed_repeat",
-      "category": "Values - Input",
-      "kind": "reporter",
-      "returnType": "bool",
-      "easyHidden": true,
-      "order": 907,
-      "color": "#3B6AD8",
-      "codeFormat": "IsKeyPressedRepeat({})",
-      "defaultArguments": [ "KEY_RIGHT" ],
-      "fields": [
-        {
-          "kind": "dropdown",
-          "label": "Keyboard Key",
-          "preset": "raylib.keys",
-          "acceptsReporter": false
-        }
-      ],
-      "info": "True on key press and repeated key holds (great for menus/typing!)."
-    },
-    {
-      "id": "raylib.val_get_char_pressed",
-      "category": "Values - Input",
-      "kind": "reporter",
-      "returnType": "number",
-      "returnNumericKind": "int",
-      "easyHidden": true,
-      "order": 948,
-      "color": "#3B6AD8",
-      "codeFormat": "GetCharPressed()",
-      "defaultArguments": [],
-      "info": "Returns next Unicode character pressed (0 when queue is empty)."
-    },
-    {
-      "id": "raylib.val_mouse_delta_x",
-      "category": "Values - Input",
-      "kind": "reporter",
-      "returnType": "number",
-      "returnNumericKind": "float",
-      "easyHidden": true,
-      "order": 938,
-      "color": "#3B6AD8",
-      "codeFormat": "GetMouseDelta().x",
-      "defaultArguments": [],
-      "info": "Mouse horizontal movement since last frame!"
-    },
-    {
-      "id": "raylib.val_mouse_delta_y",
-      "category": "Values - Input",
-      "kind": "reporter",
-      "returnType": "number",
-      "returnNumericKind": "float",
-      "easyHidden": true,
-      "order": 939,
-      "color": "#3B6AD8",
-      "codeFormat": "GetMouseDelta().y",
-      "defaultArguments": [],
-      "info": "Mouse vertical movement since last frame!"
-    },
-    {
-      "id": "raylib.val_measure_text",
-      "category": "Values - Screen & Time",
-      "kind": "reporter",
-      "returnType": "number",
-      "returnNumericKind": "int",
-      "easyHidden": true,
-      "order": 973,
-      "color": "#22A88B",
-      "codeFormat": "MeasureText(\"{}\", {})",
-      "defaultArguments": [ "Hello!", "24" ],
-      "fields": [
-        {
-          "kind": "text",
-          "label": "Text",
-          "valueType": "string"
-        },
-        {
-          "kind": "number",
-          "label": "Font Size",
-          "valueType": "number",
-          "numericKind": "int"
-        }
-      ],
-      "info": "Measures default-font text width in pixels!"
-    },
-    {
-      "id": "raylib.val_color_alpha",
-      "category": "Values - Colors",
-      "kind": "reporter",
-      "returnType": "color",
-      "easyHidden": true,
-      "order": 1012,
-      "color": "#2D8FDA",
-      "codeFormat": "ColorAlpha({}, {})",
-      "defaultArguments": [ "SKYBLUE", "0.5f" ],
-      "fields": [
-        {
-          "kind": "dropdown",
-          "label": "Color",
-          "preset": "raylib.colors",
-          "valueType": "color"
-        },
-        {
-          "kind": "number",
-          "label": "Alpha (0..1)",
-          "valueType": "number",
-          "numericKind": "float"
-        }
-      ],
-      "info": "Returns color with explicit alpha (0.0 transparent .. 1.0 opaque)."
-    },
-    {
-      "id": "raylib.val_color_brightness",
-      "category": "Values - Colors",
-      "kind": "reporter",
-      "returnType": "color",
-      "easyHidden": true,
-      "order": 1014,
-      "color": "#2D8FDA",
-      "codeFormat": "ColorBrightness({}, {})",
-      "defaultArguments": [ "SKYBLUE", "0.25f" ],
-      "fields": [
-        {
-          "kind": "dropdown",
-          "label": "Color",
-          "preset": "raylib.colors",
-          "valueType": "color"
-        },
-        {
-          "kind": "number",
-          "label": "Factor (-1..1)",
-          "valueType": "number",
-          "numericKind": "float"
-        }
-      ],
-      "info": "Brightens (+) or darkens (-) a color!"
-    },
-    {
-      "id": "raylib.val_color_lerp",
-      "category": "Values - Colors",
-      "kind": "reporter",
-      "returnType": "color",
-      "easyHidden": true,
-      "order": 1016,
-      "color": "#2D8FDA",
-      "codeFormat": "ColorLerp({}, {}, {})",
-      "defaultArguments": [ "SKYBLUE", "MAGENTA", "0.5f" ],
-      "fields": [
-        {
-          "kind": "dropdown",
-          "label": "Color A",
-          "preset": "raylib.colors",
-          "valueType": "color"
-        },
-        {
-          "kind": "dropdown",
-          "label": "Color B",
-          "preset": "raylib.colors",
-          "valueType": "color"
-        },
-        {
-          "kind": "number",
-          "label": "Amount (0..1)",
-          "valueType": "number",
-          "numericKind": "float"
-        }
-      ],
-      "info": "Smoothly blends between two Raylib colors (Raylib 5.5+/6.2)!"
+      "info": "True if a point (like the mouse cursor) is inside a circle."
     }
   ]
 }
