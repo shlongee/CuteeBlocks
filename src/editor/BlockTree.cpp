@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <filesystem>
 #include <imgui_internal.h> // Needed for ImGui::ClearActiveID() when deleting or undoing an actively edited block
 #include <unordered_map>
 #include <unordered_set>
@@ -82,6 +83,7 @@ void markCodeNeedToUpdate(EditorState& state)
 {
     state.codeCache.needToUpdate = true;
     state.dynamicSymbolsDirty = true;
+    state.errorBlockIds.clear();
     if (!state.buildStatusError)
         state.buildStatusText.clear();
     markProjectDirty(state);
@@ -259,9 +261,88 @@ void normalizeNumericSlotOnCommit(ArgSlot& slot)
     slot.shadowLiteral = slot.literal;
 }
 
+static bool isNumericLiteralLike(const std::string& raw)
+{
+    if (raw.empty()) return false;
+    size_t i = (raw[0] == '-' || raw[0] == '+') ? 1 : 0;
+    bool hasDigit = false, hasDot = false;
+    for (; i < raw.size(); i++)
+    {
+        unsigned char c = static_cast<unsigned char>(raw[i]);
+        if (std::isdigit(c)) hasDigit = true;
+        else if (c == '.' && !hasDot) hasDot = true;
+        else if ((c == 'f' || c == 'F') && i + 1 == raw.size() && hasDigit) return true;
+        else return false;
+    }
+    return hasDigit && hasDot;
+}
+
+static NumericKind inferSiblingNumericKind(const EditorState& state, const Block& b, int branchIndex, int slotIndex)
+{
+    const std::vector<ArgSlot>* slots = getEditableSlotVector(state, b.id, branchIndex);
+    if (!slots) return NumericKind::None;
+
+    for (int i = 0; i < int(slots->size()); i++)
+    {
+        if (i == slotIndex) continue;
+        const ArgSlot& peer = (*slots)[i];
+        if (peer.reporterBlockId != -1)
+        {
+            if (const Block* rep = findBlock(state, peer.reporterBlockId))
+                if (rep->returnNumericKind != NumericKind::None)
+                    return rep->returnNumericKind;
+        }
+        else
+        {
+            for (const DynamicSymbolItem& ds : state.dynamicSymbols)
+            {
+                if (ds.name == peer.literal && ds.numericKind != NumericKind::None)
+                    return ds.numericKind;
+            }
+        }
+    }
+    return NumericKind::None;
+}
+
+void normalizeSlotOnCommit(EditorState& state, Block& b, int branchIndex, int slotIndex)
+{
+    std::vector<ArgSlot>* slots = getEditableSlotVector(state, b.id, branchIndex);
+    if (!slots || slotIndex < 0 || slotIndex >= int(slots->size()))
+        return;
+
+    ArgSlot& slot = (*slots)[slotIndex];
+    if (slot.reporterBlockId != -1)
+        return;
+
+    const FieldSpec* field = (branchIndex < 0) ? getBlockFieldSpec(state, b, slotIndex) : nullptr;
+    bool keepSpaces = (field && (field->kind == FieldKind::Text || field->kind == FieldKind::Code));
+    if (slot.expectedType == ValueType::String)
+        keepSpaces = true;
+
+    if (!keepSpaces)
+    {
+        while (!slot.literal.empty() && (slot.literal.front() == ' ' || slot.literal.front() == '\t'))
+            slot.literal.erase(slot.literal.begin());
+        while (!slot.literal.empty() && (slot.literal.back() == ' ' || slot.literal.back() == '\t'))
+            slot.literal.pop_back();
+    }
+
+    NumericKind savedKind = slot.numericKind;
+    if (slot.expectedType == ValueType::Number && slot.numericKind == NumericKind::None && isNumericLiteralLike(slot.literal))
+    {
+        NumericKind peerKind = inferSiblingNumericKind(state, b, branchIndex, slotIndex);
+        if (peerKind == NumericKind::Float || peerKind == NumericKind::Double)
+            slot.numericKind = peerKind;
+    }
+
+    normalizeNumericSlotOnCommit(slot);
+    slot.numericKind = savedKind; // Preserve template's static kind
+    slot.shadowLiteral = slot.literal;
+}
+
 std::string formatSlotLiteralForDisplay(const EditorState& state, const ArgSlot& slot)
 {
-    if (state.editorMode == EditorMode::Easy &&
+    if (state.hideFloatSuffix &&
         slot.expectedType == ValueType::Number &&
         slot.literal.size() >= 2 &&
         (slot.literal.back() == 'f' || slot.literal.back() == 'F') &&
@@ -2465,10 +2546,25 @@ void rebuildDynamicSymbolsAndWarnings(EditorState& state)
             varName = b->slots[1].literal;
             vt = ValueType::List; typeName = cleanTypeName(b->slots[0].literal);
         }
-        else if (b->templateId == "raylib.load_texture" && !b->slots.empty())
+        else if ((b->templateId == "raylib.load_texture" || b->templateId == "raylib.global_texture") && !b->slots.empty())
         {
-            varName = b->slots[0].literal;
-            vt = ValueType::Resource; typeName = "Texture2D";
+            varName = b->slots[0].literal; vt = ValueType::Resource; typeName = "Texture2D";
+        }
+        else if ((b->templateId == "raylib.load_font" || b->templateId == "raylib.load_font_unicode" || b->templateId == "raylib.global_font") && !b->slots.empty())
+        {
+            varName = b->slots[0].literal; vt = ValueType::Resource; typeName = "Font";
+        }
+        else if ((b->templateId == "raylib.load_sound" || b->templateId == "raylib.global_sound") && !b->slots.empty())
+        {
+            varName = b->slots[0].literal; vt = ValueType::Resource; typeName = "Sound";
+        }
+        else if ((b->templateId == "raylib.load_music" || b->templateId == "raylib.global_music") && !b->slots.empty())
+        {
+            varName = b->slots[0].literal; vt = ValueType::Resource; typeName = "Music";
+        }
+        else if ((b->templateId == "raylib.load_model" || b->templateId == "raylib.global_model") && !b->slots.empty())
+        {
+            varName = b->slots[0].literal; vt = ValueType::Resource; typeName = "Model";
         }
         else if ((b->templateId == "raylib.var_color" || b->templateId == "raylib.global_color") && !b->slots.empty())
         {
@@ -2481,26 +2577,6 @@ void rebuildDynamicSymbolsAndWarnings(EditorState& state)
                 if (tryResolvePillColorSwatch(state, cField, b->slots[1].literal, sw))
                     state.colorVarSwatches[varName] = sw;
             }
-        }
-        else if ((b->templateId == "raylib.load_font" || b->templateId == "raylib.load_font_unicode") && !b->slots.empty())
-        {
-            varName = b->slots[0].literal;
-            vt = ValueType::Resource; typeName = "Font";
-        }
-        else if (b->templateId == "raylib.load_sound" && !b->slots.empty())
-        {
-            varName = b->slots[0].literal;
-            vt = ValueType::Resource; typeName = "Sound";
-        }
-        else if (b->templateId == "raylib.load_music" && !b->slots.empty())
-        {
-            varName = b->slots[0].literal;
-            vt = ValueType::Resource; typeName = "Music";
-        }
-        else if (b->templateId == "raylib.load_model" && !b->slots.empty())
-        {
-            varName = b->slots[0].literal;
-            vt = ValueType::Resource; typeName = "Model";
         }
         else
         {
@@ -2608,6 +2684,123 @@ void rebuildDynamicSymbolsAndWarnings(EditorState& state)
                 auto itN = scopedNums.find(b->slots[0].literal);
                 NumericKind nk = (itN != scopedNums.end()) ? itN->second : NumericKind::None;
                 applySlotType(2, it->second, nk, "");
+            }
+        }
+    }
+
+    // 1.7. Static bug hunter: detect Load* inside loops/per-frame funcs, missing assets, dup switch cases & dup struct fields!
+    auto isLoopBlock = [](const Block& blk) {
+        return blk.templateId == "raylib.while_open" ||
+               blk.templateId == "easy_raylib.create_window" ||
+               blk.templateId == "cpp.while" ||
+               blk.templateId == "cpp.repeat" ||
+               blk.templateId == "cpp.for_repeat" ||
+               blk.templateId == "cpp.list_foreach" ||
+               blk.templateId == "cpp.list_reverse_for";
+    };
+    auto isInsideLoop = [&](const Block& blk) {
+        int curId = blk.parentId;
+        int maxSteps = int(state.blocks.size()) + 1;
+        for (int step = 0; curId != -1 && step < maxSteps; step++)
+        {
+            const Block* p = findBlock(state, curId);
+            if (!p) break;
+            if (isLoopBlock(*p)) return true;
+            curId = p->parentId;
+        }
+        return false;
+    };
+    auto isLoadAssetBlock = [](const Block& blk) {
+        const std::string& id = blk.templateId;
+        return id == "raylib.load_texture" || id == "raylib.assign_load_texture" ||
+               id == "raylib.load_font"    || id == "raylib.load_font_unicode" || id == "raylib.assign_load_font_unicode" ||
+               id == "raylib.load_sound"   || id == "raylib.assign_load_sound" ||
+               id == "raylib.load_music"   || id == "raylib.assign_load_music" ||
+               id == "raylib.load_model"   || id == "raylib.assign_load_model";
+    };
+
+    std::unordered_set<std::string> funcsCalledInLoop;
+    for (int id : state.zOrder)
+    {
+        const Block* b = findBlock(state, id);
+        if (!b || !isInsideLoop(*b)) continue;
+        if (b->templateId == "cpp.call_func" && !b->slots.empty())
+            funcsCalledInLoop.insert(b->slots[0].literal);
+        else if (b->templateId == "cpp.call_assign" && b->slots.size() >= 2)
+            funcsCalledInLoop.insert(b->slots[1].literal);
+    }
+
+    std::filesystem::path projectDir = findAppRootDir() / "Your Project";
+    std::error_code fsEc;
+
+    for (int id : state.zOrder)
+    {
+        Block* b = findBlock(state, id);
+        if (!b) continue;
+
+        if (isLoadAssetBlock(*b))
+        {
+            bool badLifetime = isInsideLoop(*b);
+            if (!badLifetime)
+            {
+                int curId = b->parentId;
+                int maxSteps = int(state.blocks.size()) + 1;
+                for (int step = 0; curId != -1 && step < maxSteps; step++)
+                {
+                    const Block* p = findBlock(state, curId);
+                    if (!p) break;
+                    if (p->isFunction && !p->slots.empty())
+                    {
+                        std::string fn = (p->templateId == "cpp.func_typed" && p->slots.size() >= 2)
+                            ? p->slots[1].literal : p->slots[0].literal;
+                        if (funcsCalledInLoop.contains(fn))
+                            badLifetime = true;
+                        break;
+                    }
+                    curId = p->parentId;
+                }
+            }
+            if (badLifetime)
+                b->warningText = trWarn(state, "warn.load_in_loop",
+                    "Memory leak! Loading assets inside a loop reloads them every frame! Declare globally and load once after InitWindow/InitAudioDevice.");
+            else if (b->slots.size() >= 2 && b->slots[1].reporterBlockId == -1 && !b->slots[1].literal.empty())
+            {
+                std::filesystem::path assetPath = projectDir / fromUtf8(b->slots[1].literal.c_str());
+                if (!std::filesystem::exists(assetPath, fsEc))
+                    b->warningText = trWarn(state, "warn.missing_asset",
+                        "Asset file '{}' not found inside 'Your Project/'!", { b->slots[1].literal });
+            }
+        }
+        else if (b->mutatorKind == "switch" && b->warningText.empty())
+        {
+            std::unordered_set<std::string> seenCases;
+            for (const BlockBranch& br : b->branches)
+            {
+                if (br.kind != BranchKind::Case || br.slots.empty()) continue;
+                const std::string& cv = br.slots[0].literal;
+                if (!cv.empty() && !seenCases.insert(cv).second)
+                {
+                    b->warningText = trWarn(state, "warn.dup_case", "Duplicate switch case '{}'!", { cv });
+                    break;
+                }
+            }
+        }
+        else if (b->templateId == "cpp.struct" && !b->branches.empty() && b->warningText.empty())
+        {
+            std::unordered_set<std::string> seenFields;
+            int childId = b->branches[0].firstChildId;
+            int maxSteps = int(state.blocks.size()) + 1;
+            for (int step = 0; childId != -1 && step < maxSteps; step++)
+            {
+                Block* cb = findBlock(state, childId);
+                if (!cb) break;
+                if ((cb->templateId == "cpp.struct_field" || cb->templateId == "cpp.struct_field_custom") && cb->slots.size() >= 2)
+                {
+                    const std::string& fn = cb->slots[1].literal;
+                    if (!fn.empty() && !seenFields.insert(fn).second)
+                        cb->warningText = trWarn(state, "warn.dup_field", "Duplicate struct field '{}'!", { fn });
+                }
+                childId = cb->nextId;
             }
         }
     }

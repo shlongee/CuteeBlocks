@@ -153,6 +153,7 @@
     "settings.theme_saved": "Saved theme changes! :D",
     "settings.theme_reverted": "Reverted theme to saved file!",
     "settings.borderless": "Hide Windows Title Bar (Borderless Window)",
+    "settings.hide_float_f": "Hide trailing 'f' on float numbers",
 
     "setup.missing_title": "Missing tools :c",
     "setup.missing_both": "Required Compiler and %s not found, click Download to auto-download them :3",
@@ -173,6 +174,7 @@
     "details.copy": "Copy Text",
     "details.docs": "Open Docs",
     "details.close": "Close",
+    "details.jump_error": "Jump to Error Block",
 
     "status.docs_hint": "(Alt+Click for docs)",
     "status.read_more": "Click here to read more",
@@ -327,6 +329,10 @@
     "warn.float_modulo": "Modulo (%) only works on whole numbers (int) in C++!",
     "warn.undeclared_var": "Variable '{}' isn't declared yet.",
     "warn.bool_number": "Heads up: assigning a number to bool converts 0 to false and anything else to true. Prefer true or false!",
+    "warn.load_in_loop": "Memory leak! Loading assets inside a loop reloads them every frame! Declare globally and load once after InitWindow/InitAudioDevice.",
+    "warn.missing_asset": "Asset file '{}' not found inside 'Your Project/'!",
+    "warn.dup_case": "Duplicate switch case '{}'!",
+    "warn.dup_field": "Duplicate struct field '{}'!",
 
     "gcc.undeclared": "Line {}: '{}' was not declared (create it first or check spelling!)",
     "gcc.redeclared": "Line {}: '{}' is already declared in this scope!",

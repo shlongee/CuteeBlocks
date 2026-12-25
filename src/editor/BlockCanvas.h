@@ -16,9 +16,6 @@ ImVec2 worldToScreen(float worldX, float worldY, const EditorState& state);
 void startEditingArgument(EditorState& state, int blockId, int argumentIndex, ImVec2 pillMin, ImVec2 pillMax, int branchIndex = -1);
 void stopEditingArgument(EditorState& state);
 
-// Switches tabs if needed, selects `blockId`, and centers/frames the canvas camera on it
-void focusCanvasOnBlock(EditorState& state, int blockId);
-
 // Renders the "Canvas" window: dot grid, SDF blocks, snap bar, inline pill InputText, and dragged stack
 void drawBlockCanvasWindow(EditorState& state);
 

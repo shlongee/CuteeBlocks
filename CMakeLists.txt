@@ -56,6 +56,10 @@ embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/languages/en.json"				 
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/languages/ru.json"				   kDefaultLangRuJson		  EmbeddedLangRu)
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/starter_assets/kitty_0.png"	   kStarterKitty0Png		  EmbeddedStarterKitty0)
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/starter_assets/kitty_1.png"	   kStarterKitty1Png		  EmbeddedStarterKitty1)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/starter_assets/Frog_0.png"		   kStarterFrog0Png			  EmbeddedStarterFrog0)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/starter_assets/Frog_1.png"		   kStarterFrog1Png			  EmbeddedStarterFrog1)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/starter_assets/Frog_2.png"		   kStarterFrog2Png			  EmbeddedStarterFrog2)
+embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/starter_assets/Frog_3.png"		   kStarterFrog3Png			  EmbeddedStarterFrog3)
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/block_sdf.vert"           kBlockSdfVertSource        EmbeddedBlockSdfVert)
 embed_asset(EMBEDDED_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/block_sdf.frag"           kBlockSdfFragSource        EmbeddedBlockSdfFrag)
 

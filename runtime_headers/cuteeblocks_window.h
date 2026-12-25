@@ -226,6 +226,16 @@ static inline void CuteDrawTextureFlip(Texture2D tex, float x, float y, float sc
     DrawTexturePro(tex, src, dst, origin, 0.0f, tint);
 }
 
+static inline void CuteDrawTextureFeetRot(Texture2D tex, float footX, float footY, float scale, float rotDeg, bool flipX, Color tint)
+{
+    float drawW = (float)tex.width * scale;
+    float drawH = (float)tex.height * scale;
+    Rectangle src = { 0.0f, 0.0f, flipX ? -(float)tex.width : (float)tex.width, (float)tex.height };
+    Rectangle dst = { footX, footY, drawW, drawH };
+    Vector2 origin = { drawW * 0.5f, drawH }; // Bottom-center feet pivot!
+    DrawTexturePro(tex, src, dst, origin, rotDeg, tint);
+}
+
 static inline Font CuteLoadFontUnicode(const char* path, int fontSize)
 {
     int codepoints[380];

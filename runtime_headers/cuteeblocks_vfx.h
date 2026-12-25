@@ -1,4 +1,4 @@
-// cuteeblocks_vfx.h : Unity URP-matched HDR 6-mip Dual-Kawase Bloom (tinted), Anamorphic Streaks, SMH, Vignette & 512-particle emitter
+// cuteeblocks_vfx.h : Exact 1:1 Unity URP Post-Processing port (Bloom Gaussian + Streaks + UberPost + LogC ColorGrade)
 #pragma once
 #include <raylib.h>
 #include <rlgl.h>
@@ -26,7 +26,7 @@ struct CuteVfxParams
     float smhShadowsEnd = 0.30f;
     float smhHighlightsStart = 0.55f;
 
-    int tonemapMode = 0;         // 0 = None, 1 = ACES Filmic, 2 = Reinhard
+    int tonemapMode = 0;         // 0 = None, 1 = ACES Filmic, 2 = Unity Neutral
 
     float vigIntensity = 0.0f;
     float vigSmooth = 0.25f;
@@ -37,7 +37,7 @@ struct CuteVfxParams
     float chromaIntensity = 0.0f;
 
     float flareIntensity = 0.0f;
-    int flareGhosts = 0;         // 0 = anamorphic streaks only (matches Unity profile!)
+    int flareGhosts = 0;
     float streaksIntensity = 0.25f;
     float streaksLength = 0.25f;
     float streaksThreshold = 0.25f;
@@ -48,13 +48,23 @@ struct CuteVfxParams
 
 static CuteVfxParams gVfx = {};
 static bool gVfxInit = false;
-static Shader gShExtract = {}, gShDown = {}, gShUp = {}, gShComposite = {};
-static RenderTexture2D gMipDown[6] = {}, gMipUp[5] = {}, gGlowTemp = {};
+static Shader gShPrefilter = {}, gShBlurH = {}, gShBlurV = {}, gShUpsample = {};
+static Shader gShStreakPre = {}, gShStreakDown = {}, gShStreakUp = {}, gShUber = {};
+
+static constexpr int kBloomMips = 5;  // Matches Unity skipIterations=1, maxIterations=6 (1/4 .. 1/64 res!)
+static constexpr int kStreakMips = 3;
+static RenderTexture2D gBloomDown[kBloomMips] = {};
+static RenderTexture2D gBloomTemp[kBloomMips] = {};
+static RenderTexture2D gBloomUp[kBloomMips - 1] = {};
+static RenderTexture2D gStreakDown[kStreakMips] = {};
+static RenderTexture2D gStreakUp[kStreakMips - 1] = {};
+static RenderTexture2D gGlowTemp = {};
 static int gMipW = 0, gMipH = 0;
 static bool gInGlowLayer = false;
 static float gCurGlowMul = 1.0f;
 
-static const char* kVfxExtractFs = R"glsl(
+// 1. Unity Bloom.shader: FragPrefilter (exact soft knee + ClampMax + anti-NaN max(0))
+static const char* kPrefilterFs = R"glsl(
 #version 330
 in vec2 fragTexCoord;
 out vec4 finalColor;
@@ -64,71 +74,186 @@ uniform float uThreshold;
 uniform int uSelectiveOnly;
 uniform float uGlowMul;
 
-vec3 srgbToLin(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
+float srgbToLin1(float c) { return (c <= 0.04045) ? (c / 12.92) : pow((max(c, 0.0) + 0.055) / 1.055, 2.4); }
+vec3 srgbToLin(vec3 c)    { return vec3(srgbToLin1(c.r), srgbToLin1(c.g), srgbToLin1(c.b)); }
 
 void main()
 {
     vec4 em = texture(uEmissiveTex, fragTexCoord);
-    vec3 outCol = srgbToLin(em.rgb) * em.a * uGlowMul;
+    vec3 color = srgbToLin(clamp(em.rgb, 0.0, 1.0)) * clamp(em.a, 0.0, 1.0) * uGlowMul;
     if (uSelectiveOnly == 0)
     {
-        vec3 sc = srgbToLin(texture(texture0, fragTexCoord).rgb);
-        float br = max(sc.r, max(sc.g, sc.b));
-        float knee = max(uThreshold * 0.5, 0.001);
-        float soft = clamp(br - uThreshold + knee, 0.0, 2.0 * knee);
-        soft = (soft * soft) / (4.0 * knee + 0.00001);
-        float contrib = max(soft, br - uThreshold) / max(br, 0.00001);
-        outCol += sc * max(contrib, 0.0);
+        vec3 sc = srgbToLin(clamp(texture(texture0, fragTexCoord).rgb, 0.0, 64.0));
+        color += sc;
     }
-    finalColor = vec4(min(outCol, vec3(64.0)), 1.0);
+    color = min(vec3(65472.0), max(color, vec3(0.0)));
+
+    float thresholdLin = srgbToLin1(max(uThreshold, 0.0));
+    float knee = max(thresholdLin * 0.5, 0.0001);
+    float brightness = max(color.r, max(color.g, color.b));
+    float softness = clamp(brightness - thresholdLin + knee, 0.0, 2.0 * knee);
+    softness = (softness * softness) / (4.0 * knee + 0.0001);
+    float multiplier = max(brightness - thresholdLin, softness) / max(brightness, 0.0001);
+    color = max(color * multiplier, vec3(0.0));
+
+    finalColor = vec4(color, 1.0);
 }
 )glsl";
 
-static const char* kVfxDownFs = R"glsl(
+// 2. Unity Bloom.shader: FragBlurH (exact 9-tap Gaussian + ClampUVForBilinear)
+static const char* kBlurHFs = R"glsl(
 #version 330
 in vec2 fragTexCoord;
 out vec4 finalColor;
 uniform sampler2D texture0;
-uniform vec2 uHalfPixel;
+uniform vec2 uTexelSize;
+
+vec3 sampleClamped(vec2 uv, vec2 ts) {
+    vec2 c = clamp(uv, ts * 0.5, vec2(1.0) - ts * 0.5);
+    return max(texture(texture0, c).rgb, vec3(0.0));
+}
+
+void main()
+{
+    vec2 ts = uTexelSize * 2.0;
+    vec2 uv = fragTexCoord;
+    vec3 color = sampleClamped(uv - vec2(ts.x * 4.0, 0.0), uTexelSize) * 0.01621622
+               + sampleClamped(uv - vec2(ts.x * 3.0, 0.0), uTexelSize) * 0.05405405
+               + sampleClamped(uv - vec2(ts.x * 2.0, 0.0), uTexelSize) * 0.12162162
+               + sampleClamped(uv - vec2(ts.x * 1.0, 0.0), uTexelSize) * 0.19459459
+               + sampleClamped(uv,                          uTexelSize) * 0.22702703
+               + sampleClamped(uv + vec2(ts.x * 1.0, 0.0), uTexelSize) * 0.19459459
+               + sampleClamped(uv + vec2(ts.x * 2.0, 0.0), uTexelSize) * 0.12162162
+               + sampleClamped(uv + vec2(ts.x * 3.0, 0.0), uTexelSize) * 0.05405405
+               + sampleClamped(uv + vec2(ts.x * 4.0, 0.0), uTexelSize) * 0.01621622;
+    finalColor = vec4(color, 1.0);
+}
+)glsl";
+
+// 3. Unity Bloom.shader: FragBlurV (exact bilinear 5-tap Gaussian + ClampUVForBilinear)
+static const char* kBlurVFs = R"glsl(
+#version 330
+in vec2 fragTexCoord;
+out vec4 finalColor;
+uniform sampler2D texture0;
+uniform vec2 uTexelSize;
+
+vec3 sampleClamped(vec2 uv, vec2 off) {
+    vec2 c = clamp(uv + off * uTexelSize, uTexelSize * 0.5, vec2(1.0) - uTexelSize * 0.5);
+    return max(texture(texture0, c).rgb, vec3(0.0));
+}
 
 void main()
 {
     vec2 uv = fragTexCoord;
-    vec3 s = texture(texture0, uv).rgb * 4.0;
-    s += texture(texture0, uv - uHalfPixel).rgb + texture(texture0, uv + uHalfPixel).rgb;
-    s += texture(texture0, uv + vec2(uHalfPixel.x, -uHalfPixel.y)).rgb;
-    s += texture(texture0, uv - vec2(uHalfPixel.x, -uHalfPixel.y)).rgb;
-    finalColor = vec4(s * 0.125, 1.0);
+    vec3 color = sampleClamped(uv, vec2(0.0, -3.23076923)) * 0.07027027
+               + sampleClamped(uv, vec2(0.0, -1.38461538)) * 0.31621622
+               + sampleClamped(uv, vec2(0.0,  0.0       )) * 0.22702703
+               + sampleClamped(uv, vec2(0.0,  1.38461538)) * 0.31621622
+               + sampleClamped(uv, vec2(0.0,  3.23076923)) * 0.07027027;
+    finalColor = vec4(color, 1.0);
 }
 )glsl";
 
-static const char* kVfxUpFs = R"glsl(
+// 4. Unity Bloom.shader: FragUpsample
+static const char* kUpsampleFs = R"glsl(
 #version 330
 in vec2 fragTexCoord;
 out vec4 finalColor;
 uniform sampler2D texture0;
-uniform sampler2D uBaseTex;
-uniform vec2 uHalfPixel;
+uniform sampler2D uLowMip;
 uniform float uScatter;
 
 void main()
 {
-    vec2 uv = fragTexCoord;
-    vec2 hp = uHalfPixel;
-    vec3 s = texture(texture0, uv + vec2(-hp.x * 2.0, 0.0)).rgb + texture(texture0, uv + vec2(hp.x * 2.0, 0.0)).rgb;
-    s += texture(texture0, uv + vec2(0.0, hp.y * 2.0)).rgb + texture(texture0, uv + vec2(0.0, -hp.y * 2.0)).rgb;
-    s += (texture(texture0, uv + vec2(-hp.x,  hp.y)).rgb + texture(texture0, uv + vec2( hp.x,  hp.y)).rgb +
-          texture(texture0, uv + vec2( hp.x, -hp.y)).rgb + texture(texture0, uv + vec2(-hp.x, -hp.y)).rgb) * 2.0;
-    finalColor = vec4(mix(texture(uBaseTex, uv).rgb, s / 12.0, uScatter), 1.0);
+    vec3 highMip = max(texture(texture0, fragTexCoord).rgb, vec3(0.0));
+    vec3 lowMip  = max(texture(uLowMip,  fragTexCoord).rgb, vec3(0.0));
+    finalColor = vec4(mix(highMip, lowMip, uScatter), 1.0);
 }
 )glsl";
 
-static const char* kVfxCompositeFs = R"glsl(
+// 5. Unity LensFlareScreenSpaceCommon.hlsl: Prefilter (horizontal orientation=0)
+static const char* kStreakPreFs = R"glsl(
+#version 330
+in vec2 fragTexCoord;
+out vec4 finalColor;
+uniform sampler2D texture0;
+uniform vec2 uTexelSize;
+uniform float uThreshold;
+
+void main()
+{
+    vec2 uv = fragTexCoord;
+    vec2 u0 = clamp(uv - vec2(uTexelSize.x, 0.0), uTexelSize * 0.5, vec2(1.0) - uTexelSize * 0.5);
+    vec2 u1 = clamp(uv + vec2(uTexelSize.x, 0.0), uTexelSize * 0.5, vec2(1.0) - uTexelSize * 0.5);
+    vec3 c = max((texture(texture0, u0).rgb + texture(texture0, u1).rgb) * 0.5, vec3(0.0));
+    float br = max(c.r, max(c.g, c.b));
+    float knee = max(uThreshold * 0.5, 0.001);
+    float soft = clamp(br - uThreshold + knee, 0.0, 2.0 * knee);
+    soft = (soft * soft) / (4.0 * knee + 0.0001);
+    c *= max(br - uThreshold, soft) / max(br, 0.0001);
+    finalColor = vec4(max(c, vec3(0.0)), 1.0);
+}
+)glsl";
+
+// 6. Unity LensFlareScreenSpaceCommon.hlsl: FragmentDownsample (exact (1,2,3,3,2,1)/12 horizontal sweep)
+static const char* kStreakDownFs = R"glsl(
+#version 330
+in vec2 fragTexCoord;
+out vec4 finalColor;
+uniform sampler2D texture0;
+uniform vec2 uTexelSize;
+uniform float uStepMul;
+
+vec3 sc(vec2 uv) {
+    return max(texture(texture0, clamp(uv, uTexelSize * 0.5, vec2(1.0) - uTexelSize * 0.5)).rgb, vec3(0.0));
+}
+
+void main()
+{
+    vec2 uv = fragTexCoord;
+    float dx = uTexelSize.x * uStepMul;
+    vec3 c = sc(uv - vec2(dx * 5.0, 0.0)) * (1.0 / 12.0)
+           + sc(uv - vec2(dx * 3.0, 0.0)) * (2.0 / 12.0)
+           + sc(uv - vec2(dx * 1.0, 0.0)) * (3.0 / 12.0)
+           + sc(uv + vec2(dx * 1.0, 0.0)) * (3.0 / 12.0)
+           + sc(uv + vec2(dx * 3.0, 0.0)) * (2.0 / 12.0)
+           + sc(uv + vec2(dx * 5.0, 0.0)) * (1.0 / 12.0);
+    finalColor = vec4(c, 1.0);
+}
+)glsl";
+
+// 7. Unity LensFlareScreenSpaceCommon.hlsl: FragmentUpsample (exact (1,2,1)/4 horizontal)
+static const char* kStreakUpFs = R"glsl(
+#version 330
+in vec2 fragTexCoord;
+out vec4 finalColor;
+uniform sampler2D texture0;
+uniform vec2 uTexelSize;
+uniform float uStepMul;
+
+vec3 sc(vec2 uv) {
+    return max(texture(texture0, clamp(uv, uTexelSize * 0.5, vec2(1.0) - uTexelSize * 0.5)).rgb, vec3(0.0));
+}
+
+void main()
+{
+    vec2 uv = fragTexCoord;
+    float dx = uTexelSize.x * uStepMul * 1.5;
+    vec3 c = sc(uv - vec2(dx, 0.0)) * 0.25 + sc(uv) * 0.50 + sc(uv + vec2(dx, 0.0)) * 0.25;
+    finalColor = vec4(c, 1.0);
+}
+)glsl";
+
+// 8. Exact Unity UberPost.shader + PostProcessing/Common.hlsl + LutBuilderHdr.shader!
+static const char* kUberFs = R"glsl(
 #version 330
 in vec2 fragTexCoord;
 out vec4 finalColor;
 uniform sampler2D texture0;
 uniform sampler2D uBloomTex;
+uniform sampler2D uStreakTex;
+uniform vec2 uSrcTexelSize;
 uniform float uBloomInt, uExposure, uContrast, uSaturation, uTemp;
 uniform vec3 uBloomTint;
 uniform vec3 uShadows, uMidtones, uHighlights;
@@ -137,158 +262,227 @@ uniform int uTonemap;
 uniform float uVigInt, uVigSmooth;
 uniform vec3 uVigCol;
 uniform vec2 uVigCenter;
-uniform float uChroma, uFlareInt, uStreaksInt, uStreaksLen, uStreaksThr, uFlareChroma;
-uniform int uFlareGhosts;
+uniform float uChroma, uFlareInt, uStreaksInt, uFlareChroma;
 uniform float uGrain, uTime;
 
-vec3 srgbToLin(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
-vec3 linToSrgb(vec3 c) { return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2)); }
-vec3 aces(vec3 x)      { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+float srgbToLin1(float c) { return (c <= 0.04045) ? (c / 12.92) : pow((max(c, 0.0) + 0.055) / 1.055, 2.4); }
+vec3 srgbToLin(vec3 c)    { return vec3(srgbToLin1(c.r), srgbToLin1(c.g), srgbToLin1(c.b)); }
+float linToSrgb1(float c) { return (c <= 0.0031308) ? (c * 12.9232102) : (1.055 * pow(max(c, 0.0), 1.0 / 2.4) - 0.055); }
+vec3 linToSrgb(vec3 c)    { return vec3(linToSrgb1(c.r), linToSrgb1(c.g), linToSrgb1(c.b)); }
+
+vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+vec3 neutralCurve(vec3 x) {
+    const float a = 0.2, b = 0.29, c = 0.24, d = 0.272, e = 0.02, f = 0.3;
+    return ((x * (a * x + c * b) + d * e) / (x * (a * x + b) + d * f)) - e / f;
+}
+vec3 neutralTonemap(vec3 x) {
+    x = max(x, vec3(0.0));
+    vec3 ws = vec3(1.0) / neutralCurve(vec3(5.3));
+    return neutralCurve(x * ws) * ws;
+}
+
+vec3 sampleSrc(vec2 uv) {
+    vec2 c = clamp(uv, uSrcTexelSize * 0.5, vec2(1.0) - uSrcTexelSize * 0.5);
+    return max(texture(texture0, c).rgb, vec3(0.0));
+}
 
 void main()
 {
     vec2 uv = fragTexCoord;
 
-    // 1. Unity-matched quadratic radial Chromatic Aberration (center stays razor-sharp!)
-    vec2 coords = 2.0 * uv - 1.0;
-    vec2 off = coords * dot(coords, coords) * uChroma * 0.016;
-    vec3 col = srgbToLin(vec3(
-        texture(texture0, clamp(uv + off, 0.0, 1.0)).r,
-        texture(texture0, uv).g,
-        texture(texture0, clamp(uv - off, 0.0, 1.0)).b
-    ));
-
-    // 2. Tinted 6-mip Dual-Kawase Bloom (linear space)
-    if (uBloomInt > 0.001)
-        col += texture(uBloomTex, uv).rgb * uBloomTint * uBloomInt;
-
-    // 3. Unity-style Anamorphic Horizontal Lens Flare Streaks + optional ghosts
-    if (uFlareInt > 0.001)
+    // 1. Exact Unity UberPost Chromatic Aberration (3-sample chord, ChromaAmount = intensity * 0.05)
+    vec3 color = sampleSrc(uv);
+    if (uChroma > 0.0001)
     {
-        vec3 fl = vec3(0.0);
-        if (uStreaksInt > 0.001)
-        {
-            float span = max(0.04, uStreaksLen * 0.85);
-            vec3 st = vec3(0.0);
-            for (int k = -8; k <= 8; k++)
-            {
-                float t = float(k) / 8.0;
-                float w = exp(-abs(t) * 2.4);
-                float sx = t * span;
-                float ch = uFlareChroma * 0.012 * t;
-                vec3 sCol = vec3(
-                    texture(uBloomTex, clamp(uv + vec2(sx + ch, 0.0), 0.0, 1.0)).r,
-                    texture(uBloomTex, clamp(uv + vec2(sx,      0.0), 0.0, 1.0)).g,
-                    texture(uBloomTex, clamp(uv + vec2(sx - ch, 0.0), 0.0, 1.0)).b
-                );
-                float lm = dot(sCol, vec3(0.2126, 0.7152, 0.0722));
-                st += sCol * smoothstep(uStreaksThr * 0.5, uStreaksThr + 0.15, lm) * w;
-            }
-            fl += st * (uStreaksInt * 0.35);
-        }
-        if (uFlareGhosts > 0)
-        {
-            vec2 gv = (vec2(0.5) - uv) * 0.44;
-            for (int i = 1; i <= 6; i++)
-            {
-                if (i > uFlareGhosts) break;
-                vec2 suv = clamp(uv + gv * float(i), 0.0, 1.0);
-                float w = pow(clamp(1.0 - length(suv - 0.5) / 0.72, 0.0, 1.0), 2.0);
-                fl += texture(uBloomTex, suv).rgb * w * 0.14;
-            }
-        }
-        col += fl * uFlareInt;
+        float chromaAmt = uChroma * 0.05;
+        vec2 coords = 2.0 * uv - 1.0;
+        vec2 end = uv - coords * dot(coords, coords) * chromaAmt;
+        vec2 delta = (end - uv) / 3.0;
+        color.g = sampleSrc(uv + delta).g;
+        color.b = sampleSrc(uv + delta * 2.0).b;
     }
 
-    // 4. Exposure & White Temperature
-    col *= pow(2.0, uExposure);
-    col.r *= (1.0 + uTemp * 0.18);
-    col.b *= (1.0 - uTemp * 0.18);
+    // Exact sRGB -> Linear (matches Unity Linear workflow)
+    color = srgbToLin(color);
 
-    // 5. Unity URP Log-space Contrast around 18% mid-grey (matches Unity +35 = 1.35!)
+    // 2. Exact Bloom * BloomIntensity * BloomTint (linear space)
+    if (uBloomInt > 0.0001)
+    {
+        vec3 bloom = max(texture(uBloomTex, uv).rgb, vec3(0.0));
+        color += bloom * uBloomInt * srgbToLin(uBloomTint);
+    }
+
+    // 3. Exact ScreenSpaceLensFlare anamorphic streak composition (with URP 3-sample chromatic fringe)
+    if (uFlareInt > 0.0001 && uStreaksInt > 0.0001)
+    {
+        vec3 st;
+        if (uFlareChroma > 0.0001)
+        {
+            vec2 coords = 2.0 * uv - 1.0;
+            vec2 end = uv - coords * dot(coords, coords) * (uFlareChroma * 0.05);
+            vec2 diff = (end - uv) / 3.0;
+            st.r = max(texture(uStreakTex, clamp(uv, 0.0, 1.0)).r, 0.0);
+            st.g = max(texture(uStreakTex, clamp(uv + diff, 0.0, 1.0)).g, 0.0);
+            st.b = max(texture(uStreakTex, clamp(uv + diff * 2.0, 0.0, 1.0)).b, 0.0);
+        }
+        else
+        {
+            st = max(texture(uStreakTex, uv).rgb, vec3(0.0));
+        }
+        color += st * (uStreaksInt * uFlareInt);
+    }
+
+    // 4. Exact Unity ApplyVignette (runs BEFORE ColorGrading — darkens Bloom too!)
+    if (uVigInt > 0.0001)
+    {
+        vec2 center = vec2(uVigCenter.x, 1.0 - uVigCenter.y);
+        vec2 dist = abs(uv - center) * (uVigInt * 3.0);
+        float smoothness = max(0.01, uVigSmooth * 5.0);
+        float vfactor = pow(clamp(1.0 - dot(dist, dist), 0.0, 1.0), smoothness);
+        color *= mix(srgbToLin(uVigCol), vec3(1.0), vfactor);
+    }
+
+    // 5. Post Exposure
+    color *= pow(2.0, uExposure);
+
+    // Temperature multiplier
+    color.r *= (1.0 + uTemp * 0.18);
+    color.b *= (1.0 - uTemp * 0.18);
+
+    // 6. Exact Unity LutBuilderHdr Alexa LogC Contrast around ACEScc_MIDGRAY (0.4135884)
     if (abs(uContrast - 1.0) > 0.001)
     {
-        const float midGrey = 0.18;
-        vec3 logC = log2(max(col, vec3(0.0001)));
-        col = max(vec3(0.0), exp2((logC - log2(midGrey)) * uContrast + log2(midGrey)));
+        const float a = 5.555556, b = 0.047996, c = 0.244161, d = 0.386036;
+        const float midGray = 0.4135884;
+        vec3 logC = c * (log(max(a * max(color, vec3(0.0)) + b, vec3(0.0001))) / log(10.0)) + d;
+        logC = (logC - midGray) * uContrast + midGray;
+        color = max((pow(vec3(10.0), (logC - d) / c) - b) / a, vec3(0.0));
     }
+    color = max(color, vec3(0.0));
 
-    // 6. Unity-matched Shadows / Midtones / Highlights (exact 0.0..shEnd / hiStart..1.0 thresholds!)
+    // 7. Exact Unity Shadows / Midtones / Highlights (0.0..shEnd, hiStart..1.0)
     if (uSmhStr > 0.001)
     {
-        float lm = dot(col, vec3(0.2126, 0.7152, 0.0722));
-        float wS = 1.0 - smoothstep(0.0, max(0.05, uSmhShEnd), lm);
-        float wH = smoothstep(min(0.95, uSmhHiStart), 1.0, lm);
-        float wM = max(0.0, 1.0 - wS - wH);
-        vec3 grade = col * (srgbToLin(uShadows) * wS + srgbToLin(uMidtones) * wM + srgbToLin(uHighlights) * wH);
-        col = mix(col, grade, uSmhStr);
+        float luma = dot(color, vec3(0.2126729, 0.7151522, 0.0721750));
+        float shF = 1.0 - smoothstep(0.0, max(0.01, uSmhShEnd), luma);
+        float hiF = smoothstep(min(0.99, uSmhHiStart), 1.0, luma);
+        float miF = max(0.0, 1.0 - shF - hiF);
+        vec3 graded = color * uShadows * shF + color * uMidtones * miF + color * uHighlights * hiF;
+        color = mix(color, max(graded, vec3(0.0)), uSmhStr);
     }
 
-    // 7. Optional Tonemapping (off when uTonemap == 0, matching your Unity profile!)
-    if (uTonemap == 1)      col = aces(col);
-    else if (uTonemap == 2) col = col / (col + vec3(1.0));
+    // 8. Global Saturation
+    float lum = dot(color, vec3(0.2126729, 0.7151522, 0.0721750));
+    color = max(vec3(lum) + uSaturation * (color - vec3(lum)), vec3(0.0));
 
-    // 8. Saturation (linear) & convert back to sRGB display space
-    float lLin = dot(max(col, vec3(0.0)), vec3(0.2126, 0.7152, 0.0722));
-    col = mix(vec3(lLin), max(col, vec3(0.0)), uSaturation);
-    col = linToSrgb(clamp(col, 0.0, 1.0));
+    // 9. Optional Tonemap (0 = Off matching your Unity profile, 1 = ACES, 2 = Neutral)
+    if (uTonemap == 1)      color = aces(color);
+    else if (uTonemap == 2) color = neutralTonemap(color);
 
-    // 9. Unity-matched Vignette (supports custom center, e.g. (0.5, 0.25)!)
-    if (uVigInt > 0.001)
-    {
-        vec2 vd = abs(uv - vec2(uVigCenter.x, 1.0 - uVigCenter.y)) * 2.0 * uVigInt;
-        vd = pow(clamp(vd, 0.0, 1.0), vec2(max(0.01, uVigSmooth * 4.0)));
-        float vfactor = pow(clamp(1.0 - dot(vd, vd), 0.0, 1.0), 1.0);
-        col = mix(uVigCol, col, vfactor);
-    }
-
-    // 10. Optional anti-banding Film Grain
+    // 10. Exact Linear -> sRGB display encoding + optional anti-banding grain
+    color = linToSrgb(clamp(color, 0.0, 1.0));
     if (uGrain > 0.001)
-        col += (fract(sin(dot(uv * 913.7 + uTime * 29.3, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * uGrain * 0.06;
+        color += (fract(sin(dot(uv * 913.7 + uTime * 29.3, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * uGrain * 0.04;
 
-    finalColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+    finalColor = vec4(clamp(color, 0.0, 1.0), 1.0);
 }
 )glsl";
 
 static inline void CuteVfxCleanup()
 {
     if (!gVfxInit) return;
-    if (gShExtract.id)   UnloadShader(gShExtract);
-    if (gShDown.id)      UnloadShader(gShDown);
-    if (gShUp.id)        UnloadShader(gShUp);
-    if (gShComposite.id) UnloadShader(gShComposite);
-    for (int i = 0; i < 6; i++) if (gMipDown[i].id) { UnloadRenderTexture(gMipDown[i]); gMipDown[i] = {}; }
-    for (int i = 0; i < 5; i++) if (gMipUp[i].id) { UnloadRenderTexture(gMipUp[i]);   gMipUp[i] = {}; }
+    if (gShPrefilter.id)  UnloadShader(gShPrefilter);
+    if (gShBlurH.id)      UnloadShader(gShBlurH);
+    if (gShBlurV.id)      UnloadShader(gShBlurV);
+    if (gShUpsample.id)   UnloadShader(gShUpsample);
+    if (gShStreakPre.id)  UnloadShader(gShStreakPre);
+    if (gShStreakDown.id) UnloadShader(gShStreakDown);
+    if (gShStreakUp.id)   UnloadShader(gShStreakUp);
+    if (gShUber.id)       UnloadShader(gShUber);
+    for (int i = 0; i < kBloomMips; i++)
+    {
+        if (gBloomDown[i].id) { UnloadRenderTexture(gBloomDown[i]); gBloomDown[i] = {}; }
+        if (gBloomTemp[i].id) { UnloadRenderTexture(gBloomTemp[i]); gBloomTemp[i] = {}; }
+        if (i < kBloomMips - 1 && gBloomUp[i].id) { UnloadRenderTexture(gBloomUp[i]); gBloomUp[i] = {}; }
+    }
+    for (int i = 0; i < kStreakMips; i++)
+    {
+        if (gStreakDown[i].id) { UnloadRenderTexture(gStreakDown[i]); gStreakDown[i] = {}; }
+        if (i < kStreakMips - 1 && gStreakUp[i].id) { UnloadRenderTexture(gStreakUp[i]); gStreakUp[i] = {}; }
+    }
     if (gGlowTemp.id) { UnloadRenderTexture(gGlowTemp); gGlowTemp = {}; }
-    gShExtract = {}; gShDown = {}; gShUp = {}; gShComposite = {};
+    gShPrefilter = {}; gShBlurH = {}; gShBlurV = {}; gShUpsample = {};
+    gShStreakPre = {}; gShStreakDown = {}; gShStreakUp = {}; gShUber = {};
     gMipW = gMipH = 0;
     gVfxInit = false;
 }
 
 static inline void CuteEnsureMipChain(int w, int h)
 {
-    if (gMipW == w && gMipH == h && gMipDown[0].id != 0) return;
-    for (int i = 0; i < 6; i++) if (gMipDown[i].id) UnloadRenderTexture(gMipDown[i]);
-    for (int i = 0; i < 5; i++) if (gMipUp[i].id)   UnloadRenderTexture(gMipUp[i]);
-
-    int cw = w, ch = h;
-    for (int i = 0; i < 6; i++)
+    if (gMipW == w && gMipH == h && gBloomDown[0].id != 0) return;
+    for (int i = 0; i < kBloomMips; i++)
     {
+        if (gBloomDown[i].id) UnloadRenderTexture(gBloomDown[i]);
+        if (gBloomTemp[i].id) UnloadRenderTexture(gBloomTemp[i]);
+        if (i < kBloomMips - 1 && gBloomUp[i].id) UnloadRenderTexture(gBloomUp[i]);
+    }
+    for (int i = 0; i < kStreakMips; i++)
+    {
+        if (gStreakDown[i].id) UnloadRenderTexture(gStreakDown[i]);
+        if (i < kStreakMips - 1 && gStreakUp[i].id) UnloadRenderTexture(gStreakUp[i]);
+    }
+
+    // Unity skipIterations = 1 -> start at 1/4 res!
+    int cw = (w > 4) ? (w / 4) : 1;
+    int ch = (h > 4) ? (h / 4) : 1;
+    for (int i = 0; i < kBloomMips; i++)
+    {
+        bool hdr = false;
+        gBloomDown[i] = CuteLoadHdrOrLdrRT(cw, ch, hdr);
+        gBloomTemp[i] = CuteLoadHdrOrLdrRT(cw, ch, hdr);
+        SetTextureFilter(gBloomDown[i].texture, TEXTURE_FILTER_BILINEAR);
+        SetTextureWrap(gBloomDown[i].texture, TEXTURE_WRAP_CLAMP);
+        SetTextureFilter(gBloomTemp[i].texture, TEXTURE_FILTER_BILINEAR);
+        SetTextureWrap(gBloomTemp[i].texture, TEXTURE_WRAP_CLAMP);
+        if (i < kBloomMips - 1)
+        {
+            gBloomUp[i] = CuteLoadHdrOrLdrRT(cw, ch, hdr);
+            SetTextureFilter(gBloomUp[i].texture, TEXTURE_FILTER_BILINEAR);
+            SetTextureWrap(gBloomUp[i].texture, TEXTURE_WRAP_CLAMP);
+        }
         cw = (cw > 2) ? (cw / 2) : 1;
         ch = (ch > 2) ? (ch / 2) : 1;
-        bool hdr = false;
-        gMipDown[i] = CuteLoadHdrOrLdrRT(cw, ch, hdr);
-        SetTextureFilter(gMipDown[i].texture, TEXTURE_FILTER_BILINEAR);
-        SetTextureWrap(gMipDown[i].texture, TEXTURE_WRAP_CLAMP);
-        if (i < 5)
-        {
-            gMipUp[i] = CuteLoadHdrOrLdrRT(cw, ch, hdr);
-            SetTextureFilter(gMipUp[i].texture, TEXTURE_FILTER_BILINEAR);
-            SetTextureWrap(gMipUp[i].texture, TEXTURE_WRAP_CLAMP);
-        }
     }
+
+    // Horizontal-only anamorphic streak pyramid (keeps vertical resolution steady -> zero camera-scroll snapping!)
+    int sw = (w > 2) ? (w / 2) : 1;
+    int sh = (h > 2) ? (h / 2) : 1;
+    for (int i = 0; i < kStreakMips; i++)
+    {
+        bool hdr = false;
+        gStreakDown[i] = CuteLoadHdrOrLdrRT(sw, sh, hdr);
+        SetTextureFilter(gStreakDown[i].texture, TEXTURE_FILTER_BILINEAR);
+        SetTextureWrap(gStreakDown[i].texture, TEXTURE_WRAP_CLAMP);
+        if (i < kStreakMips - 1)
+        {
+            gStreakUp[i] = CuteLoadHdrOrLdrRT(sw, sh, hdr);
+            SetTextureFilter(gStreakUp[i].texture, TEXTURE_FILTER_BILINEAR);
+            SetTextureWrap(gStreakUp[i].texture, TEXTURE_WRAP_CLAMP);
+        }
+        sw = (sw > 2) ? (sw / 2) : 1;
+        // Keep sh constant — streaks are horizontal!
+    }
+
     gMipW = w;
     gMipH = h;
+}
+
+static inline void CuteBlitFull(RenderTexture2D src, RenderTexture2D dst)
+{
+    DrawTexturePro(src.texture,
+        Rectangle{ 0, 0, (float)src.texture.width, -(float)src.texture.height },
+        Rectangle{ 0, 0, (float)dst.texture.width,  (float)dst.texture.height },
+        Vector2{ 0, 0 }, 0.0f, WHITE);
 }
 
 static inline void CuteRenderVfxComposite(RenderTexture2D src, RenderTexture2D emissive, Rectangle dst)
@@ -296,43 +490,95 @@ static inline void CuteRenderVfxComposite(RenderTexture2D src, RenderTexture2D e
     int sw = src.texture.width, sh = src.texture.height;
     CuteEnsureMipChain(sw, sh);
 
-    if (gVfx.bloomIntensity > 0.001f || gVfx.flareIntensity > 0.001f)
-    {
-        int selOnly = gVfx.selectiveGlowOnly ? 1 : 0;
-        SetShaderValue(gShExtract, GetShaderLocation(gShExtract, "uThreshold"), &gVfx.bloomThreshold, SHADER_UNIFORM_FLOAT);
-        SetShaderValue(gShExtract, GetShaderLocation(gShExtract, "uSelectiveOnly"), &selOnly, SHADER_UNIFORM_INT);
-        SetShaderValue(gShExtract, GetShaderLocation(gShExtract, "uGlowMul"), &gVfx.glowLayerStrength, SHADER_UNIFORM_FLOAT);
+    bool needBloom = (gVfx.bloomIntensity > 0.0001f || gVfx.flareIntensity > 0.0001f);
+    bool needStreak = (gVfx.flareIntensity > 0.0001f && gVfx.streaksIntensity > 0.0001f);
 
-        BeginTextureMode(gMipDown[0]); ClearBackground(BLACK); BeginShaderMode(gShExtract);
-        SetShaderValueTexture(gShExtract, GetShaderLocation(gShExtract, "uEmissiveTex"), emissive.texture);
-        DrawTexturePro(src.texture, Rectangle{ 0, 0, (float)sw, -(float)sh }, Rectangle{ 0, 0, (float)gMipDown[0].texture.width, (float)gMipDown[0].texture.height }, Vector2{ 0, 0 }, 0.0f, WHITE);
+    if (needBloom)
+    {
+        // 1. Prefilter
+        int selOnly = gVfx.selectiveGlowOnly ? 1 : 0;
+        SetShaderValue(gShPrefilter, GetShaderLocation(gShPrefilter, "uThreshold"), &gVfx.bloomThreshold, SHADER_UNIFORM_FLOAT);
+        SetShaderValue(gShPrefilter, GetShaderLocation(gShPrefilter, "uSelectiveOnly"), &selOnly, SHADER_UNIFORM_INT);
+        SetShaderValue(gShPrefilter, GetShaderLocation(gShPrefilter, "uGlowMul"), &gVfx.glowLayerStrength, SHADER_UNIFORM_FLOAT);
+        BeginTextureMode(gBloomDown[0]); ClearBackground(BLACK); BeginShaderMode(gShPrefilter);
+        SetShaderValueTexture(gShPrefilter, GetShaderLocation(gShPrefilter, "uEmissiveTex"), emissive.texture);
+        CuteBlitFull(src, gBloomDown[0]);
         EndShaderMode(); EndTextureMode();
 
-        int hpDownLoc = GetShaderLocation(gShDown, "uHalfPixel");
-        for (int i = 1; i < 6; i++)
+        // 2. Exact Unity Gaussian BlurH + BlurV down pyramid
+        int tsHLoc = GetShaderLocation(gShBlurH, "uTexelSize");
+        int tsVLoc = GetShaderLocation(gShBlurV, "uTexelSize");
+        for (int i = 0; i < kBloomMips; i++)
         {
-            float hp[2] = { 0.5f / (float)gMipDown[i - 1].texture.width, 0.5f / (float)gMipDown[i - 1].texture.height };
-            SetShaderValue(gShDown, hpDownLoc, hp, SHADER_UNIFORM_VEC2);
-            BeginTextureMode(gMipDown[i]); ClearBackground(BLACK); BeginShaderMode(gShDown);
-            DrawTexturePro(gMipDown[i - 1].texture, Rectangle{ 0, 0, (float)gMipDown[i - 1].texture.width, -(float)gMipDown[i - 1].texture.height }, Rectangle{ 0, 0, (float)gMipDown[i].texture.width, (float)gMipDown[i].texture.height }, Vector2{ 0, 0 }, 0.0f, WHITE);
+            RenderTexture2D inTex = (i == 0) ? gBloomDown[0] : gBloomDown[i - 1];
+            float ts[2] = { 1.0f / (float)inTex.texture.width, 1.0f / (float)inTex.texture.height };
+            SetShaderValue(gShBlurH, tsHLoc, ts, SHADER_UNIFORM_VEC2);
+            BeginTextureMode(gBloomTemp[i]); ClearBackground(BLACK); BeginShaderMode(gShBlurH);
+            CuteBlitFull(inTex, gBloomTemp[i]);
+            EndShaderMode(); EndTextureMode();
+
+            float tsV[2] = { 1.0f / (float)gBloomTemp[i].texture.width, 1.0f / (float)gBloomTemp[i].texture.height };
+            SetShaderValue(gShBlurV, tsVLoc, tsV, SHADER_UNIFORM_VEC2);
+            BeginTextureMode(gBloomDown[i]); ClearBackground(BLACK); BeginShaderMode(gShBlurV);
+            CuteBlitFull(gBloomTemp[i], gBloomDown[i]);
             EndShaderMode(); EndTextureMode();
         }
 
-        int hpUpLoc = GetShaderLocation(gShUp, "uHalfPixel"), baseLoc = GetShaderLocation(gShUp, "uBaseTex"), scatLoc = GetShaderLocation(gShUp, "uScatter");
-        RenderTexture2D prevUp = gMipDown[5];
-        for (int i = 4; i >= 0; i--)
+        // 3. Exact Unity Upsample pyramid
+        int lowLoc = GetShaderLocation(gShUpsample, "uLowMip");
+        int scaLoc = GetShaderLocation(gShUpsample, "uScatter");
+        RenderTexture2D prevUp = gBloomDown[kBloomMips - 1];
+        for (int i = kBloomMips - 2; i >= 0; i--)
         {
-            float hp[2] = { 0.5f / (float)prevUp.texture.width, 0.5f / (float)prevUp.texture.height };
-            SetShaderValue(gShUp, hpUpLoc, hp, SHADER_UNIFORM_VEC2);
-            SetShaderValue(gShUp, scatLoc, &gVfx.bloomScatter, SHADER_UNIFORM_FLOAT);
-            BeginTextureMode(gMipUp[i]); ClearBackground(BLACK); BeginShaderMode(gShUp);
-            SetShaderValueTexture(gShUp, baseLoc, gMipDown[i].texture);
-            DrawTexturePro(prevUp.texture, Rectangle{ 0, 0, (float)prevUp.texture.width, -(float)prevUp.texture.height }, Rectangle{ 0, 0, (float)gMipUp[i].texture.width, (float)gMipUp[i].texture.height }, Vector2{ 0, 0 }, 0.0f, WHITE);
+            SetShaderValue(gShUpsample, scaLoc, &gVfx.bloomScatter, SHADER_UNIFORM_FLOAT);
+            BeginTextureMode(gBloomUp[i]); ClearBackground(BLACK); BeginShaderMode(gShUpsample);
+            SetShaderValueTexture(gShUpsample, lowLoc, prevUp.texture);
+            CuteBlitFull(gBloomDown[i], gBloomUp[i]);
             EndShaderMode(); EndTextureMode();
-            prevUp = gMipUp[i];
+            prevUp = gBloomUp[i];
         }
     }
 
+    if (needStreak)
+    {
+        float ratio = (float)sw / (float)(sh > 0 ? sh : 1);
+        float ts0[2] = { 1.0f / (float)gBloomUp[0].texture.width, 1.0f / (float)gBloomUp[0].texture.height };
+        SetShaderValue(gShStreakPre, GetShaderLocation(gShStreakPre, "uTexelSize"), ts0, SHADER_UNIFORM_VEC2);
+        SetShaderValue(gShStreakPre, GetShaderLocation(gShStreakPre, "uThreshold"), &gVfx.streaksThreshold, SHADER_UNIFORM_FLOAT);
+        BeginTextureMode(gStreakDown[0]); ClearBackground(BLACK); BeginShaderMode(gShStreakPre);
+        CuteBlitFull(gBloomUp[0], gStreakDown[0]);
+        EndShaderMode(); EndTextureMode();
+
+        int sDownTs = GetShaderLocation(gShStreakDown, "uTexelSize");
+        int sDownSm = GetShaderLocation(gShStreakDown, "uStepMul");
+        for (int i = 1; i < kStreakMips; i++)
+        {
+            float ts[2] = { 1.0f / (float)gStreakDown[i - 1].texture.width, 1.0f / (float)gStreakDown[i - 1].texture.height };
+            float sm = gVfx.streaksLength * float(i + 1) / (ratio > 0.1f ? ratio : 1.0f) * 2.5f;
+            SetShaderValue(gShStreakDown, sDownTs, ts, SHADER_UNIFORM_VEC2);
+            SetShaderValue(gShStreakDown, sDownSm, &sm, SHADER_UNIFORM_FLOAT);
+            BeginTextureMode(gStreakDown[i]); ClearBackground(BLACK); BeginShaderMode(gShStreakDown);
+            CuteBlitFull(gStreakDown[i - 1], gStreakDown[i]);
+            EndShaderMode(); EndTextureMode();
+        }
+
+        int sUpTs = GetShaderLocation(gShStreakUp, "uTexelSize");
+        int sUpSm = GetShaderLocation(gShStreakUp, "uStepMul");
+        RenderTexture2D prevSt = gStreakDown[kStreakMips - 1];
+        for (int i = kStreakMips - 2; i >= 0; i--)
+        {
+            float ts[2] = { 1.0f / (float)prevSt.texture.width, 1.0f / (float)prevSt.texture.height };
+            float sm = gVfx.streaksLength * float(i + 1) / (ratio > 0.1f ? ratio : 1.0f) * 2.5f;
+            SetShaderValue(gShStreakUp, sUpTs, ts, SHADER_UNIFORM_VEC2);
+            SetShaderValue(gShStreakUp, sUpSm, &sm, SHADER_UNIFORM_FLOAT);
+            BeginTextureMode(gStreakUp[i]); ClearBackground(BLACK); BeginShaderMode(gShStreakUp);
+            CuteBlitFull(prevSt, gStreakUp[i]);
+            EndShaderMode(); EndTextureMode();
+            prevSt = gStreakUp[i];
+        }
+    }
+
+    float srcTs[2] = { 1.0f / (float)sw, 1.0f / (float)sh };
     float bTint[3] = { gVfx.bloomTint.r / 255.0f,  gVfx.bloomTint.g / 255.0f,  gVfx.bloomTint.b / 255.0f };
     float sCol[3] = { gVfx.shadows.r / 255.0f,    gVfx.shadows.g / 255.0f,    gVfx.shadows.b / 255.0f };
     float mCol[3] = { gVfx.midtones.r / 255.0f,   gVfx.midtones.g / 255.0f,   gVfx.midtones.b / 255.0f };
@@ -341,46 +587,52 @@ static inline void CuteRenderVfxComposite(RenderTexture2D src, RenderTexture2D e
     float vCtr[2] = { gVfx.vigCenterX, gVfx.vigCenterY };
     float nowT = (float)GetTime();
 
-    SetShaderValue(gShComposite, GetShaderLocation(gShComposite, "uBloomInt"), &gVfx.bloomIntensity, SHADER_UNIFORM_FLOAT);
-    SetShaderValue(gShComposite, GetShaderLocation(gShComposite, "uBloomTint"), bTint, SHADER_UNIFORM_VEC3);
-    SetShaderValue(gShComposite, GetShaderLocation(gShComposite, "uExposure"), &gVfx.exposure, SHADER_UNIFORM_FLOAT);
-    SetShaderValue(gShComposite, GetShaderLocation(gShComposite, "uContrast"), &gVfx.contrast, SHADER_UNIFORM_FLOAT);
-    SetShaderValue(gShComposite, GetShaderLocation(gShComposite, "uSaturation"), &gVfx.saturation, SHADER_UNIFORM_FLOAT);
-    SetShaderValue(gShComposite, GetShaderLocation(gShComposite, "uTemp"), &gVfx.temperature, SHADER_UNIFORM_FLOAT);
-    SetShaderValue(gShComposite, GetShaderLocation(gShComposite, "uShadows"), sCol, SHADER_UNIFORM_VEC3);
-    SetShaderValue(gShComposite, GetShaderLocation(gShComposite, "uMidtones"), mCol, SHADER_UNIFORM_VEC3);
-    SetShaderValue(gShComposite, GetShaderLocation(gShComposite, "uHighlights"), hCol, SHADER_UNIFORM_VEC3);
-    SetShaderValue(gShComposite, GetShaderLocation(gShComposite, "uSmhStr"), &gVfx.smhStrength, SHADER_UNIFORM_FLOAT);
-    SetShaderValue(gShComposite, GetShaderLocation(gShComposite, "uSmhShEnd"), &gVfx.smhShadowsEnd, SHADER_UNIFORM_FLOAT);
-    SetShaderValue(gShComposite, GetShaderLocation(gShComposite, "uSmhHiStart"), &gVfx.smhHighlightsStart, SHADER_UNIFORM_FLOAT);
-    SetShaderValue(gShComposite, GetShaderLocation(gShComposite, "uTonemap"), &gVfx.tonemapMode, SHADER_UNIFORM_INT);
-    SetShaderValue(gShComposite, GetShaderLocation(gShComposite, "uVigInt"), &gVfx.vigIntensity, SHADER_UNIFORM_FLOAT);
-    SetShaderValue(gShComposite, GetShaderLocation(gShComposite, "uVigSmooth"), &gVfx.vigSmooth, SHADER_UNIFORM_FLOAT);
-    SetShaderValue(gShComposite, GetShaderLocation(gShComposite, "uVigCol"), vCol, SHADER_UNIFORM_VEC3);
-    SetShaderValue(gShComposite, GetShaderLocation(gShComposite, "uVigCenter"), vCtr, SHADER_UNIFORM_VEC2);
-    SetShaderValue(gShComposite, GetShaderLocation(gShComposite, "uChroma"), &gVfx.chromaIntensity, SHADER_UNIFORM_FLOAT);
-    SetShaderValue(gShComposite, GetShaderLocation(gShComposite, "uFlareInt"), &gVfx.flareIntensity, SHADER_UNIFORM_FLOAT);
-    SetShaderValue(gShComposite, GetShaderLocation(gShComposite, "uFlareGhosts"), &gVfx.flareGhosts, SHADER_UNIFORM_INT);
-    SetShaderValue(gShComposite, GetShaderLocation(gShComposite, "uStreaksInt"), &gVfx.streaksIntensity, SHADER_UNIFORM_FLOAT);
-    SetShaderValue(gShComposite, GetShaderLocation(gShComposite, "uStreaksLen"), &gVfx.streaksLength, SHADER_UNIFORM_FLOAT);
-    SetShaderValue(gShComposite, GetShaderLocation(gShComposite, "uStreaksThr"), &gVfx.streaksThreshold, SHADER_UNIFORM_FLOAT);
-    SetShaderValue(gShComposite, GetShaderLocation(gShComposite, "uFlareChroma"), &gVfx.flareChroma, SHADER_UNIFORM_FLOAT);
-    SetShaderValue(gShComposite, GetShaderLocation(gShComposite, "uGrain"), &gVfx.grainIntensity, SHADER_UNIFORM_FLOAT);
-    SetShaderValue(gShComposite, GetShaderLocation(gShComposite, "uTime"), &nowT, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(gShUber, GetShaderLocation(gShUber, "uSrcTexelSize"), srcTs, SHADER_UNIFORM_VEC2);
+    SetShaderValue(gShUber, GetShaderLocation(gShUber, "uBloomInt"), &gVfx.bloomIntensity, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(gShUber, GetShaderLocation(gShUber, "uBloomTint"), bTint, SHADER_UNIFORM_VEC3);
+    SetShaderValue(gShUber, GetShaderLocation(gShUber, "uExposure"), &gVfx.exposure, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(gShUber, GetShaderLocation(gShUber, "uContrast"), &gVfx.contrast, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(gShUber, GetShaderLocation(gShUber, "uSaturation"), &gVfx.saturation, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(gShUber, GetShaderLocation(gShUber, "uTemp"), &gVfx.temperature, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(gShUber, GetShaderLocation(gShUber, "uShadows"), sCol, SHADER_UNIFORM_VEC3);
+    SetShaderValue(gShUber, GetShaderLocation(gShUber, "uMidtones"), mCol, SHADER_UNIFORM_VEC3);
+    SetShaderValue(gShUber, GetShaderLocation(gShUber, "uHighlights"), hCol, SHADER_UNIFORM_VEC3);
+    SetShaderValue(gShUber, GetShaderLocation(gShUber, "uSmhStr"), &gVfx.smhStrength, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(gShUber, GetShaderLocation(gShUber, "uSmhShEnd"), &gVfx.smhShadowsEnd, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(gShUber, GetShaderLocation(gShUber, "uSmhHiStart"), &gVfx.smhHighlightsStart, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(gShUber, GetShaderLocation(gShUber, "uTonemap"), &gVfx.tonemapMode, SHADER_UNIFORM_INT);
+    SetShaderValue(gShUber, GetShaderLocation(gShUber, "uVigInt"), &gVfx.vigIntensity, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(gShUber, GetShaderLocation(gShUber, "uVigSmooth"), &gVfx.vigSmooth, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(gShUber, GetShaderLocation(gShUber, "uVigCol"), vCol, SHADER_UNIFORM_VEC3);
+    SetShaderValue(gShUber, GetShaderLocation(gShUber, "uVigCenter"), vCtr, SHADER_UNIFORM_VEC2);
+    SetShaderValue(gShUber, GetShaderLocation(gShUber, "uChroma"), &gVfx.chromaIntensity, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(gShUber, GetShaderLocation(gShUber, "uFlareInt"), &gVfx.flareIntensity, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(gShUber, GetShaderLocation(gShUber, "uStreaksInt"), &gVfx.streaksIntensity, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(gShUber, GetShaderLocation(gShUber, "uFlareChroma"), &gVfx.flareChroma, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(gShUber, GetShaderLocation(gShUber, "uGrain"), &gVfx.grainIntensity, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(gShUber, GetShaderLocation(gShUber, "uTime"), &nowT, SHADER_UNIFORM_FLOAT);
 
-    BeginDrawing(); ClearBackground(BLACK); BeginShaderMode(gShComposite);
-    SetShaderValueTexture(gShComposite, GetShaderLocation(gShComposite, "uBloomTex"), gMipUp[0].texture);
+    BeginDrawing();
+    ClearBackground(BLACK);
+    BeginShaderMode(gShUber);
+    SetShaderValueTexture(gShUber, GetShaderLocation(gShUber, "uBloomTex"), gBloomUp[0].texture);
+    SetShaderValueTexture(gShUber, GetShaderLocation(gShUber, "uStreakTex"), gStreakUp[0].texture);
     DrawTexturePro(src.texture, Rectangle{ 0, 0, (float)sw, -(float)sh }, dst, Vector2{ 0, 0 }, 0.0f, WHITE);
-    EndShaderMode(); EndDrawing();
+    EndShaderMode();
+    EndDrawing();
 }
 
 static inline void CuteEnsureVfxReady()
 {
     if (gVfxInit) return;
-    gShExtract = LoadShaderFromMemory(nullptr, kVfxExtractFs);
-    gShDown = LoadShaderFromMemory(nullptr, kVfxDownFs);
-    gShUp = LoadShaderFromMemory(nullptr, kVfxUpFs);
-    gShComposite = LoadShaderFromMemory(nullptr, kVfxCompositeFs);
+    gShPrefilter = LoadShaderFromMemory(nullptr, kPrefilterFs);
+    gShBlurH = LoadShaderFromMemory(nullptr, kBlurHFs);
+    gShBlurV = LoadShaderFromMemory(nullptr, kBlurVFs);
+    gShUpsample = LoadShaderFromMemory(nullptr, kUpsampleFs);
+    gShStreakPre = LoadShaderFromMemory(nullptr, kStreakPreFs);
+    gShStreakDown = LoadShaderFromMemory(nullptr, kStreakDownFs);
+    gShStreakUp = LoadShaderFromMemory(nullptr, kStreakUpFs);
+    gShUber = LoadShaderFromMemory(nullptr, kUberFs);
     gCutePostProcessFn = CuteRenderVfxComposite;
     gCuteVfxCleanupFn = CuteVfxCleanup;
     gVfxInit = true;
@@ -436,6 +688,27 @@ struct CuteParticleConfig { float dirDeg = 0, spreadDeg = 360, speedMin = 60, sp
 static CuteParticleConfig gPartCfg = {};
 struct CuteParticle { Vector2 pos, vel; float life, maxLife, rot, rotSpd, sz0, sz1; Color c0, c1; int shape, blend; bool active; };
 static CuteParticle gCuteParticles[512] = {};
+static bool  gPartUseWorldSpace = false;
+static float gPartCamX = 0.0f;
+static float gPartCamY = 0.0f;
+
+static inline void CuteSetParticleSpace(bool useWorldSpace, float camX, float camY)
+{
+    gPartUseWorldSpace = useWorldSpace;
+    gPartCamX = camX;
+    gPartCamY = camY;
+}
+
+static inline void CuteShiftParticles(float dx, float dy)
+{
+    for (int i = 0; i < 512; i++)
+    {
+        if (!gCuteParticles[i].active) continue;
+        gCuteParticles[i].pos.x += dx;
+        gCuteParticles[i].pos.y += dy;
+    }
+}
+
 static inline void CutePartMotion(float dir, float spr, float s0, float s1, float gy, float dr) { gPartCfg.dirDeg = dir; gPartCfg.spreadDeg = spr; gPartCfg.speedMin = s0; gPartCfg.speedMax = s1; gPartCfg.gravityY = gy; gPartCfg.drag = dr; }
 static inline void CutePartStyle(float sz0, float sz1, Color c0, Color c1, int sh, int bl) { gPartCfg.sizeStart = sz0; gPartCfg.sizeEnd = sz1; gPartCfg.colorStart = c0; gPartCfg.colorEnd = c1; gPartCfg.shape = sh; gPartCfg.blend = bl; }
 static inline void CuteSpawnParticles(float x, float y, int count, Color color, float speed, float life)
@@ -465,15 +738,24 @@ static inline void CuteUpdateParticles(float dt)
 }
 static inline void CuteDrawParticles()
 {
-    for (int i = 0; i < 512; i++) {
-        if (!gCuteParticles[i].active) continue; CuteParticle& p = gCuteParticles[i];
-        float t = 1.0f - (p.life / p.maxLife), sz = p.sz0 + (p.sz1 - p.sz0) * t;
-        Color col = { (unsigned char)(p.c0.r + (p.c1.r - p.c0.r) * t), (unsigned char)(p.c0.g + (p.c1.g - p.c0.g) * t), (unsigned char)(p.c0.b + (p.c1.b - p.c0.b) * t), (unsigned char)(p.c0.a + (p.c1.a - p.c0.a) * t) };
+    for (int i = 0; i < 512; i++)
+    {
+        if (!gCuteParticles[i].active) continue;
+        CuteParticle& p = gCuteParticles[i];
+        float t = 1.0f - (p.life / p.maxLife);
+        float sz = p.sz0 + (p.sz1 - p.sz0) * t;
+        Vector2 dp = gPartUseWorldSpace ? Vector2{ p.pos.x - gPartCamX, p.pos.y - gPartCamY } : p.pos;
+        Color col = {
+            (unsigned char)(p.c0.r + (p.c1.r - p.c0.r) * t),
+            (unsigned char)(p.c0.g + (p.c1.g - p.c0.g) * t),
+            (unsigned char)(p.c0.b + (p.c1.b - p.c0.b) * t),
+            (unsigned char)(p.c0.a + (p.c1.a - p.c0.a) * t)
+        };
         BeginBlendMode(p.blend);
-        if (p.shape == 1)      DrawRectanglePro(Rectangle{ p.pos.x,p.pos.y,sz * 2,sz * 2 }, Vector2{ sz,sz }, p.rot, col);
-        else if (p.shape == 2) DrawCircleLines((int)p.pos.x, (int)p.pos.y, sz, col);
-        else if (p.shape == 3) DrawPoly(p.pos, 5, sz * 1.25f, p.rot, col);
-        else                 DrawCircleV(p.pos, sz, col);
+        if (p.shape == 1)      DrawRectanglePro(Rectangle{ dp.x, dp.y, sz * 2, sz * 2 }, Vector2{ sz, sz }, p.rot, col);
+        else if (p.shape == 2) DrawCircleLines((int)dp.x, (int)dp.y, sz, col);
+        else if (p.shape == 3) DrawPoly(dp, 5, sz * 1.25f, p.rot, col);
+        else                   DrawCircleV(dp, sz, col);
         EndBlendMode();
     }
 }

@@ -89,6 +89,53 @@ static void drawGearIcon(ImDrawList* dl, ImVec2 center, float btnH, ImU32 col)
     }
 }
 
+
+static void focusCanvasOnBlock(EditorState& state, int blockId)
+{
+    Block* target = findBlock(state, blockId);
+    if (!target)
+        return;
+
+    // Unfold any folded ancestor container so the target block is visible
+    bool unfoldedAny = false;
+    int curId = target->parentId;
+    int maxSteps = int(state.blocks.size()) + 1;
+    for (int step = 0; curId != -1 && step < maxSteps; step++)
+    {
+        Block* parent = findBlock(state, curId);
+        if (!parent)
+            break;
+        if (parent->viewMode == ContainerViewMode::Folded)
+        {
+            parent->viewMode = ContainerViewMode::Expanded;
+            parent->partsNeedToUpdate = true;
+            unfoldedAny = true;
+        }
+        curId = parent->parentId;
+    }
+    if (unfoldedAny)
+        layoutAllBlocks(state);
+
+    // Switch to the block's Script Tab if it's on another tab
+    if (target->tabId != state.activeTabId)
+        switchActiveTab(state, target->tabId);
+
+    selectSingleBlock(state, blockId);
+
+    // Center the canvas camera on the target block
+    float s = ImGui::GetStyle().FontScaleDpi;
+    float ez = std::max(0.01f, state.zoom * s);
+    float centerX = target->rect.x + target->rect.w * 0.5f;
+    float centerY = target->rect.y + target->headerHeight * 0.5f;
+
+    if (state.canvasSize.x > 1.0f && state.canvasSize.y > 1.0f)
+    {
+        state.camX = centerX - (state.canvasSize.x * 0.5f) / ez;
+        state.camY = centerY - (state.canvasSize.y * 0.5f) / ez;
+        syncActiveTabCamera(state);
+    }
+}
+
 #pragma endregion
 
 #pragma region Top Toolbar & Bottom Status Bar
@@ -178,7 +225,6 @@ static void drawTopToolbar(EditorState& state)
                 requestProjectAction(state, PendingUnsavedAction::LoadNoodleJump);
             ImGui::EndMenu();
         }
-
         if (ImGui::MenuItem(tr(state, "menu.open_folder", "Open Game Folder")))
             openGameOutputFolder();
 
@@ -236,6 +282,8 @@ static void drawTopToolbar(EditorState& state)
     {
         stopEditingArgument(state);
         state.editorMode = isEasy ? EditorMode::Real : EditorMode::Easy;
+        if (state.editorMode == EditorMode::Easy)
+            state.hideFloatSuffix = true;
         refreshAllBlocksForMode(state);
         saveAppSettings(state);
     }
@@ -246,11 +294,12 @@ static void drawTopToolbar(EditorState& state)
 
     float dragLeft = (ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x) + 10.0f * s;
 
-    float zoomW          = ImGui::CalcTextSize("250%").x;
-    float groupGap       = 16.0f * s;
-    float winCtrlW       = state.borderlessWindow ? (iconBtnW * 3.0f + 16.0f * s + 14.0f * s) : 0.0f;
-    float rightTotalW    = zoomW + groupGap + iconBtnW + groupGap + iconBtnW + winCtrlW + 14.0f * s;
-    float rightStart     = ImGui::GetWindowWidth() - rightTotalW;
+    float zoomW       = ImGui::CalcTextSize("250%").x;
+    float groupGap    = 16.0f * s;
+    float winCtrlW    = state.borderlessWindow ? (iconBtnW * 3.0f + 16.0f * s + 14.0f * s) : 0.0f;
+    float rightTotalW = zoomW + groupGap + iconBtnW + groupGap + iconBtnW + winCtrlW + 14.0f * s;
+
+    float rightStart = ImGui::GetWindowWidth() - rightTotalW;
     state.dragZoneLeftX  = dragLeft;
     state.dragZoneRightX = std::max(dragLeft, rightStart - 10.0f * s);
     state.dragZoneHeight = toolbarH;
@@ -293,7 +342,7 @@ static void drawTopToolbar(EditorState& state)
     bool runHovered = ImGui::IsItemHovered();
     bool runActive  = ImGui::IsItemActive();
     if (runHovered)
-        showCuteTooltip(tr(state, "toolbar.run_tip", "Run (Ctrl+R)"));
+        showCuteTooltip(tr(state, "toolbar.run_tip", "Run (F5)"));
 
     ImVec2 rMin = ImGui::GetItemRectMin();
     ImVec2 rMax = ImGui::GetItemRectMax();
@@ -326,7 +375,6 @@ static void drawTopToolbar(EditorState& state)
     {
         ImGui::SameLine(0.0f, 16.0f * s);
 
-        // Minimize (—)
         if (ImGui::InvisibleButton("##WinMinBtn", ImVec2(iconBtnW, btnH)))
             SDL_MinimizeWindow(state.mainWindow);
         {
@@ -339,7 +387,6 @@ static void drawTopToolbar(EditorState& state)
         }
 
         ImGui::SameLine(0.0f, 2.0f * s);
-        // Maximize / Restore (□)
         if (ImGui::InvisibleButton("##WinMaxBtn", ImVec2(iconBtnW, btnH)))
         {
             if (SDL_GetWindowFlags(state.mainWindow) & SDL_WINDOW_MAXIMIZED)
@@ -369,7 +416,6 @@ static void drawTopToolbar(EditorState& state)
         }
 
         ImGui::SameLine(0.0f, 2.0f * s);
-        // Close (×) — still goes through Unsaved Changes guard!
         if (ImGui::InvisibleButton("##WinCloseBtn", ImVec2(iconBtnW, btnH)))
             requestProjectAction(state, PendingUnsavedAction::QuitApp);
         {
@@ -580,6 +626,28 @@ static void drawBottomStatusBar(EditorState& state, float statusH)
 #pragma endregion
 
 #pragma region Left Sidebar & Code Pane
+
+static std::string buildTemplatePreviewText(const EditorState& state, const BlockTemplate& tmplt)
+{
+    std::vector<std::string> previewArgs = tmplt.defaultArguments;
+    if (state.hideFloatSuffix)
+    {
+        for (size_t i = 0; i < previewArgs.size() && i < tmplt.fields.size(); i++)
+        {
+            if (tmplt.fields[i].numericKind == NumericKind::Float &&
+                previewArgs[i].size() >= 2 &&
+                (previewArgs[i].back() == 'f' || previewArgs[i].back() == 'F'))
+            {
+                ArgSlot tmp;
+                tmp.expectedType = ValueType::Number;
+                tmp.numericKind = NumericKind::Float;
+                tmp.literal = previewArgs[i];
+                previewArgs[i] = formatSlotLiteralForDisplay(state, tmp);
+            }
+        }
+    }
+    return buildBlockCode(getActiveTemplateFormat(state, tmplt), previewArgs);
+}
 
 static ImVec4 blendVec4(const ImVec4& a, const ImVec4& b, float t)
 {
@@ -1077,8 +1145,8 @@ static void drawTemplateSidebar(EditorState& state)
     // Formats template default arguments for the active mode (hides trailing 'f' in Easy Mode!)
     auto buildTemplatePreview = [&](const BlockTemplate& tmplt) -> std::string {
         const std::string& fmt = getActiveTemplateFormat(state, tmplt);
-        if (state.editorMode != EditorMode::Easy)
-            return buildBlockCode(fmt, tmplt.defaultArguments);
+        if (state.editorMode == EditorMode::Easy)
+            state.hideFloatSuffix = true;
 
         std::vector<std::string> dispArgs = tmplt.defaultArguments;
         for (size_t i = 0; i < dispArgs.size() && i < tmplt.fields.size(); i++)
@@ -1422,7 +1490,7 @@ static void drawTemplateSidebar(EditorState& state)
             continue;
 
         std::string catTitle = trCategory(state, tmplt.category, tmplt.category);
-        std::string displayPreview = buildTemplatePreview(tmplt);
+        std::string displayPreview = buildTemplatePreviewText(state, tmplt);
         if (!containsIgnoreCase(displayPreview, state.templateSearch) &&
             !containsIgnoreCase(catTitle, state.templateSearch) &&
             !containsIgnoreCase(tmplt.category, state.templateSearch))
@@ -2145,6 +2213,12 @@ static void drawSettingsModal(EditorState& state)
             if (ImGui::Checkbox(tr(state, "settings.borderless", "Hide Windows Title Bar (Borderless Window)"), &state.borderlessWindow))
                 saveAppSettings(state);
 
+            if (ImGui::Checkbox(tr(state, "settings.hide_float_f", "Hide trailing 'f' on float numbers"), &state.hideFloatSuffix))
+            {
+                refreshAllBlocksForMode(state);
+                saveAppSettings(state);
+            }
+
             ImGui::Spacing();
             ImGui::Separator();
             ImGui::Spacing();
@@ -2181,10 +2255,13 @@ static void drawSettingsModal(EditorState& state)
             {
                 state.mouseInputsEnabled = true;
                 state.showCanvasGrid     = true;
+                state.borderlessWindow   = false;
+                state.hideFloatSuffix    = (state.editorMode == EditorMode::Easy);
                 state.maxBlockUndoSteps  = 100;
                 state.maxTextUndoSteps   = 50;
                 state.templateScale      = 1.0f;
                 state.codeFontSize       = 18.0f;
+                refreshAllBlocksForMode(state);
                 saveAppSettings(state);
             }
             ImGui::SameLine();
@@ -2282,7 +2359,6 @@ static void drawSettingsModal(EditorState& state)
 
             ImGui::Spacing();
 
-            // Safe action row: saved/downloaded themes show Overwrite & Revert (NO accidental Reset buttons!)
             if (usingSavedTheme)
             {
                 ImGui::BeginDisabled(!state.activeSavedThemeModified);
@@ -2623,6 +2699,20 @@ static void drawStatusDetailsModal(EditorState& state)
             if (!state.detailsModalCode.empty())
                 fullCopy += "\n\n" + state.detailsModalCode;
             ImGui::SetClipboardText(fullCopy.c_str());
+        }
+
+        if (state.detailsModalIsError && !state.errorBlockIds.empty())
+        {
+            ImGui::SameLine();
+            const char* jumpLbl = tr(state, "details.jump_error", "Jump to Error Block");
+            float jumpW = std::max(140.0f * s, ImGui::CalcTextSize(jumpLbl).x + 22.0f * s);
+            if (ImGui::Button(jumpLbl, ImVec2(jumpW, 0.0f)))
+            {
+                focusCanvasOnBlock(state, state.errorBlockIds[0]);
+                state.syncCodeScrollToBlockId = state.errorBlockIds[0];
+                state.detailsModalOpen = false;
+                ImGui::CloseCurrentPopup();
+            }
         }
 
         if (!state.detailsModalDocUrl.empty())

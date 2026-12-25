@@ -81,6 +81,8 @@ void markCodeNeedToUpdate(EditorState& state);
 std::string formatSlotLiteralForDisplay(const EditorState& state, const ArgSlot& slot);
 // Normalizes trailing 'f' on commit: adds 'f' for float decimals, removes 'f' for double/int
 void normalizeNumericSlotOnCommit(ArgSlot& slot);
+// Trims accidental spaces on non-text slots & applies smart float 'f' (including sibling operand inference!)
+void normalizeSlotOnCommit(EditorState& state, Block& b, int branchIndex, int slotIndex);
 
 #pragma endregion
 

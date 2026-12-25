@@ -153,6 +153,7 @@
     "settings.theme_saved": "Изменения темы сохранены! :D",
     "settings.theme_reverted": "Тема восстановлена из файла!",
     "settings.borderless": "Скрыть заголовок Windows (без рамок)",
+    "settings.hide_float_f": "Скрывать суффикс 'f' у дробных чисел (float)",
 
     "setup.missing_title": "Не хватает инструментов :c",
     "setup.missing_both": "Не найден компилятор и %s — нажмите «Скачать» для автоустановки :3",
@@ -173,6 +174,7 @@
     "details.copy": "Копировать текст",
     "details.docs": "Документация",
     "details.close": "Закрыть",
+    "details.jump_error": "Перейти к блоку ошибки",
 
     "status.docs_hint": "(Alt+клик — документация)",
     "status.read_more": "Нажмите здесь, чтобы прочитать всё",
@@ -431,6 +433,10 @@
     "warn.float_modulo": "Остаток (%) работает только с целыми числами (int) в C++!",
     "warn.undeclared_var": "Переменная '{}' ещё не объявлена.",
     "warn.bool_number": "Подсказка: число в bool превращает 0 в false, а всё остальное в true. Лучше используйте true/false!",
+    "warn.load_in_loop": "Утечка памяти! Загрузка файла внутри цикла выполняется каждый кадр! Объявите глобально и загрузите один раз после InitWindow/InitAudioDevice.",
+    "warn.missing_asset": "Файл '{}' не найден в папке 'Your Project/'!",
+    "warn.dup_case": "Повторяющийся case '{}' в switch!",
+    "warn.dup_field": "Повторяющееся поле '{}' в struct!",
 
     "gcc.undeclared": "Строка {}: '{}' не объявлено (создайте переменную или проверьте имя!)",
     "gcc.redeclared": "Строка {}: '{}' уже объявлено в этой области!",

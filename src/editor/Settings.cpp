@@ -71,6 +71,7 @@ void loadAppSettings(EditorState& state)
     state.templateScale           = 1.0f;
     state.codeFontSize            = 18.0f;
     state.tutorialCompleted       = false;
+    state.hideFloatSuffix         = false;
     state.lastProjectPath.clear();
 
     state.hasSavedWindowPlacement = false;
@@ -127,6 +128,7 @@ void loadAppSettings(EditorState& state)
         state.languageId         = doc.value("languageId", state.languageId);
         state.firstLaunchDone    = doc.value("firstLaunchDone", state.firstLaunchDone);
         state.borderlessWindow   = doc.value("borderlessWindow", state.borderlessWindow);
+        state.hideFloatSuffix    = doc.value("hideFloatSuffix", state.hideFloatSuffix);
 
         if (doc.contains("windowW") && doc.contains("windowH"))
         {
@@ -190,6 +192,7 @@ bool saveAppSettings(const EditorState& state)
     doc["languageId"]           = state.languageId;
     doc["firstLaunchDone"]      = state.firstLaunchDone;
     doc["borderlessWindow"]     = state.borderlessWindow;
+    doc["hideFloatSuffix"]      = state.hideFloatSuffix;
 
     if (state.hasSavedWindowPlacement)
     {

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <sstream>
 #include <vector>
+#include <regex>
 
 #pragma region Tree Walking Helpers
 
@@ -531,44 +532,48 @@ void rebuildCodeCacheIfNeeded(EditorState& state)
 
 void applyCompilerErrorMarkers(EditorState& state, const std::string& fullLog)
 {
+    state.errorBlockIds.clear();
     if (!state.codeEditorInitialized)
         return;
 
     state.codeEditor.ClearMarkers();
+    if (fullLog.empty())
+        return;
 
+    // Matches: "main.cpp:42:15: error: ..." or "main.cpp:42: warning: ..."
+    std::regex errRegex(R"(main\.cpp:(\d+)(?::\d+)?:\s*(error|fatal error|warning):\s*(.+))", std::regex::icase);
     std::istringstream stream(fullLog);
     std::string line;
+    int maxLine = int(state.codeCache.displayLines.size());
+
     while (std::getline(stream, line))
     {
-        size_t pos = line.find("main.cpp:");
-        if (pos == std::string::npos)
-            continue;
-
-        size_t lineStart = pos + 9;
-        size_t colonAfterLine = line.find(':', lineStart);
-        if (colonAfterLine == std::string::npos)
+        std::smatch match;
+        if (!std::regex_search(line, match, errRegex))
             continue;
 
         int lineNum = 0;
-        try { lineNum = std::stoi(line.substr(lineStart, colonAfterLine - lineStart)); }
+        try { lineNum = std::stoi(match[1].str()); }
         catch (...) { continue; }
 
-        if (lineNum <= 0)
+        if (lineNum < 1 || lineNum > maxLine)
             continue;
 
-        bool isError = (line.find("error:") != std::string::npos || line.find("fatal error:") != std::string::npos);
-        bool isWarn  = (line.find("warning:") != std::string::npos);
-        if (!isError && !isWarn)
-            continue;
+        std::string kind = match[2].str();
+        std::string msg  = match[3].str();
+        bool isWarning = (kind == "warning" || kind == "Warning");
+        ImU32 markerColor = vec4ToU32(isWarning ? state.theme.colors.statusWarning : state.theme.colors.statusError);
+        state.codeEditor.AddMarker(size_t(lineNum - 1), markerColor, markerColor, msg, "");
 
-        // TextEditor::AddMarker uses 0-based line indices while GCC outputs 1-based line numbers
-        int markerLine = lineNum - 1;
-        ImU32 badgeCol = isError ? vec4ToU32(withAlpha(state.theme.colors.statusError, 0.55f))   : vec4ToU32(withAlpha(state.theme.colors.statusWarning, 0.45f));
-        ImU32 lineBg   = isError ? vec4ToU32(withAlpha(state.theme.colors.statusError, 0.35f))   : vec4ToU32(withAlpha(state.theme.colors.statusWarning, 0.20f));
-
-        size_t msgPos = line.find(isError ? "error:" : "warning:");
-        std::string msg = (msgPos != std::string::npos) ? line.substr(msgPos) : line;
-        state.codeEditor.AddMarker(markerLine, badgeCol, lineBg, msg, msg);
+        if (!isWarning && (lineNum - 1) < int(state.codeCache.lineBlockIds.size()))
+        {
+            int errBlockId = state.codeCache.lineBlockIds[lineNum - 1];
+            if (errBlockId != -1 &&
+                std::find(state.errorBlockIds.begin(), state.errorBlockIds.end(), errBlockId) == state.errorBlockIds.end())
+            {
+                state.errorBlockIds.push_back(errBlockId);
+            }
+        }
     }
 }
 
@@ -646,7 +651,10 @@ void triggerBuildAndRun(EditorState& state)
     state.buildStatusTimestamp = SDL_GetTicks();
 
     if (result.success)
+    {
+        state.errorBlockIds.clear();
         state.codeEditor.ClearMarkers();
+    }
     else
         applyCompilerErrorMarkers(state, result.fullLog);
 }

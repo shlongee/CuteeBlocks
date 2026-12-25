@@ -262,6 +262,162 @@
       "docUrl": "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore"
     },
     {
+      "id": "raylib.global_texture",
+      "category": "Textures",
+      "kind": "statement",
+      "isTopLevel": true,
+      "topLevelPriority": 20,
+      "order": 598,
+      "color": "#9130B8",
+      "codeFormat": "Texture2D {} = {};",
+      "easyFormat": "Global sprite {}",
+      "defaultArguments": [ "sprite", "{}" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Texture Var",
+          "declaresVar": true,
+          "acceptsReporter": false
+        },
+        {
+          "kind": "code",
+          "label": "Init (keep {})",
+          "acceptsReporter": false
+        }
+      ],
+      "info": "Declares a global Texture2D. Load it inside main() after InitWindow()!"
+    },
+    {
+      "id": "raylib.assign_load_texture",
+      "category": "Textures",
+      "kind": "statement",
+      "order": 602,
+      "color": "#2D8FDA",
+      "codeFormat": "{} = LoadTexture(\"{}\");",
+      "easyFormat": "Load sprite {} from \"{}\"",
+      "defaultArguments": [ "sprite", "assets/sprite.png" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Texture Var",
+          "valueType": "resource",
+          "typeName": "Texture2D"
+        },
+        {
+          "kind": "text",
+          "label": "Image Path",
+          "valueType": "string"
+        }
+      ],
+      "info": "Loads an image into an existing global Texture2D variable (call once after InitWindow()!)."
+    },
+    {
+      "id": "raylib.global_font",
+      "category": "Text",
+      "kind": "statement",
+      "isTopLevel": true,
+      "topLevelPriority": 20,
+      "easyHidden": true,
+      "order": 528,
+      "color": "#9130B8",
+      "codeFormat": "Font {} = {};",
+      "defaultArguments": [ "uiFont", "{}" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Font Var",
+          "declaresVar": true,
+          "acceptsReporter": false
+        },
+        {
+          "kind": "code",
+          "label": "Init (keep {})",
+          "acceptsReporter": false
+        }
+      ],
+      "info": "Declares a global Font. Load it inside main() after InitWindow()!"
+    },
+    {
+      "id": "raylib.assign_load_font_unicode",
+      "category": "Text",
+      "kind": "statement",
+      "easyHidden": true,
+      "order": 533,
+      "color": "#22A88B",
+      "codeFormat": "{} = CuteLoadFontUnicode(\"{}\", {});",
+      "defaultArguments": [ "uiFont", "assets/font.ttf", "32" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Font Var",
+          "valueType": "resource",
+          "typeName": "Font"
+        },
+        {
+          "kind": "text",
+          "label": "Font File Path",
+          "valueType": "string"
+        },
+        {
+          "kind": "number",
+          "label": "Font Size",
+          "valueType": "number",
+          "numericKind": "int"
+        }
+      ],
+      "info": "Loads a Unicode TTF font into an existing global Font variable (call once after InitWindow()!)."
+    },
+    {
+      "id": "raylib.global_model",
+      "category": "Camera & 3D",
+      "kind": "statement",
+      "isTopLevel": true,
+      "topLevelPriority": 20,
+      "easyHidden": true,
+      "order": 813,
+      "color": "#9130B8",
+      "codeFormat": "Model {} = {};",
+      "defaultArguments": [ "model", "{}" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Model Var",
+          "declaresVar": true,
+          "acceptsReporter": false
+        },
+        {
+          "kind": "code",
+          "label": "Init (keep {})",
+          "acceptsReporter": false
+        }
+      ],
+      "info": "Declares a global 3D Model. Load it inside main() after InitWindow()!"
+    },
+    {
+      "id": "raylib.assign_load_model",
+      "category": "Camera & 3D",
+      "kind": "statement",
+      "easyHidden": true,
+      "order": 817,
+      "color": "#2D8FDA",
+      "codeFormat": "{} = LoadModel(\"{}\");",
+      "defaultArguments": [ "model", "assets/model.glb" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Model Var",
+          "valueType": "resource",
+          "typeName": "Model"
+        },
+        {
+          "kind": "text",
+          "label": "Model Path",
+          "valueType": "string"
+        }
+      ],
+      "info": "Loads a 3D model into an existing global Model variable (call once after InitWindow()!)."
+    },
+    {
       "id": "raylib.close_window",
       "category": "Window",
       "kind": "cap",
@@ -1725,6 +1881,57 @@
       "info": "Draws a Texture2D centered at (x, y), scaled cleanly for pixel art, with horizontal flipping (flipX = true faces left!)."
     },
     {
+      "id": "raylib.draw_texture_feet_rot",
+      "category": "Textures",
+      "kind": "statement",
+      "order": 614,
+      "color": "#2D8FDA",
+      "codeFormat": "DrawTextureFeetRot({}, {}, {}, {}, {}, {}, {});",
+      "easyFormat": "draw sprite {} feet at ({}, {}), scale {}, angle {}, flip {}, tint {}",
+      "cppFormat": "CuteDrawTextureFeetRot({}, {}, {}, {}, {}, {}, {});",
+      "defaultArguments": [ "sprite", "400", "300", "4.0f", "0.0f", "false", "WHITE" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Texture Var",
+          "valueType": "resource",
+          "typeName": "Texture2D"
+        },
+        {
+          "kind": "number",
+          "label": "Foot X",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Foot Y",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Scale",
+          "valueType": "number"
+        },
+        {
+          "kind": "number",
+          "label": "Angle (deg)",
+          "valueType": "number"
+        },
+        {
+          "kind": "code",
+          "label": "Flip Left?",
+          "valueType": "bool"
+        },
+        {
+          "kind": "dropdown",
+          "label": "Tint Color",
+          "preset": "raylib.colors",
+          "valueType": "color"
+        }
+      ],
+      "info": "Draws a sprite pivoted at its bottom-center feet (perfect for jumping/leaning characters!)."
+    },
+    {
       "id": "raylib.unload_texture",
       "category": "Textures",
       "kind": "statement",
@@ -1754,6 +1961,107 @@
       "easyFormat": "turn on sound",
       "defaultArguments": [],
       "info": "Initializes the audio system (call before loading Sounds or Music!)."
+    },
+    {
+      "id": "raylib.global_sound",
+      "category": "Audio",
+      "kind": "statement",
+      "isTopLevel": true,
+      "topLevelPriority": 20,
+      "order": 662,
+      "color": "#9130B8",
+      "codeFormat": "Sound {} = {};",
+      "easyFormat": "Global sound {}",
+      "cppFormat": "Sound {} = {};",
+      "defaultArguments": [ "jumpSfx", "{}" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Sound Var",
+          "declaresVar": true,
+          "acceptsReporter": false
+        },
+        {
+          "kind": "code",
+          "label": "Init (keep {})",
+          "acceptsReporter": false
+        }
+      ],
+      "info": "Declares a global Sound shared by all Functions/Tabs. Load it inside main() after InitAudioDevice()!"
+    },
+    {
+      "id": "raylib.assign_load_sound",
+      "category": "Audio",
+      "kind": "statement",
+      "order": 666,
+      "color": "#C2419D",
+      "codeFormat": "{} = LoadSound(\"{}\");",
+      "easyFormat": "Load sound {} from \"{}\"",
+      "defaultArguments": [ "jumpSfx", "assets/jump.wav" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Sound Var",
+          "valueType": "resource",
+          "typeName": "Sound"
+        },
+        {
+          "kind": "text",
+          "label": "Sound Path",
+          "valueType": "string"
+        }
+      ],
+      "info": "Loads a sound file into an existing global Sound variable (call once after InitAudioDevice()!)."
+    },
+    {
+      "id": "raylib.global_music",
+      "category": "Audio",
+      "kind": "statement",
+      "isTopLevel": true,
+      "topLevelPriority": 20,
+      "easyHidden": true,
+      "order": 682,
+      "color": "#9130B8",
+      "codeFormat": "Music {} = {};",
+      "defaultArguments": [ "bgMusic", "{}" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Music Var",
+          "declaresVar": true,
+          "acceptsReporter": false
+        },
+        {
+          "kind": "code",
+          "label": "Init (keep {})",
+          "acceptsReporter": false
+        }
+      ],
+      "info": "Declares a global Music stream. Load it inside main() after InitAudioDevice()!"
+    },
+    {
+      "id": "raylib.assign_load_music",
+      "category": "Audio",
+      "kind": "statement",
+      "easyHidden": true,
+      "order": 686,
+      "color": "#C2419D",
+      "codeFormat": "{} = LoadMusicStream(\"{}\");",
+      "defaultArguments": [ "bgMusic", "assets/music.mp3" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Music Var",
+          "valueType": "resource",
+          "typeName": "Music"
+        },
+        {
+          "kind": "text",
+          "label": "Music Path",
+          "valueType": "string"
+        }
+      ],
+      "info": "Loads music into an existing global Music variable (call once after InitAudioDevice()!)."
     },
     {
       "id": "raylib.close_audio",
@@ -2838,16 +3146,19 @@
       "fields": [
         {
           "kind": "number",
+          "numericKind": "float",
           "label": "Hue (0..360)",
           "valueType": "number"
         },
         {
           "kind": "number",
+          "numericKind": "float",
           "label": "Saturation (0..1)",
           "valueType": "number"
         },
         {
           "kind": "number",
+          "numericKind": "float",
           "label": "Value (0..1)",
           "valueType": "number"
         }
@@ -2873,6 +3184,7 @@
         },
         {
           "kind": "number",
+          "numericKind": "float",
           "label": "Alpha (0..1)",
           "valueType": "number"
         }

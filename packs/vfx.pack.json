@@ -712,6 +712,64 @@
       "info": "Adds a juicy decaying camera shake to VirtualScreen / Easy Window!"
     },
     {
+      "id": "vfx.shift_particles",
+      "category": "Particles & Juice",
+      "kind": "statement",
+      "order": 225,
+      "color": "#E05A97",
+      "codeFormat": "ShiftParticles({}, {});",
+      "easyFormat": "Shift active particles by dx {}, dy {}",
+      "cppFormat": "CuteShiftParticles({}, {});",
+      "defaultArguments": [ "0.0f", "cameraDeltaY" ],
+      "fields": [
+        {
+          "kind": "number",
+          "label": "Shift X",
+          "valueType": "number",
+          "numericKind": "float"
+        },
+        {
+          "kind": "number",
+          "label": "Shift Y",
+          "valueType": "number",
+          "numericKind": "float"
+        }
+      ],
+      "info": "Easy world-space trick: shifts all live particles when your camera scrolls!"
+    },
+    {
+      "id": "vfx.part_space",
+      "category": "Particles & Juice",
+      "kind": "statement",
+      "easyHidden": true,
+      "order": 226,
+      "color": "#E05A97",
+      "codeFormat": "ParticleWorldSpace({}, {}, {});",
+      "cppFormat": "CuteSetParticleSpace({}, {}, {});",
+      "defaultArguments": [ "true", "0.0f", "cameraY" ],
+      "fields": [
+        {
+          "kind": "dropdown",
+          "label": "Use World Space?",
+          "preset": "vfx.bools",
+          "valueType": "bool"
+        },
+        {
+          "kind": "number",
+          "label": "Camera X",
+          "valueType": "number",
+          "numericKind": "float"
+        },
+        {
+          "kind": "number",
+          "label": "Camera Y",
+          "valueType": "number",
+          "numericKind": "float"
+        }
+      ],
+      "info": "Renders particles in camera world space (call every frame with cameraX, cameraY before DrawParticles!)."
+    },
+    {
       "id": "vfx.bloom_tint",
       "category": "Post-Processing",
       "kind": "statement",

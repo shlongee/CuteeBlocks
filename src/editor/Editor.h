@@ -16,6 +16,7 @@
 #include <imgui.h>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #pragma region Data Types
@@ -383,6 +384,7 @@ struct EditorState
     Uint64 buildStatusTimestamp = 0; // Used to auto-hide success text after 5 seconds
     SDL_Process* runningGameProcess = nullptr;
     std::string buildStatusFullLog;
+    std::vector<int> errorBlockIds; // Canvas blocks highlighted red on GCC compile error
     bool detailsModalOpen = false;
     bool detailsModalIsError = false;
     std::string detailsModalTitle;
@@ -402,6 +404,7 @@ struct EditorState
     int  savedWindowH = 720;
     bool savedWindowMaximized = true; // First-ever launch starts maximized
     EditorMode editorMode = EditorMode::Real;
+    bool hideFloatSuffix = false; // Auto-enabled in Easy Mode; freely toggleable in Real Mode!
     std::vector<LanguagePack> languages;
     std::string languageId = "en";
     bool firstLaunchDone = false;

@@ -77,7 +77,7 @@ void startEditingArgument(EditorState& state, int blockId, int argumentIndex, Im
     state.fieldPopup.pillClickedThisFrame = true;
 
     beginPillUndoTracking(state, blockId, argumentIndex, branchIndex);
-    if (state.editorMode == EditorMode::Easy)
+    if (state.hideFloatSuffix)
     {
         if (std::vector<ArgSlot>* slots = getEditableSlotVector(state, blockId, branchIndex);
             slots && argumentIndex >= 0 && argumentIndex < int(slots->size()))
@@ -103,7 +103,11 @@ void stopEditingArgument(EditorState& state)
                 ArgSlot& s = (*slots)[state.editingArgumentIndex];
                 if (s.reporterBlockId == -1)
                 {
-                    normalizeNumericSlotOnCommit(s);
+                    if (Block* eb = findBlock(state, state.editingBlockId))
+                    {
+                        normalizeSlotOnCommit(state, *eb, state.editingBranchIndex, state.editingArgumentIndex);
+                        markBlockAndAncestorsDirty(state, state.editingBlockId);
+                    }
                     markBlockAndAncestorsDirty(state, state.editingBlockId);
                 }
             }
@@ -470,6 +474,13 @@ static void drawSdfBlockAndOverlay(ImDrawList* drawList, EditorState& state, Blo
     it.accentColor = (b.selected || isDragged)
         ? state.theme.colors.blockSelectOutline
         : state.theme.colors.blockHoverOutline;
+
+    bool hasCompileError = std::find(state.errorBlockIds.begin(), state.errorBlockIds.end(), b.id) != state.errorBlockIds.end();
+    if (hasCompileError)
+    {
+        it.selected = true;
+        it.accentColor = state.theme.colors.statusError;
+    }
 
     if (isExpandedContainer && !isSingleInline)
     {
@@ -2028,14 +2039,26 @@ void drawBlockCanvasWindow(EditorState& state)
 
         for (int id : state.zOrder)
         {
+            if (state.draggedId != -1 && isBlockBeingDragged(state, id))
+                continue;
             if (isBlockHiddenByFoldedAncestor(state, id))
                 continue;
 
-            if (state.draggedId != -1 && isBlockBeingDragged(state, id))
-                continue; // Dragged stacks draw on ForegroundDrawList on top of sidebars
-
             if (Block* b = findBlock(state, id); b && b->tabId == state.activeTabId)
+            {
+                float ez = effectiveZoom(state);
+                ImVec2 sp = worldToScreen(b->rect.x, b->rect.y, state);
+                float sw = b->rect.w * ez;
+                float sh = b->rect.h * ez;
+                float cullPad = 140.0f * ez;
+                if (sp.x + sw < state.canvasOrigin.x - cullPad || sp.x > state.canvasOrigin.x + state.canvasSize.x + cullPad ||
+                    sp.y + sh < state.canvasOrigin.y - cullPad || sp.y > state.canvasOrigin.y + state.canvasSize.y + cullPad)
+                {
+                    continue;
+                }
+
                 drawSdfBlockAndOverlay(drawList, state, *b, false, draggedReporter, activeSlotSnap);
+            }
         }
 
         if (activeStackSnap.valid)
