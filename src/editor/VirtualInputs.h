@@ -54,6 +54,9 @@ struct FieldPopupState
     bool capsLock = false;              // Double-click Shift to lock uppercase
     bool keyboardSymbols = false;
     bool keyboardRussian = false;       // Toggle between EN QWERTY and RU ЙЦУКЕН
+    bool layoutInitialized = false;     // Syncs EN/RU default once per opened popup
+    bool hasInitialColor = false;       // True when caller pre-resolved a Color variable swatch
+    bool placeBesidePanel = false;      // Positions popup beside `avoidRect` so search results stay clear
     bool windowHovered = false;         // Keeps active pill open when clicking floating keys
     bool pillHovered = false;           // Keeps popup open when clicking/dragging the canvas pill
     bool pillClickedThisFrame = false;  // Keeps popup open on the opening click frame
@@ -72,6 +75,7 @@ struct FieldPopupState
 
     ImVec2      anchorMin{};
     ImVec2      anchorMax{};
+    ImVec4      avoidRect{};            // Optional panel rect to avoid overlapping (x0, y0, x1, y1)
     ImVec2      popupMin{};
     ImVec2      popupMax{};
     std::string searchFilter;

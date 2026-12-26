@@ -746,21 +746,25 @@ static bool drawDropdownContent(FieldPopupState& popup, const FieldSpec& field, 
 
     if (hasSwatches && openedThisFrame)
     {
-        // Parse the newly opened pill's color FIRST, then snapshot originalRgba for the reset swatch
-        if (!parseRaylibColorFloats(value, popup.pickedRgba))
+        // Use caller-resolved Color variable swatch when available; otherwise parse literal/preset
+        if (!popup.hasInitialColor)
         {
-            for (const DropdownOption& option : field.options)
+            if (!parseRaylibColorFloats(value, popup.pickedRgba))
             {
-                if (option.value == value && option.hasSwatch)
+                for (const DropdownOption& option : field.options)
                 {
-                    popup.pickedRgba[0] = option.swatch.r / 255.0f;
-                    popup.pickedRgba[1] = option.swatch.g / 255.0f;
-                    popup.pickedRgba[2] = option.swatch.b / 255.0f;
-                    popup.pickedRgba[3] = option.swatch.a / 255.0f;
-                    break;
+                    if (option.value == value && option.hasSwatch)
+                    {
+                        popup.pickedRgba[0] = option.swatch.r / 255.0f;
+                        popup.pickedRgba[1] = option.swatch.g / 255.0f;
+                        popup.pickedRgba[2] = option.swatch.b / 255.0f;
+                        popup.pickedRgba[3] = option.swatch.a / 255.0f;
+                        break;
+                    }
                 }
             }
         }
+        popup.hasInitialColor = false;
         for (int channel = 0; channel < 4; channel++)
             popup.originalRgba[channel] = popup.pickedRgba[channel];
     }
@@ -1664,8 +1668,11 @@ bool drawFloatingFieldPopup(FieldPopupState& popup, const FieldSpec& field, std:
     bool openedThisFrame = popup.justOpened;
     if (popup.justOpened)
     {
-        if (field.kind == FieldKind::Text && !popup.forceKeyboard)
-            popup.keyboardRussian = strings.defaultRussianLayout;
+        if (!popup.layoutInitialized)
+        {
+            popup.keyboardRussian   = strings.defaultRussianLayout;
+            popup.layoutInitialized = true;
+        }
 
         const ImGuiViewport* viewport = ImGui::GetMainViewport();
         float dpiScale = ImGui::GetStyle().FontScaleDpi;
@@ -1673,11 +1680,28 @@ bool drawFloatingFieldPopup(FieldPopupState& popup, const FieldSpec& field, std:
         float estimatedHeight = 265.0f * dpiScale;
 
         ImVec2 position(popup.anchorMin.x, popup.anchorMax.y + 6.0f);
+        if (popup.placeBesidePanel && popup.avoidRect.z > popup.avoidRect.x)
+        {
+            float workRight  = viewport->WorkPos.x + viewport->WorkSize.x;
+            float rightSpace = workRight - (popup.avoidRect.z + 8.0f * dpiScale);
+            float leftSpace  = (popup.avoidRect.x - 8.0f * dpiScale) - viewport->WorkPos.x;
+
+            if (rightSpace >= estimatedWidth || rightSpace >= leftSpace)
+                position.x = popup.avoidRect.z + 8.0f * dpiScale;
+            else
+                position.x = popup.avoidRect.x - estimatedWidth - 8.0f * dpiScale;
+
+            position.y = popup.anchorMin.y;
+        }
+
         if (position.x + estimatedWidth > viewport->WorkPos.x + viewport->WorkSize.x - 8.0f)
             position.x = viewport->WorkPos.x + viewport->WorkSize.x - estimatedWidth - 8.0f;
         if (position.y + estimatedHeight > viewport->WorkPos.y + viewport->WorkSize.y - 8.0f)
-            position.y = std::max(viewport->WorkPos.y + 8.0f, popup.anchorMin.y - estimatedHeight - 6.0f);
+            position.y = popup.placeBesidePanel
+                ? std::max(viewport->WorkPos.y + 8.0f, viewport->WorkPos.y + viewport->WorkSize.y - estimatedHeight - 8.0f)
+                : std::max(viewport->WorkPos.y + 8.0f, popup.anchorMin.y - estimatedHeight - 6.0f);
         position.x = std::max(viewport->WorkPos.x + 8.0f, position.x);
+        position.y = std::max(viewport->WorkPos.y + 8.0f, position.y);
 
         ImGui::SetNextWindowPos(position, ImGuiCond_Always);
         popup.justOpened = false;

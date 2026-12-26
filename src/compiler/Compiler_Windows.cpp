@@ -257,12 +257,12 @@ static ToolchainPaths locateToolchain(const std::vector<SdkSpec>& requestedSdks)
             continue;
 
         filesystem::path entryPath = iterator->path();
-        std::string filename       = entryPath.filename().string();
-        std::string parentName     = entryPath.parent_path().filename().string();
+        std::string filename       = toUtf8(entryPath.filename());
+        std::string parentName     = toUtf8(entryPath.parent_path().filename());
 
         if (paths.gppExecutable.empty() && filename == "g++.exe" && parentName == "bin")
         {
-            std::string grandParentName = entryPath.parent_path().parent_path().filename().string();
+            std::string grandParentName = toUtf8(entryPath.parent_path().parent_path().filename());
             if (grandParentName.find("mingw32") == std::string::npos)
                 paths.gppExecutable = entryPath;
         }
@@ -450,6 +450,13 @@ static bool downloadFileWithProgress(SetupDownloadState* download, int itemIndex
         return false;
     }
 
+    auto removePartialFile = [&]() {
+        if (outputFile.is_open())
+            outputFile.close();
+        std::error_code removeError;
+        filesystem::remove(outputPath, removeError);
+    };
+
     std::vector<char> buffer(65536);
     Uint64 downloadedBytes = 0;
 
@@ -459,9 +466,7 @@ static bool downloadFileWithProgress(SetupDownloadState* download, int itemIndex
             MutexGuard lock(download->mutex);
             if (download->cancelRequested)
             {
-                outputFile.close();
-                std::error_code removeError;
-                filesystem::remove(outputPath, removeError);
+                removePartialFile();
                 outError = "Download cancelled";
                 return false;
             }
@@ -470,6 +475,7 @@ static bool downloadFileWithProgress(SetupDownloadState* download, int itemIndex
         DWORD bytesRead = 0;
         if (!WinHttpReadData(http.request, buffer.data(), DWORD(buffer.size()), &bytesRead))
         {
+            removePartialFile();
             outError = translateWinHttpError(GetLastError(), 0);
             return false;
         }
@@ -479,6 +485,7 @@ static bool downloadFileWithProgress(SetupDownloadState* download, int itemIndex
         outputFile.write(buffer.data(), bytesRead);
         if (!outputFile)
         {
+            removePartialFile();
             outError = "Disk write failed while saving download! Check free disk space :o";
             return false;
         }
@@ -500,6 +507,7 @@ static bool downloadFileWithProgress(SetupDownloadState* download, int itemIndex
     outputFile.close();
     if (totalBytes > 0 && downloadedBytes < totalBytes)
     {
+        removePartialFile();
         outError = "Download interrupted before finishing... Please check your Internet :3";
         return false;
     }
@@ -562,14 +570,20 @@ static void trimUnusedW64DevkitTools()
     };
 
     std::vector<filesystem::path> toRemove;
-    for (const auto& entry : filesystem::directory_iterator(binDir, errorCode))
+    if (filesystem::is_directory(binDir, errorCode))
     {
-        if (!isNeededBinary(entry.path().filename().string()))
-            toRemove.push_back(entry.path());
+        for (const auto& entry : filesystem::directory_iterator(binDir, errorCode))
+        {
+            if (!isNeededBinary(toUtf8(entry.path().filename())))
+                toRemove.push_back(entry.path());
+        }
+        removePaths(toRemove);
     }
-    removePaths(toRemove);
 
     auto trimGccSubdirs = [&](const filesystem::path& gccTargetDir, bool isLibexec) {
+        if (!filesystem::is_directory(gccTargetDir, errorCode))
+            return;
+
         for (const auto& versionEntry : filesystem::directory_iterator(gccTargetDir, errorCode))
         {
             if (!versionEntry.is_directory(errorCode))
@@ -592,7 +606,7 @@ static void trimUnusedW64DevkitTools()
                 std::vector<filesystem::path> gccBloat;
                 for (const auto& entry : filesystem::directory_iterator(versionDir, errorCode))
                 {
-                    std::string name = entry.path().filename().string();
+                    std::string name = toUtf8(entry.path().filename());
                     if (name.find("gfortran") != std::string::npos ||
                         name.find("quadmath") != std::string::npos ||
                         name.find("caf_") != std::string::npos)
@@ -621,28 +635,34 @@ static void trimUnusedW64DevkitTools()
                name == "libopcodes.a" || name == "libicu.a" || name == "libfastprox.a";
     };
 
-    toRemove.clear();
-    for (const auto& entry : filesystem::directory_iterator(libDir, errorCode))
+    if (filesystem::is_directory(libDir, errorCode))
     {
-        if (entry.is_regular_file(errorCode) && isUnusedLibrary(entry.path().filename().string()))
-            toRemove.push_back(entry.path());
+        toRemove.clear();
+        for (const auto& entry : filesystem::directory_iterator(libDir, errorCode))
+        {
+            if (entry.is_regular_file(errorCode) && isUnusedLibrary(toUtf8(entry.path().filename())))
+                toRemove.push_back(entry.path());
+        }
+        removePaths(toRemove);
     }
-    removePaths(toRemove);
 
-    filesystem::remove_all(includeDir / "ddk", errorCode);
-    toRemove.clear();
-    for (const auto& entry : filesystem::directory_iterator(includeDir, errorCode))
+    if (filesystem::is_directory(includeDir, errorCode))
     {
-        if (!entry.is_regular_file(errorCode))
-            continue;
-        std::string name = entry.path().filename().string();
-        bool isIdl    = name.ends_with(".idl");
-        bool isMshtml = name.starts_with("mshtml") || name.starts_with("mshtm");
-        bool isWinRt  = name.starts_with("windows.") && name != "windows.h";
-        if (isIdl || isMshtml || isWinRt)
-            toRemove.push_back(entry.path());
+        filesystem::remove_all(includeDir / "ddk", errorCode);
+        toRemove.clear();
+        for (const auto& entry : filesystem::directory_iterator(includeDir, errorCode))
+        {
+            if (!entry.is_regular_file(errorCode))
+                continue;
+            std::string name = toUtf8(entry.path().filename());
+            bool isIdl    = name.ends_with(".idl");
+            bool isMshtml = name.starts_with("mshtml") || name.starts_with("mshtm");
+            bool isWinRt  = name.starts_with("windows.") && name != "windows.h";
+            if (isIdl || isMshtml || isWinRt)
+                toRemove.push_back(entry.path());
+        }
+        removePaths(toRemove);
     }
-    removePaths(toRemove);
 }
 
 static bool extractSelfExtracting7z(const filesystem::path& sfxPath, const filesystem::path& destinationDir,
@@ -853,14 +873,31 @@ void startToolchainDownload(SetupDownloadState& download)
         download.workerThread = nullptr;
     }
 
+    // Re-check disk status so Retry skips tools that already extracted cleanly
+    std::vector<SdkSpec> requestedSdks;
     {
         MutexGuard lock(download.mutex);
-        download.mode            = SetupPlaqueMode::Downloading;
+        requestedSdks = download.missingSdks;
+    }
+    ToolchainStatus currentStatus = checkToolchainStatus(requestedSdks);
+
+    {
+        MutexGuard lock(download.mutex);
+        download.needCompiler    = !currentStatus.hasCompiler;
+        download.missingSdks     = currentStatus.missingSdks;
+        download.folderExists    = currentStatus.folderExists;
         download.cancelRequested = false;
         download.finishedSuccess = false;
         download.errorMessage.clear();
         download.items.clear();
 
+        if (!download.needCompiler && download.missingSdks.empty())
+        {
+            download.mode = SetupPlaqueMode::None;
+            return;
+        }
+
+        download.mode = SetupPlaqueMode::Downloading;
         if (download.needCompiler)
             download.items.push_back({ "Compiler (w64devkit)", "Starting...", 0.0f, 0, 0 });
         for (const SdkSpec& sdk : download.missingSdks)

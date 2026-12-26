@@ -616,8 +616,6 @@ void SDL_AppQuit(void* appState, SDL_AppResult result)
     if (app->sdlImGuiInitialized) ImGui_ImplSDL3_Shutdown();
     if (app->imguiInitialized)    ImGui::DestroyContext();
     if (app->glContext)           SDL_GL_DestroyContext(app->glContext);
-    if (app->window)              SDL_DestroyWindow(app->window);
-
     if (app->window)
     {
         removeWin32BorderlessSubclass(app->window);

@@ -579,6 +579,9 @@ static void drawBottomStatusBar(EditorState& state, float statusHeight)
                 state.status.text.clear();
                 state.status.fullLog.clear();
                 state.status.isError = false;
+                state.status.errorBlockIds.clear();
+                if (state.codePane.initialized)
+                    state.codePane.editor.ClearMarkers();
             }
         }
     }
@@ -938,6 +941,8 @@ static void drawTemplateSidebar(EditorState& state)
         state.textEdit.fieldPopup.justOpened           = true;
         state.textEdit.fieldPopup.anchorMin            = searchMin;
         state.textEdit.fieldPopup.anchorMax            = searchMax;
+        state.textEdit.fieldPopup.placeBesidePanel     = true;
+        state.textEdit.fieldPopup.avoidRect            = state.interaction.templatePaneRect;
         state.textEdit.fieldPopup.pillClickedThisFrame = true;
         state.textEdit.fieldPopup.cursorPosition       = int(state.sidebar.templateSearch.size());
         state.textEdit.fieldPopup.selectionAnchor      = state.textEdit.fieldPopup.cursorPosition;
@@ -1389,43 +1394,43 @@ static void drawTemplateSidebar(EditorState& state)
         }
     }
 
+    // Auto-collapse unrelated folders & scroll to top once whenever the tutorial targets a new block card
+    if (state.tutorial.active && !state.tutorial.highlightTemplateId.empty())
+    {
+        if (state.tutorial.highlightTemplateId != state.tutorial.previousHighlightTemplateId)
+        {
+            state.tutorial.previousHighlightTemplateId = state.tutorial.highlightTemplateId;
+            std::string prefix = viewKey + ":";
+            for (auto& [key, isOpen] : state.sidebar.templateFolderOpenState)
+            {
+                if (key.starts_with(prefix))
+                    isOpen = false;
+            }
+            for (const TemplateCategoryGroup& candidateGroup : groups)
+            {
+                for (int candidateIndex : candidateGroup.indices)
+                {
+                    if (state.blockTemplates[candidateIndex].id == state.tutorial.highlightTemplateId)
+                    {
+                        state.sidebar.templateFolderOpenState[viewKey + ":" + candidateGroup.key] = true;
+                        break;
+                    }
+                }
+            }
+            state.sidebar.templateScrollPositions[viewKey] = 0.0f;
+            state.sidebar.restoreScrollFrames = 2;
+        }
+    }
+    else if (state.tutorial.highlightTemplateId.empty())
+    {
+        state.tutorial.previousHighlightTemplateId.clear();
+    }
+
     for (const TemplateCategoryGroup& group : groups)
     {
         ImVec2 bodyMin{};
         float bodyWidth = headerWidth;
         ImDrawListSplitter splitter;
-
-        // Auto-collapse unrelated folders & scroll to top once whenever the tutorial targets a new block card
-        if (state.tutorial.active && !state.tutorial.highlightTemplateId.empty())
-        {
-            if (state.tutorial.highlightTemplateId != state.tutorial.previousHighlightTemplateId)
-            {
-                state.tutorial.previousHighlightTemplateId = state.tutorial.highlightTemplateId;
-                std::string prefix = viewKey + ":";
-                for (auto& [key, isOpen] : state.sidebar.templateFolderOpenState)
-                {
-                    if (key.starts_with(prefix))
-                        isOpen = false;
-                }
-                for (const TemplateCategoryGroup& candidateGroup : groups)
-                {
-                    for (int candidateIndex : candidateGroup.indices)
-                    {
-                        if (state.blockTemplates[candidateIndex].id == state.tutorial.highlightTemplateId)
-                        {
-                            state.sidebar.templateFolderOpenState[viewKey + ":" + candidateGroup.key] = true;
-                            break;
-                        }
-                    }
-                }
-                state.sidebar.templateScrollPositions[viewKey] = 0.0f;
-                state.sidebar.restoreScrollFrames = 2;
-            }
-        }
-        else if (state.tutorial.highlightTemplateId.empty())
-        {
-            state.tutorial.previousHighlightTemplateId.clear();
-        }
 
         if (!beginStyledFolder(viewKey + ":" + group.key, group.title, group.packTag, group.iconHint, group.accentColor, int(group.indices.size()), bodyMin, bodyWidth, splitter))
             continue;
@@ -1691,7 +1696,8 @@ static void drawFirstLaunchModal(EditorState& state)
     if (!state.modals.firstLaunchOpen)
         return;
 
-    ImGui::OpenPopup("FirstLaunchSetupModal");
+    if (!ImGui::IsPopupOpen("FirstLaunchSetupModal"))
+        ImGui::OpenPopup("FirstLaunchSetupModal");
 
     const CuteeColors& themeColors = state.theme.colors;
     float dpiScale = ImGui::GetStyle().FontScaleDpi;
@@ -1802,7 +1808,8 @@ static void drawWelcomeModal(EditorState& state)
     if (!state.modals.welcomeOpen)
         return;
 
-    ImGui::OpenPopup("WelcomeCuteeModal");
+    if (!ImGui::IsPopupOpen("WelcomeCuteeModal"))
+        ImGui::OpenPopup("WelcomeCuteeModal");
 
     const CuteeColors& themeColors = state.theme.colors;
     float dpiScale = ImGui::GetStyle().FontScaleDpi;
@@ -1880,7 +1887,8 @@ static void drawUnsavedChangesModal(EditorState& state)
     if (!state.modals.unsavedOpen)
         return;
 
-    ImGui::OpenPopup("UnsavedChangesModal");
+    if (!ImGui::IsPopupOpen("UnsavedChangesModal"))
+        ImGui::OpenPopup("UnsavedChangesModal");
 
     const CuteeColors& themeColors = state.theme.colors;
     float dpiScale = ImGui::GetStyle().FontScaleDpi;
@@ -1946,10 +1954,14 @@ static void drawUnsavedChangesModal(EditorState& state)
 
 static void drawSettingsModal(EditorState& state)
 {
-    if (state.modals.settingsOpen)
-        ImGui::OpenPopup("CuteeSettingsModal");
-    else
+    if (!state.modals.settingsOpen)
+    {
         state.settings.previousPopupStackSize = 0;
+        return;
+    }
+
+    if (!ImGui::IsPopupOpen("CuteeSettingsModal"))
+        ImGui::OpenPopup("CuteeSettingsModal");
 
     float dpiScale = ImGui::GetStyle().FontScaleDpi;
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
@@ -2017,8 +2029,8 @@ static void drawSettingsModal(EditorState& state)
     if (clickedOutside)
     {
         saveAppSettings(state);
-        state.modals.settingsOpen               = false;
-        state.settings.previousPopupStackSize   = 0;
+        state.modals.settingsOpen             = false;
+        state.settings.previousPopupStackSize = 0;
         ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
         ImGui::PopStyleVar(4);
@@ -2401,9 +2413,11 @@ static void drawSetupPlaqueModal(EditorState& state)
     if (mode == SetupPlaqueMode::None)
         return;
 
+    if (!ImGui::IsPopupOpen("SetupToolchainModal"))
+        ImGui::OpenPopup("SetupToolchainModal");
+
     const CuteeColors& themeColors = state.theme.colors;
     float dpiScale = ImGui::GetStyle().FontScaleDpi;
-    ImGui::OpenPopup("SetupToolchainModal");
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(540.0f * dpiScale, 0.0f));
 
@@ -2522,7 +2536,8 @@ static void drawStatusDetailsModal(EditorState& state)
     if (!state.modals.detailsOpen)
         return;
 
-    ImGui::OpenPopup("StatusDetailsModal");
+    if (!ImGui::IsPopupOpen("StatusDetailsModal"))
+        ImGui::OpenPopup("StatusDetailsModal");
 
     const CuteeColors& themeColors = state.theme.colors;
     float dpiScale = ImGui::GetStyle().FontScaleDpi;
@@ -2534,7 +2549,16 @@ static void drawStatusDetailsModal(EditorState& state)
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.5f);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f * dpiScale, 8.0f * dpiScale));
 
-    static int currentErrorIndex = 0; // Reset cleanly whenever index exceeds error list bounds
+    static int         currentErrorIndex = 0;
+    static std::size_t lastErrorCount    = 0;
+    static Uint64      lastTimestamp     = 0;
+    if (state.status.timestamp != lastTimestamp || state.status.errorBlockIds.size() != lastErrorCount)
+    {
+        currentErrorIndex = 0;
+        lastTimestamp     = state.status.timestamp;
+        lastErrorCount    = state.status.errorBlockIds.size();
+    }
+
     bool keepOpen = true;
     if (ImGui::BeginPopupModal("StatusDetailsModal", &keepOpen, ImGuiWindowFlags_NoCollapse))
     {
@@ -2642,7 +2666,8 @@ static void drawPackUpdateModal(EditorState& state)
     if (!state.modals.packUpdateOpen)
         return;
 
-    ImGui::OpenPopup("PackUpdateModal");
+    if (!ImGui::IsPopupOpen("PackUpdateModal"))
+        ImGui::OpenPopup("PackUpdateModal");
 
     const CuteeColors& themeColors = state.theme.colors;
     float dpiScale = ImGui::GetStyle().FontScaleDpi;
@@ -2669,6 +2694,12 @@ static void drawPackUpdateModal(EditorState& state)
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, themeColors.okButtonHovered);
         if (ImGui::Button(translateText(state, "pack_update.overwrite", "Update Files"), ImVec2(160.0f * dpiScale, 32.0f * dpiScale)))
         {
+            // Preserve clean project state when refreshing built-in files on startup
+            bool wasDirty     = state.project.dirty;
+            bool prevSuppress = state.project.suppressDirtyTracking;
+            if (!wasDirty)
+                state.project.suppressDirtyTracking = true;
+
             if (!state.modals.outdatedPacks.empty())
             {
                 overwriteOutdatedDefaultPacks(state.modals.outdatedPacks);
@@ -2683,6 +2714,8 @@ static void drawPackUpdateModal(EditorState& state)
             }
             refreshAllBlocksForMode(state);
             markCodeNeedToUpdate(state);
+
+            state.project.suppressDirtyTracking = prevSuppress;
             state.modals.outdatedPacks.clear();
             state.modals.outdatedLanguages.clear();
             state.modals.packUpdateOpen = false;
@@ -2707,7 +2740,8 @@ static void drawMissingPackModal(EditorState& state)
     if (!state.modals.missingPackOpen)
         return;
 
-    ImGui::OpenPopup("MissingPackModal");
+    if (!ImGui::IsPopupOpen("MissingPackModal"))
+        ImGui::OpenPopup("MissingPackModal");
 
     const CuteeColors& themeColors = state.theme.colors;
     float dpiScale = ImGui::GetStyle().FontScaleDpi;
@@ -2917,6 +2951,10 @@ void renderEditorUI(EditorState& state)
                 {
                     translatedField.kind = FieldKind::Number;
                 }
+                else if (activeSlot.expectedType == ValueType::String)
+                {
+                    translatedField.kind = FieldKind::Text;
+                }
             }
 
             if (!translatedField.label.empty())
@@ -2931,6 +2969,19 @@ void renderEditorUI(EditorState& state)
                 option.label = localizedHit
                     ? localizedHit
                     : translateText(state, ("opt." + option.value).c_str(), option.label.c_str());
+            }
+
+            if (state.textEdit.fieldPopup.justOpened && activeSlot.expectedType == ValueType::Color)
+            {
+                SDL_Color resolved{};
+                if (tryResolvePillColorSwatch(state, &translatedField, activeSlot.literal, resolved))
+                {
+                    state.textEdit.fieldPopup.pickedRgba[0]   = resolved.r / 255.0f;
+                    state.textEdit.fieldPopup.pickedRgba[1]   = resolved.g / 255.0f;
+                    state.textEdit.fieldPopup.pickedRgba[2]   = resolved.b / 255.0f;
+                    state.textEdit.fieldPopup.pickedRgba[3]   = resolved.a / 255.0f;
+                    state.textEdit.fieldPopup.hasInitialColor = true;
+                }
             }
 
             std::vector<TypedSuggestionChip> typedChips = collectTypedSuggestionsForField(state, translatedField, &activeSlot);
@@ -2956,8 +3007,10 @@ void renderEditorUI(EditorState& state)
                                   !state.textEdit.fieldPopup.windowHovered &&
                                   !state.textEdit.fieldPopup.pillHovered &&
                                   !state.textEdit.fieldPopup.pillClickedThisFrame;
-            if (!keepOpen || clickedOutside)
-                stopEditingArgument(state);
+            if (!keepOpen)
+                stopEditingArgument(state, true);
+            else if (clickedOutside)
+                stopEditingArgument(state, false);
         }
         else
         {
@@ -2966,6 +3019,9 @@ void renderEditorUI(EditorState& state)
     }
     else if (state.textEdit.activeTarget == ActiveTextTarget::TemplateSearch)
     {
+        state.textEdit.fieldPopup.placeBesidePanel = true;
+        state.textEdit.fieldPopup.avoidRect        = state.interaction.templatePaneRect;
+
         FieldSpec searchField{ FieldKind::Text, translateText(state, "sidebar.search_hint", "Search blocks..."), "", "none" };
         bool virtualEdited = false;
         bool keepOpen = drawFloatingFieldPopup(
@@ -2977,8 +3033,10 @@ void renderEditorUI(EditorState& state)
                               !state.textEdit.fieldPopup.windowHovered &&
                               !state.textEdit.fieldPopup.pillHovered &&
                               !state.textEdit.fieldPopup.pillClickedThisFrame;
-        if (!keepOpen || clickedOutside)
-            stopEditingArgument(state);
+        if (!keepOpen)
+            stopEditingArgument(state, true);
+        else if (clickedOutside)
+            stopEditingArgument(state, false);
     }
     else if (state.textEdit.activeTarget == ActiveTextTarget::TabRename)
     {
@@ -3000,7 +3058,7 @@ void renderEditorUI(EditorState& state)
                 renameScriptTab(state, state.renamingTabId, state.tabRenameBuffer);
                 state.renamingTabId = -1;
             }
-            stopEditingArgument(state);
+            stopEditingArgument(state, !clickedOutside);
         }
     }
 
@@ -3011,14 +3069,25 @@ void renderEditorUI(EditorState& state)
             ImGui::BringWindowToDisplayFront(popupWindow);
     }
 
-    drawFirstLaunchModal(state);
-    drawWelcomeModal(state);
-    drawUnsavedChangesModal(state);
-    drawSettingsModal(state);
-    drawSetupPlaqueModal(state);
-    drawStatusDetailsModal(state);
-    drawPackUpdateModal(state);
-    drawMissingPackModal(state);
+    // Single-priority modal dispatcher so two root modals never ping-pong OpenPopup() against each other
+    if (state.modals.packUpdateOpen)
+        drawPackUpdateModal(state);
+    else if (state.modals.firstLaunchOpen)
+        drawFirstLaunchModal(state);
+    else if (state.modals.welcomeOpen)
+        drawWelcomeModal(state);
+    else if (state.modals.unsavedOpen)
+        drawUnsavedChangesModal(state);
+    else if (state.setupDownload.mode != SetupPlaqueMode::None)
+        drawSetupPlaqueModal(state);
+    else if (state.modals.missingPackOpen)
+        drawMissingPackModal(state);
+    else if (state.modals.detailsOpen)
+        drawStatusDetailsModal(state);
+    else if (state.modals.settingsOpen)
+        drawSettingsModal(state);
+    else
+        state.settings.previousPopupStackSize = 0;
 }
 
 void cleanupEditor(EditorState& state)

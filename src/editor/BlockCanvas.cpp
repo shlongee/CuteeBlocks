@@ -92,7 +92,7 @@ void startEditingArgument(EditorState& state, int blockId, int argumentIndex,
     ensurePillTextInputActive();
 }
 
-void stopEditingArgument(EditorState& state)
+void stopEditingArgument(EditorState& state, bool clearActiveId)
 {
     if (state.textEdit.editingBlockId == -1 && state.textEdit.activeTarget == ActiveTextTarget::None)
         return;
@@ -114,7 +114,10 @@ void stopEditingArgument(EditorState& state)
         commitPillUndoTracking(state);
     }
 
-    ImGui::ClearActiveID();
+    // Skip ClearActiveID when closing from an outside click so the newly clicked button or scrollbar keeps working
+    if (clearActiveId)
+        ImGui::ClearActiveID();
+
     state.textEdit.activeTarget                 = ActiveTextTarget::None;
     state.textEdit.editingBlockId               = -1;
     state.textEdit.editingArgumentIndex         = -1;
@@ -181,7 +184,7 @@ static SdfDrawCallbackData makeCallbackData(EditorState& state)
     data.displayPosition   = ImGui::GetMainViewport()->Pos;
     data.displaySize       = ImGui::GetIO().DisplaySize;
     data.framebufferScale  = ImGui::GetIO().DisplayFramebufferScale;
-    data.framebufferHeight = int(data.displaySize.y * data.framebufferScale.y);
+    data.framebufferHeight = int(std::lround(data.displaySize.y * data.framebufferScale.y));
     return data;
 }
 
@@ -837,10 +840,19 @@ static void drawCanvasContextMenu(EditorState& state)
             return;
         }
 
-        if (!block->slots.empty())
+        int firstEditableSlot = -1;
+        for (int slotIndex = 0; slotIndex < int(block->slots.size()); slotIndex++)
+        {
+            if (block->slots[slotIndex].reporterBlockId == -1)
+            {
+                firstEditableSlot = slotIndex;
+                break;
+            }
+        }
+        if (firstEditableSlot != -1)
         {
             if (ImGui::MenuItem(translateText(state, "canvas.edit_value", "Edit Value...")))
-                openBlockPillForEdit(state, block->id, 0, -1);
+                openBlockPillForEdit(state, block->id, firstEditableSlot, -1);
             ImGui::Separator();
         }
 
@@ -2175,8 +2187,18 @@ void drawBlockCanvasWindow(EditorState& state)
                     if (tabDirection != 0 && !editSlots->empty())
                     {
                         int count   = int(editSlots->size());
-                        int nextArg = (state.textEdit.editingArgumentIndex + tabDirection + count) % count;
-                        openBlockPillForEdit(state, editBlock->id, nextArg, branchIndex);
+                        int nextArg = -1;
+                        for (int step = 1; step < count; step++)
+                        {
+                            int candidate = (state.textEdit.editingArgumentIndex + tabDirection * step + count * step) % count;
+                            if ((*editSlots)[candidate].reporterBlockId == -1)
+                            {
+                                nextArg = candidate;
+                                break;
+                            }
+                        }
+                        if (nextArg != -1)
+                            openBlockPillForEdit(state, editBlock->id, nextArg, branchIndex);
                     }
                     else if (closeRequested)
                     {

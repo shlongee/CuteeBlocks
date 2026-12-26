@@ -14,7 +14,7 @@ ImVec2 worldToScreen(float worldX, float worldY, const EditorState& state);
 // Start or commit inline editing of a block's "{}" argument pill (-1 = main header, 0..N-1 = branch)
 void startEditingArgument(EditorState& state, int blockId, int argumentIndex,
     ImVec2 pillMin, ImVec2 pillMax, int branchIndex = -1);
-void stopEditingArgument(EditorState& state);
+void stopEditingArgument(EditorState& state, bool clearActiveId = true);
 
 // Unfolds any folded ancestor containers, switches tabs if needed, selects `blockId`, and centers camera on it
 void focusCanvasOnBlock(EditorState& state, int blockId);

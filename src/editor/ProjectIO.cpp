@@ -570,9 +570,9 @@ bool loadProjectFromFile(EditorState& state, const std::string& filePath)
         // Validate links, branch bounds, and reporter back-pointers
         for (auto& [id, block] : state.blocks)
         {
-            if (block.nextId != -1 && !state.blocks.contains(block.nextId))     block.nextId = -1;
-            if (block.prevId != -1 && !state.blocks.contains(block.prevId))     block.prevId = -1;
-            if (block.parentId != -1 && !state.blocks.contains(block.parentId)) block.parentId = -1;
+            if (block.nextId   == id || (block.nextId != -1 && !state.blocks.contains(block.nextId)))       block.nextId = -1;
+            if (block.prevId   == id || (block.prevId != -1 && !state.blocks.contains(block.prevId)))       block.prevId = -1;
+            if (block.parentId == id || (block.parentId != -1 && !state.blocks.contains(block.parentId))) block.parentId = -1;
 
             if (block.parentId != -1)
             {
@@ -616,7 +616,7 @@ bool loadProjectFromFile(EditorState& state, const std::string& filePath)
             for (int branchIndex = 0; branchIndex < int(block.branches.size()); branchIndex++)
             {
                 BlockBranch& branch = block.branches[branchIndex];
-                if (branch.firstChildId != -1 && !state.blocks.contains(branch.firstChildId))
+                if (branch.firstChildId == id || (branch.firstChildId != -1 && !state.blocks.contains(branch.firstChildId)))
                     branch.firstChildId = -1;
                 validateSlotList(branch.slots, branchIndex);
             }

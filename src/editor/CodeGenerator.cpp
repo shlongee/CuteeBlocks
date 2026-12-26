@@ -603,7 +603,8 @@ void applyCompilerErrorMarkers(EditorState& state, const std::string& fullLog)
         std::string kind    = match[2].str();
         std::string message = match[3].str();
         bool isWarning      = startsWithIgnoreCase(kind, "warning");
-        ImU32 markerColor   = vec4ToU32(isWarning ? state.theme.colors.statusWarning : state.theme.colors.statusError);
+        ImVec4 baseColor    = isWarning ? state.theme.colors.statusWarning : state.theme.colors.statusError;
+        ImU32 markerColor   = vec4ToU32(withAlpha(baseColor, 0.50f));
         state.codePane.editor.AddMarker(std::size_t(lineNumber - 1), markerColor, markerColor, message, "");
 
         if (!isWarning && (lineNumber - 1) < int(state.codeCache.lineBlockIds.size()))
