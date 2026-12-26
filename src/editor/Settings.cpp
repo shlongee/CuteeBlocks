@@ -109,6 +109,7 @@ void loadAppSettings(EditorState& state)
     state.settings.languageId         = "en";
     state.settings.firstLaunchDone    = false;
     state.settings.lastProjectPath.clear();
+    state.settings.ignoredUpdateFiles.clear();
 
     state.window.hasSavedPlacement = false;
     state.window.savedX            = 0;
@@ -173,6 +174,15 @@ void loadAppSettings(EditorState& state)
         state.settings.firstLaunchDone    = document.value("firstLaunchDone", state.settings.firstLaunchDone);
         state.window.borderlessWindow     = document.value("borderlessWindow", state.window.borderlessWindow);
         state.settings.hideFloatSuffix    = document.value("hideFloatSuffix", state.settings.hideFloatSuffix);
+
+        if (document.contains("ignoredUpdateFiles") && document["ignoredUpdateFiles"].is_array())
+        {
+            for (const json& item : document["ignoredUpdateFiles"])
+            {
+                if (item.is_string())
+                    state.settings.ignoredUpdateFiles.push_back(item.get<std::string>());
+            }
+        }
 
         if (document.contains("windowW") && document.contains("windowH"))
         {
@@ -259,6 +269,9 @@ bool saveAppSettings(const EditorState& state)
     document["firstLaunchDone"]      = state.settings.firstLaunchDone;
     document["borderlessWindow"]     = state.window.borderlessWindow;
     document["hideFloatSuffix"]      = state.settings.hideFloatSuffix;
+
+    if (!state.settings.ignoredUpdateFiles.empty())
+        document["ignoredUpdateFiles"] = state.settings.ignoredUpdateFiles;
 
     if (state.window.hasSavedPlacement)
     {

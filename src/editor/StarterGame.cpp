@@ -912,7 +912,7 @@ void spawnNoodleJumpBlocks(EditorState& state)
         makeBlock(state, "vfx.chromatic", 0, 0, { "0.10f" }),
         makeBlock(state, "vfx.color_adjust", 0, 0, { "0.0f", "1.5f", "1.25f", "0.0f" }),
         makeBlock(state, "vfx.lens_flare", 0, 0, { "0.1f", "0" }),
-        makeBlock(state, "vfx.anamorphic_streaks", 0, 0, { "6.9f", "0.25f", "0.25f", "0.0f" }),
+        makeBlock(state, "vfx.anamorphic_streaks", 0, 0, { "0.69f", "0.25f", "0.25f", "0.0f" }),
         makeBlock(state, "vfx.vignette", 0, 0, { "0.25f", "0.25f", "BLACK" }),
         makeBlock(state, "vfx.vignette_center", 0, 0, { "0.5f", "0.25f" }),
         makeBlock(state, "vfx.part_motion", 0, 0, { "90.0f", "65.0f", "90.0f", "260.0f", "380.0f", "0.94f" }),

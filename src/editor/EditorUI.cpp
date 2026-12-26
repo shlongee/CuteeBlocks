@@ -448,6 +448,44 @@ static void drawBottomStatusBar(EditorState& state, float statusHeight)
         state.status.fullLog.clear();
     }
 
+    // Reserve right-side space for a compact live progress bar while toolchain download is minimized
+    bool showMiniDownload = false;
+    float miniProgress    = 0.0f;
+    std::string miniLabel;
+    if (state.setupDownload.mutex)
+    {
+        SDL_LockMutex(state.setupDownload.mutex);
+        if (state.setupDownload.mode == SetupPlaqueMode::Downloading && state.setupDownload.minimized)
+        {
+            showMiniDownload = true;
+            float sum = 0.0f;
+            std::size_t count = state.setupDownload.items.size();
+            for (const DownloadItemProgress& item : state.setupDownload.items)
+            {
+                sum += std::clamp(item.progress, 0.0f, 1.0f);
+                if (miniLabel.empty() && item.phase != "Done! :D")
+                    miniLabel = item.name + " - " + item.phase;
+            }
+            miniProgress = (count > 0) ? (sum / float(count)) : 0.0f;
+            if (miniLabel.empty())
+                miniLabel = translateText(state, "setup.downloading_short", "Downloading...");
+        }
+        SDL_UnlockMutex(state.setupDownload.mutex);
+    }
+
+    float paddingX          = 12.0f * dpiScale;
+    float textHeight        = ImGui::GetTextLineHeight();
+    float posY              = (statusHeight - textHeight) * 0.5f;
+    float miniDownloadTotal = 0.0f;
+    if (showMiniDownload)
+    {
+        const char* showLabel = translateText(state, "setup.show", "Show");
+        float showButtonW     = ImGui::CalcTextSize(showLabel).x + 16.0f * dpiScale;
+        float barW            = 120.0f * dpiScale;
+        float textW           = std::min(190.0f * dpiScale, ImGui::CalcTextSize(miniLabel.c_str()).x);
+        miniDownloadTotal     = textW + 8.0f * dpiScale + barW + 8.0f * dpiScale + showButtonW + 14.0f * dpiScale;
+    }
+
     const Block* describedBlock = findBlock(state, state.interaction.lastSelectedBlockId);
     if (!describedBlock)
         describedBlock = findBlock(state, state.interaction.hoveredBlockId);
@@ -516,14 +554,12 @@ static void drawBottomStatusBar(EditorState& state, float statusHeight)
             ch = ' ';
     }
 
-    float textHeight         = ImGui::GetTextLineHeight();
-    float paddingX           = 12.0f * dpiScale;
-    float posY               = (statusHeight - textHeight) * 0.5f;
     const char* readMoreText = translateText(state, "status.read_more", "Click here to read more");
     const char* dismissText  = translateText(state, "status.dismiss", "[Dismiss]");
     float readMoreWidth      = ImGui::CalcTextSize(readMoreText).x + 12.0f * dpiScale;
     float dismissWidth       = isError ? (ImGui::CalcTextSize(dismissText).x + 12.0f * dpiScale) : 0.0f;
-    float rightReserve       = (canReadMore ? readMoreWidth + 10.0f * dpiScale : 0.0f) +
+    float rightReserve       = miniDownloadTotal +
+                               (canReadMore ? readMoreWidth + 10.0f * dpiScale : 0.0f) +
                                (isError ? dismissWidth + 8.0f * dpiScale : 0.0f) + paddingX;
     float maxMainWidth       = std::max(40.0f * dpiScale, ImGui::GetWindowWidth() - paddingX - rightReserve);
 
@@ -566,7 +602,7 @@ static void drawBottomStatusBar(EditorState& state, float statusHeight)
 
     if (isError)
     {
-        float dismissX = ImGui::GetWindowWidth() - dismissWidth - paddingX;
+        float dismissX = ImGui::GetWindowWidth() - miniDownloadTotal - dismissWidth - paddingX;
         if (dismissX > ImGui::GetCursorPosX() + 8.0f * dpiScale)
         {
             ImGui::SameLine(dismissX);
@@ -584,6 +620,53 @@ static void drawBottomStatusBar(EditorState& state, float statusHeight)
                     state.codePane.editor.ClearMarkers();
             }
         }
+    }
+
+    if (showMiniDownload)
+    {
+        const char* showLabel = translateText(state, "setup.show", "Show");
+        float showButtonW     = ImGui::CalcTextSize(showLabel).x + 16.0f * dpiScale;
+        float barW            = 120.0f * dpiScale;
+        float barH            = std::max(10.0f * dpiScale, statusHeight - 12.0f * dpiScale);
+        float buttonH         = std::max(18.0f * dpiScale, statusHeight - 8.0f * dpiScale);
+
+        std::string clippedLabel = miniLabel;
+        float maxLabelW = 190.0f * dpiScale;
+        if (ImGui::CalcTextSize(clippedLabel.c_str()).x > maxLabelW)
+        {
+            float targetW = std::max(10.0f * dpiScale, maxLabelW - ImGui::CalcTextSize("...").x);
+            while (!clippedLabel.empty() && ImGui::CalcTextSize(clippedLabel.c_str()).x > targetW)
+            {
+                clippedLabel.pop_back();
+                while (!clippedLabel.empty() && (static_cast<unsigned char>(clippedLabel.back()) & 0xC0) == 0x80)
+                    clippedLabel.pop_back();
+            }
+            clippedLabel += "...";
+        }
+        float labelW = ImGui::CalcTextSize(clippedLabel.c_str()).x;
+        float startX = ImGui::GetWindowWidth() - paddingX - (labelW + 8.0f * dpiScale + barW + 8.0f * dpiScale + showButtonW);
+
+        ImGui::SetCursorPos(ImVec2(std::max(paddingX, startX), posY));
+        ImGui::TextColored(themeColors.accent, "%s", clippedLabel.c_str());
+        if (ImGui::IsItemHovered())
+            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        if (ImGui::IsItemClicked())
+            state.setupDownload.minimized = false;
+
+        ImGui::SameLine(0.0f, 8.0f * dpiScale);
+        ImGui::SetCursorPosY((statusHeight - barH) * 0.5f);
+        ImGui::PushStyleColor(ImGuiCol_PlotHistogram, themeColors.accent);
+        ImGui::ProgressBar(miniProgress, ImVec2(barW, barH), "");
+        ImGui::PopStyleColor();
+        if (ImGui::IsItemHovered())
+            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        if (ImGui::IsItemClicked())
+            state.setupDownload.minimized = false;
+
+        ImGui::SameLine(0.0f, 8.0f * dpiScale);
+        ImGui::SetCursorPosY((statusHeight - buttonH) * 0.5f);
+        if (ImGui::Button(showLabel, ImVec2(showButtonW, buttonH)))
+            state.setupDownload.minimized = false;
     }
 
     ImGui::EndChild();
@@ -2093,6 +2176,15 @@ static void drawSettingsModal(EditorState& state)
             if (ImGui::Button(translateText(state, "settings.open_langs", "Open languages/ Folder")))
                 openLanguagesFolder();
 
+            ImGui::SameLine();
+            ImGui::BeginDisabled(state.settings.ignoredUpdateFiles.empty());
+            if (ImGui::Button(translateText(state, "settings.reset_ignored_updates", "Reset Update Prompts")))
+            {
+                state.settings.ignoredUpdateFiles.clear();
+                saveAppSettings(state);
+            }
+            ImGui::EndDisabled();
+
             ImGui::Spacing();
             ImGui::Separator();
             ImGui::Spacing();
@@ -2403,6 +2495,7 @@ static void drawSetupPlaqueModal(EditorState& state)
 
     SDL_LockMutex(state.setupDownload.mutex);
     SetupPlaqueMode mode                    = state.setupDownload.mode;
+    bool minimized                          = state.setupDownload.minimized;
     bool needCompiler                       = state.setupDownload.needCompiler;
     std::vector<SdkSpec> missingSdks        = state.setupDownload.missingSdks;
     bool folderExists                       = state.setupDownload.folderExists;
@@ -2410,7 +2503,7 @@ static void drawSetupPlaqueModal(EditorState& state)
     std::vector<DownloadItemProgress> items = state.setupDownload.items;
     SDL_UnlockMutex(state.setupDownload.mutex);
 
-    if (mode == SetupPlaqueMode::None)
+    if (mode == SetupPlaqueMode::None || minimized)
         return;
 
     if (!ImGui::IsPopupOpen("SetupToolchainModal"))
@@ -2496,6 +2589,12 @@ static void drawSetupPlaqueModal(EditorState& state)
                 ImGui::Spacing();
             }
 
+            if (ImGui::Button(translateText(state, "setup.minimize", "Minimize"), ImVec2(118.0f * dpiScale, 34.0f * dpiScale)))
+            {
+                state.setupDownload.minimized = true;
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::SameLine();
             if (ImGui::Button(translateText(state, "setup.cancel", "Cancel"), ImVec2(118.0f * dpiScale, 34.0f * dpiScale)) ||
                 canEscapeCloseCurrentModal())
             {
@@ -2688,6 +2787,8 @@ static void drawPackUpdateModal(EditorState& state)
         for (const OutdatedLanguageInfo& info : state.modals.outdatedLanguages)
             ImGui::BulletText("languages/%s", info.filename.c_str());
         ImGui::Spacing();
+        ImGui::Checkbox(translateText(state, "pack_update.dont_ask", "Do not suggest updating these files anymore"), &state.modals.packUpdateDontAskAgain);
+        ImGui::Spacing();
         ImGui::Separator();
 
         ImGui::PushStyleColor(ImGuiCol_Button, themeColors.okButton);
@@ -2715,19 +2816,35 @@ static void drawPackUpdateModal(EditorState& state)
             refreshAllBlocksForMode(state);
             markCodeNeedToUpdate(state);
 
-            state.project.suppressDirtyTracking = prevSuppress;
+            state.project.suppressDirtyTracking  = prevSuppress;
             state.modals.outdatedPacks.clear();
             state.modals.outdatedLanguages.clear();
-            state.modals.packUpdateOpen = false;
+            state.modals.packUpdateDontAskAgain = false;
+            state.modals.packUpdateOpen         = false;
             ImGui::CloseCurrentPopup();
         }
         ImGui::PopStyleColor(2);
         ImGui::SameLine();
         if (ImGui::Button(translateText(state, "pack_update.keep", "Keep Mine"), ImVec2(140.0f * dpiScale, 32.0f * dpiScale)))
         {
+            if (state.modals.packUpdateDontAskAgain)
+            {
+                auto addIgnored = [&](const std::string& key) {
+                    auto& ignored = state.settings.ignoredUpdateFiles;
+                    if (std::find(ignored.begin(), ignored.end(), key) == ignored.end())
+                        ignored.push_back(key);
+                };
+                for (const OutdatedPackInfo& info : state.modals.outdatedPacks)
+                    addIgnored("packs/" + info.filename);
+                for (const OutdatedLanguageInfo& info : state.modals.outdatedLanguages)
+                    addIgnored("languages/" + info.filename);
+                saveAppSettings(state);
+            }
+
             state.modals.outdatedPacks.clear();
             state.modals.outdatedLanguages.clear();
-            state.modals.packUpdateOpen = false;
+            state.modals.packUpdateDontAskAgain = false;
+            state.modals.packUpdateOpen         = false;
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
@@ -2789,9 +2906,10 @@ void renderEditorUI(EditorState& state)
     state.textEdit.fieldPopup.pillClickedThisFrame = false;
 
     ImGuiIO& io = ImGui::GetIO();
-    bool anyModalOpen = state.modals.settingsOpen || state.modals.welcomeOpen || state.modals.unsavedOpen ||
-                        state.modals.detailsOpen || state.modals.firstLaunchOpen || state.modals.packUpdateOpen ||
-                        state.modals.missingPackOpen || (state.setupDownload.mode != SetupPlaqueMode::None);
+    bool setupBlocking = (state.setupDownload.mode != SetupPlaqueMode::None && !state.setupDownload.minimized);
+    bool anyModalOpen  = state.modals.settingsOpen || state.modals.welcomeOpen || state.modals.unsavedOpen ||
+                         state.modals.detailsOpen || state.modals.firstLaunchOpen || state.modals.packUpdateOpen ||
+                         state.modals.missingPackOpen || setupBlocking;
     bool popupOpen    = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId);
     bool typingInText = io.WantTextInput || state.textEdit.activeTarget != ActiveTextTarget::None ||
                         state.textEdit.editingBlockId != -1 || state.codePane.focused;
@@ -3078,7 +3196,7 @@ void renderEditorUI(EditorState& state)
         drawWelcomeModal(state);
     else if (state.modals.unsavedOpen)
         drawUnsavedChangesModal(state);
-    else if (state.setupDownload.mode != SetupPlaqueMode::None)
+    else if (setupBlocking)
         drawSetupPlaqueModal(state);
     else if (state.modals.missingPackOpen)
         drawMissingPackModal(state);

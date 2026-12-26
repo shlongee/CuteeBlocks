@@ -22,7 +22,7 @@ struct CutePostProcessSettings
     float bloomIntensity = 0.0f;
     float bloomScatter = 0.80f;
     Color bloomTint = { 255, 255, 255, 255 };
-    bool  bloomHighQuality = true;      // Bicubic 4-tap upsample vs bilinear 1-tap
+    bool  bloomHighQuality = true;      // 5-tap bicubic upsample vs bilinear 1-tap
     bool  selectiveGlowOnly = false;
     float glowLayerStrength = 1.0f;
 
@@ -44,6 +44,9 @@ struct CutePostProcessSettings
     float smhShadowsEnd = 0.30f;
     float smhHighlightsStart = 0.55f;
     float smhHighlightsEnd = 1.0f;
+    float smhShadowsGain = 1.0f;        // Optional HDR lift/gain (> 1.0 brightens)
+    float smhMidtonesGain = 1.0f;
+    float smhHighlightsGain = 1.0f;
 
     // Tonemapping (0 = None, 1 = ACES AP1, 2 = Unity Neutral)
     int tonemapMode = 0;
@@ -67,7 +70,7 @@ struct CutePostProcessSettings
     float flareHaloIntensity = 0.0f;    // Default 0 = off; enable via CuteVfxLensFlareHalo(...)
     float flareHaloRadius = 0.38f;
     float flareHaloThickness = 0.08f;
-    float streaksIntensity = 0.25f;
+    float streaksIntensity = 0.0f;      // Default 0 = off (standalone, decoupled from flareIntensity)
     float streaksLength = 0.25f;
     float streaksThreshold = 0.25f;
     float flareChroma = 0.25f;
@@ -113,10 +116,10 @@ struct CuteVfxUniforms
     int uberExposure = -1, uberContrast = -1, uberSaturation = -1;
     int uberWhiteBalance = -1, uberColorFilter = -1, uberHueShift = -1;
     int uberShadows = -1, uberMidtones = -1, uberHighlights = -1;
-    int uberSmhStrength = -1, uberSmhRange = -1;
+    int uberSmhStrength = -1, uberSmhRange = -1, uberSmhGain = -1;
     int uberTonemap = -1;
     int uberVignetteIntensity = -1, uberVignetteSmoothness = -1, uberVignetteColor = -1, uberVignetteCenter = -1, uberVignetteRound = -1;
-    int uberChroma = -1, uberFlareIntensity = -1, uberStreaksIntensity = -1, uberFlareChroma = -1;
+    int uberChroma = -1, uberFlareIntensity = -1, uberHasFlareTex = -1, uberStreaksIntensity = -1, uberFlareChroma = -1;
     int uberGrain = -1, uberTime = -1;
 };
 static CuteVfxUniforms gUniforms = {};
@@ -133,13 +136,14 @@ static int   gActiveBloomMips = 0;
 static int   gMipBaseWidth = 0;
 static int   gMipBaseHeight = 0;
 static bool  gInsideGlowLayer = false;
+static int   gGlowLayerDepth = 0;
 static float gCurrentGlowPower = 1.0f;
 
 #pragma endregion
 
 #pragma region GLSL Shaders (OpenGL 3.3 Core + WebGL2 ES 3.0)
 
-// 0. Unclamped linear HDR emissive copy shader (preserves values > 1.0 when GlowLayer boosts bloom)
+// 0. Unclamped linear HDR emissive copy shader (un-premultiplies alpha-blended sRGB while keeping additive alpha==0 sparks)
 static const char* kEmissiveCopyFragment = CUTE_GLSL_HEADER R"glsl(
 in vec2 fragTexCoord;
 out vec4 finalColor;
@@ -151,8 +155,19 @@ vec3 srgbToLinear(vec3 c)    { return vec3(srgbToLinear1(c.r), srgbToLinear1(c.g
 
 void main()
 {
-    vec3 raw = max(texture(texture0, fragTexCoord).rgb, vec3(0.0));
-    vec3 linearHdr = min(vec3(65472.0), srgbToLinear(raw) * max(uGlowPower, 0.0));
+    vec4 texel = texture(texture0, fragTexCoord);
+    vec3 linearRgb;
+    if (texel.a > 0.0001)
+    {
+        vec3 straightSrgb = max(texel.rgb / texel.a, vec3(0.0));
+        linearRgb = srgbToLinear(straightSrgb) * texel.a;
+    }
+    else
+    {
+        // Additive particles drawn with RL_ZERO/RL_ONE leave alpha == 0; linearize directly
+        linearRgb = srgbToLinear(max(texel.rgb, vec3(0.0)));
+    }
+    vec3 linearHdr = min(vec3(65472.0), linearRgb * max(uGlowPower, 0.0));
     finalColor = vec4(linearHdr, 0.0);
 }
 )glsl";
@@ -270,7 +285,7 @@ void main()
 }
 )glsl";
 
-// 4. Unity Bloom.shader: FragUpsample with toggleable 4-tap Bicubic High Quality Filtering
+// 4. Unity Bloom.shader: FragUpsample with normalized 5-tap Bicubic High Quality Filtering
 static const char* kUpsampleFragment = CUTE_GLSL_HEADER R"glsl(
 in vec2 fragTexCoord;
 out vec4 finalColor;
@@ -302,12 +317,19 @@ vec3 sampleBicubic(sampler2D tex, vec2 uv, vec2 texelSize)
     vec2 cMin = texelSize * 0.5;
     vec2 cMax = vec2(1.0) - cMin;
 
-    vec3 result = max(texture(tex, clamp(vec2(tc12.x, tc0.y),  cMin, cMax)).rgb, vec3(0.0)) * (w12.x * w0.y)
-                + max(texture(tex, clamp(vec2(tc0.x,  tc12.y), cMin, cMax)).rgb, vec3(0.0)) * (w0.x  * w12.y)
-                + max(texture(tex, clamp(vec2(tc12.x, tc12.y), cMin, cMax)).rgb, vec3(0.0)) * (w12.x * w12.y)
-                + max(texture(tex, clamp(vec2(tc3.x,  tc12.y), cMin, cMax)).rgb, vec3(0.0)) * (w3.x  * w12.y)
-                + max(texture(tex, clamp(vec2(tc12.x, tc3.y),  cMin, cMax)).rgb, vec3(0.0)) * (w12.x * w3.y);
-    return max(result, vec3(0.0));
+    float s0 = w12.x * w0.y;
+    float s1 = w0.x  * w12.y;
+    float s2 = w12.x * w12.y;
+    float s3 = w3.x  * w12.y;
+    float s4 = w12.x * w3.y;
+    float weightSum = max(s0 + s1 + s2 + s3 + s4, 0.0001);
+
+    vec3 result = max(texture(tex, clamp(vec2(tc12.x, tc0.y),  cMin, cMax)).rgb, vec3(0.0)) * s0
+                + max(texture(tex, clamp(vec2(tc0.x,  tc12.y), cMin, cMax)).rgb, vec3(0.0)) * s1
+                + max(texture(tex, clamp(vec2(tc12.x, tc12.y), cMin, cMax)).rgb, vec3(0.0)) * s2
+                + max(texture(tex, clamp(vec2(tc3.x,  tc12.y), cMin, cMax)).rgb, vec3(0.0)) * s3
+                + max(texture(tex, clamp(vec2(tc12.x, tc3.y),  cMin, cMax)).rgb, vec3(0.0)) * s4;
+    return max(result / weightSum, vec3(0.0));
 }
 
 void main()
@@ -504,6 +526,7 @@ uniform vec3  uMidtones;
 uniform vec3  uHighlights;
 uniform float uSmhStr;
 uniform vec4  uSmhRange; // x=shStart, y=shEnd, z=hiStart, w=hiEnd
+uniform vec3  uSmhGain;  // x=shGain, y=midGain, z=hiGain
 uniform int   uTonemap;
 uniform float uVigInt;
 uniform float uVigSmooth;
@@ -512,6 +535,7 @@ uniform vec2  uVigCenter;
 uniform int   uVigRounded;
 uniform float uChroma;
 uniform float uFlareInt;
+uniform int   uHasFlareTex;
 uniform float uStreaksInt;
 uniform float uFlareChroma;
 uniform float uGrain;
@@ -599,51 +623,47 @@ void main()
 {
     vec2 uv = fragTexCoord;
 
-    // 1. Chromatic Aberration (exact Unity 3-sample chord)
-    vec3 color = sampleSrc(uv);
+    // 1. Chromatic Aberration in linear light (exact Unity 3-sample spectral chord)
+    vec3 color = srgbToLinear(sampleSrc(uv));
     if (uChroma > 0.0001)
     {
         float chromaAmt = uChroma * 0.05;
         vec2 coords = 2.0 * uv - 1.0;
         vec2 endUv  = uv - coords * dot(coords, coords) * chromaAmt;
         vec2 delta  = (endUv - uv) / 3.0;
-        color.g = sampleSrc(uv + delta).g;
-        color.b = sampleSrc(uv + delta * 2.0).b;
+        color.g = srgbToLinear(sampleSrc(uv + delta)).g;
+        color.b = srgbToLinear(sampleSrc(uv + delta * 2.0)).b;
     }
 
-    // 2. Convert sRGB scene into linear light
-    color = srgbToLinear(color);
-
-    // 3. Bloom composite (linear space)
+    // 2. Bloom composite (linear space)
     if (uBloomInt > 0.0001)
     {
         vec3 bloom = max(texture(uBloomTex, uv).rgb, vec3(0.0));
         color += bloom * uBloomInt * srgbToLinear(uBloomTint);
     }
 
-    // 4. Screen-Space Lens Flare: mirrored ghosts + halo + anamorphic streaks
-    if (uFlareInt > 0.0001)
-    {
+    // 3. Screen-Space Lens Flare: mirrored ghosts + halo (when enabled)
+    if (uFlareInt > 0.0001 && uHasFlareTex != 0)
         color += max(texture(uFlareTex, uv).rgb, vec3(0.0)) * uFlareInt;
 
-        if (uStreaksInt > 0.0001)
+    // 4. Standalone horizontal anamorphic streaks
+    if (uStreaksInt > 0.0001)
+    {
+        vec3 streak;
+        if (uFlareChroma > 0.0001)
         {
-            vec3 streak;
-            if (uFlareChroma > 0.0001)
-            {
-                vec2 coords = 2.0 * uv - 1.0;
-                vec2 endUv  = uv - coords * dot(coords, coords) * (uFlareChroma * 0.05);
-                vec2 diff   = (endUv - uv) / 3.0;
-                streak.r = max(texture(uStreakTex, clamp(uv, 0.0, 1.0)).r, 0.0);
-                streak.g = max(texture(uStreakTex, clamp(uv + diff, 0.0, 1.0)).g, 0.0);
-                streak.b = max(texture(uStreakTex, clamp(uv + diff * 2.0, 0.0, 1.0)).b, 0.0);
-            }
-            else
-            {
-                streak = max(texture(uStreakTex, uv).rgb, vec3(0.0));
-            }
-            color += streak * (uStreaksInt * uFlareInt);
+            vec2 coords = 2.0 * uv - 1.0;
+            vec2 endUv  = uv - coords * dot(coords, coords) * (uFlareChroma * 0.05);
+            vec2 diff   = (endUv - uv) / 3.0;
+            streak.r = max(texture(uStreakTex, clamp(uv, 0.0, 1.0)).r, 0.0);
+            streak.g = max(texture(uStreakTex, clamp(uv + diff, 0.0, 1.0)).g, 0.0);
+            streak.b = max(texture(uStreakTex, clamp(uv + diff * 2.0, 0.0, 1.0)).b, 0.0);
         }
+        else
+        {
+            streak = max(texture(uStreakTex, uv).rgb, vec3(0.0));
+        }
+        color += streak * uStreaksInt;
     }
 
     // 5. Vignette (before color grading, matching Unity URP UberPost)
@@ -681,16 +701,16 @@ void main()
         color = max((pow(vec3(10.0), (logC - d) / c) - b) / a, vec3(0.0));
     }
 
-    // 8. Linear-space Shadows / Midtones / Highlights with configurable start/end ranges
+    // 8. Linear-space Shadows / Midtones / Highlights with configurable ranges and optional > 1.0 HDR gain
     if (uSmhStr > 0.001)
     {
         float luma = dot(color, vec3(0.2126729, 0.7151522, 0.0721750));
         float shWeight = 1.0 - smoothstep(uSmhRange.x, max(uSmhRange.x + 0.001, uSmhRange.y), luma);
         float hiWeight = smoothstep(uSmhRange.z, max(uSmhRange.z + 0.001, uSmhRange.w), luma);
         float midWeight = max(0.0, 1.0 - shWeight - hiWeight);
-        vec3 sLin = srgbToLinear(uShadows);
-        vec3 mLin = srgbToLinear(uMidtones);
-        vec3 hLin = srgbToLinear(uHighlights);
+        vec3 sLin = srgbToLinear(uShadows) * max(uSmhGain.x, 0.0);
+        vec3 mLin = srgbToLinear(uMidtones) * max(uSmhGain.y, 0.0);
+        vec3 hLin = srgbToLinear(uHighlights) * max(uSmhGain.z, 0.0);
         vec3 graded = color * (sLin * shWeight + mLin * midWeight + hLin * hiWeight);
         color = mix(color, max(graded, vec3(0.0)), uSmhStr);
     }
@@ -748,11 +768,8 @@ static inline void computeWhiteBalanceLmsCoeffs(float temperature, float tint, f
     outCoeffs[2] = 1.08728f  / (S > 0.0001f ? S : 0.0001f);
 }
 
-static inline void CuteVfxCleanup()
+static inline void CuteVfxUnloadShaders()
 {
-    if (!gVfxInitialized)
-        return;
-
     auto unload = [](Shader& shader) {
         if (shader.id) { UnloadShader(shader); shader = {}; }
     };
@@ -766,6 +783,11 @@ static inline void CuteVfxCleanup()
     unload(gShaderStreakUp);
     unload(gShaderFlareGhost);
     unload(gShaderUberPost);
+}
+
+static inline void CuteVfxCleanup()
+{
+    CuteVfxUnloadShaders();
 
     for (int i = 0; i < kMaxBloomMips; i++)
     {
@@ -784,6 +806,8 @@ static inline void CuteVfxCleanup()
     gActiveBloomMips   = 0;
     gMipBaseWidth      = 0;
     gMipBaseHeight     = 0;
+    gInsideGlowLayer   = false;
+    gGlowLayerDepth    = 0;
     gVfxInitialized    = false;
     gCutePostProcessFn = nullptr;
     gCuteVfxCleanupFn  = nullptr;
@@ -873,11 +897,11 @@ static inline void CuteRenderVfxComposite(RenderTexture2D sceneSource, RenderTex
     int sourceHeight = sceneSource.texture.height;
     CuteEnsureMipChain(sourceWidth, sourceHeight);
 
-    bool needBloom   = (gPostProcess.bloomIntensity > 0.0001f || gPostProcess.flareIntensity > 0.0001f);
-    bool needStreaks = (gPostProcess.flareIntensity > 0.0001f && gPostProcess.streaksIntensity > 0.0001f);
+    bool needStreaks = (gPostProcess.streaksIntensity > 0.0001f);
     bool needGhosts  = (gPostProcess.flareIntensity > 0.0001f) &&
                        ((gPostProcess.flareGhosts > 0 && gPostProcess.flareGhostIntensity > 0.0001f) ||
                         gPostProcess.flareHaloIntensity > 0.0001f);
+    bool needBloom   = (gPostProcess.bloomIntensity > 0.0001f || needStreaks || needGhosts);
 
     RenderTexture2D finalBloom = gBloomDown[0];
     if (needBloom)
@@ -1008,12 +1032,6 @@ static inline void CuteRenderVfxComposite(RenderTexture2D sceneSource, RenderTex
         EndShaderMode();
         EndTextureMode();
     }
-    else
-    {
-        BeginTextureMode(gFlareTarget);
-        ClearBackground(BLACK);
-        EndTextureMode();
-    }
 
     float srcTexelSize[2]   = { 1.0f / float(sourceWidth), 1.0f / float(sourceHeight) };
     float bloomTint[3]      = { gPostProcess.bloomTint.r / 255.0f, gPostProcess.bloomTint.g / 255.0f, gPostProcess.bloomTint.b / 255.0f };
@@ -1024,10 +1042,13 @@ static inline void CuteRenderVfxComposite(RenderTexture2D sceneSource, RenderTex
     float vignetteColor[3]  = { gPostProcess.vignetteColor.r / 255.0f, gPostProcess.vignetteColor.g / 255.0f, gPostProcess.vignetteColor.b / 255.0f };
     float vignetteCenter[2] = { gPostProcess.vignetteCenterX, gPostProcess.vignetteCenterY };
     float smhRange[4]       = { gPostProcess.smhShadowsStart, gPostProcess.smhShadowsEnd, gPostProcess.smhHighlightsStart, gPostProcess.smhHighlightsEnd };
+    float smhGain[3]        = { gPostProcess.smhShadowsGain, gPostProcess.smhMidtonesGain, gPostProcess.smhHighlightsGain };
     int   roundedFlag       = gPostProcess.vignetteRounded ? 1 : 0;
+    int   hasFlareFlag      = needGhosts ? 1 : 0;
     float whiteBalance[3]   = { 1.0f, 1.0f, 1.0f };
     computeWhiteBalanceLmsCoeffs(gPostProcess.temperature, gPostProcess.tint, whiteBalance);
-    float timeSeconds = float(GetTime());
+    // Wrap time to prevent FP32 sin() precision stripes in Film Grain during long play sessions
+    float timeSeconds = float(std::fmod(GetTime(), 100.0));
 
     SetShaderValue(gShaderUberPost, gUniforms.uberSrcTexelSize, srcTexelSize, SHADER_UNIFORM_VEC2);
     SetShaderValue(gShaderUberPost, gUniforms.uberBloomIntensity, &gPostProcess.bloomIntensity, SHADER_UNIFORM_FLOAT);
@@ -1043,6 +1064,7 @@ static inline void CuteRenderVfxComposite(RenderTexture2D sceneSource, RenderTex
     SetShaderValue(gShaderUberPost, gUniforms.uberHighlights, highColor, SHADER_UNIFORM_VEC3);
     SetShaderValue(gShaderUberPost, gUniforms.uberSmhStrength, &gPostProcess.smhStrength, SHADER_UNIFORM_FLOAT);
     SetShaderValue(gShaderUberPost, gUniforms.uberSmhRange, smhRange, SHADER_UNIFORM_VEC4);
+    SetShaderValue(gShaderUberPost, gUniforms.uberSmhGain, smhGain, SHADER_UNIFORM_VEC3);
     SetShaderValue(gShaderUberPost, gUniforms.uberTonemap, &gPostProcess.tonemapMode, SHADER_UNIFORM_INT);
     SetShaderValue(gShaderUberPost, gUniforms.uberVignetteIntensity, &gPostProcess.vignetteIntensity, SHADER_UNIFORM_FLOAT);
     SetShaderValue(gShaderUberPost, gUniforms.uberVignetteSmoothness, &gPostProcess.vignetteSmoothness, SHADER_UNIFORM_FLOAT);
@@ -1051,6 +1073,7 @@ static inline void CuteRenderVfxComposite(RenderTexture2D sceneSource, RenderTex
     SetShaderValue(gShaderUberPost, gUniforms.uberVignetteRound, &roundedFlag, SHADER_UNIFORM_INT);
     SetShaderValue(gShaderUberPost, gUniforms.uberChroma, &gPostProcess.chromaticIntensity, SHADER_UNIFORM_FLOAT);
     SetShaderValue(gShaderUberPost, gUniforms.uberFlareIntensity, &gPostProcess.flareIntensity, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(gShaderUberPost, gUniforms.uberHasFlareTex, &hasFlareFlag, SHADER_UNIFORM_INT);
     SetShaderValue(gShaderUberPost, gUniforms.uberStreaksIntensity, &gPostProcess.streaksIntensity, SHADER_UNIFORM_FLOAT);
     SetShaderValue(gShaderUberPost, gUniforms.uberFlareChroma, &gPostProcess.flareChroma, SHADER_UNIFORM_FLOAT);
     SetShaderValue(gShaderUberPost, gUniforms.uberGrain, &gPostProcess.grainIntensity, SHADER_UNIFORM_FLOAT);
@@ -1061,7 +1084,8 @@ static inline void CuteRenderVfxComposite(RenderTexture2D sceneSource, RenderTex
     BeginShaderMode(gShaderUberPost);
     SetShaderValueTexture(gShaderUberPost, gUniforms.uberBloomTex, finalBloom.texture);
     SetShaderValueTexture(gShaderUberPost, gUniforms.uberStreakTex, finalStreak.texture);
-    SetShaderValueTexture(gShaderUberPost, gUniforms.uberFlareTex, gFlareTarget.texture);
+    if (needGhosts)
+        SetShaderValueTexture(gShaderUberPost, gUniforms.uberFlareTex, gFlareTarget.texture);
     DrawTexturePro(sceneSource.texture, Rectangle{ 0.0f, 0.0f, float(sourceWidth), -float(sourceHeight) }, destination, Vector2{ 0.0f, 0.0f }, 0.0f, WHITE);
     EndShaderMode();
     EndDrawing();
@@ -1082,6 +1106,15 @@ static inline void CuteEnsureVfxReady()
     gShaderStreakUp        = LoadShaderFromMemory(nullptr, kStreakUpFragment);
     gShaderFlareGhost      = LoadShaderFromMemory(nullptr, kFlareGhostFragment);
     gShaderUberPost        = LoadShaderFromMemory(nullptr, kUberPostFragment);
+
+    if (!gShaderEmissiveCopy.id || !gShaderPrefilter.id || !gShaderBlurHorizontal.id ||
+        !gShaderBlurVertical.id || !gShaderUpsample.id || !gShaderStreakPrefilter.id ||
+        !gShaderStreakDown.id || !gShaderStreakUp.id || !gShaderFlareGhost.id || !gShaderUberPost.id)
+    {
+        TraceLog(LOG_ERROR, "CuteeBlocks VFX: One or more post-processing shaders failed to compile; disabling VFX pass.");
+        CuteVfxUnloadShaders();
+        return;
+    }
 
     gUniforms.emissiveGlowPower      = GetShaderLocation(gShaderEmissiveCopy, "uGlowPower");
 
@@ -1135,6 +1168,7 @@ static inline void CuteEnsureVfxReady()
     gUniforms.uberHighlights         = GetShaderLocation(gShaderUberPost, "uHighlights");
     gUniforms.uberSmhStrength        = GetShaderLocation(gShaderUberPost, "uSmhStr");
     gUniforms.uberSmhRange           = GetShaderLocation(gShaderUberPost, "uSmhRange");
+    gUniforms.uberSmhGain            = GetShaderLocation(gShaderUberPost, "uSmhGain");
     gUniforms.uberTonemap            = GetShaderLocation(gShaderUberPost, "uTonemap");
     gUniforms.uberVignetteIntensity  = GetShaderLocation(gShaderUberPost, "uVigInt");
     gUniforms.uberVignetteSmoothness = GetShaderLocation(gShaderUberPost, "uVigSmooth");
@@ -1143,6 +1177,7 @@ static inline void CuteEnsureVfxReady()
     gUniforms.uberVignetteRound      = GetShaderLocation(gShaderUberPost, "uVigRounded");
     gUniforms.uberChroma             = GetShaderLocation(gShaderUberPost, "uChroma");
     gUniforms.uberFlareIntensity     = GetShaderLocation(gShaderUberPost, "uFlareInt");
+    gUniforms.uberHasFlareTex        = GetShaderLocation(gShaderUberPost, "uHasFlareTex");
     gUniforms.uberStreaksIntensity   = GetShaderLocation(gShaderUberPost, "uStreaksInt");
     gUniforms.uberFlareChroma        = GetShaderLocation(gShaderUberPost, "uFlareChroma");
     gUniforms.uberGrain              = GetShaderLocation(gShaderUberPost, "uGrain");
@@ -1156,8 +1191,15 @@ static inline void CuteEnsureVfxReady()
 static inline void CuteBeginGlowLayer(float intensity)
 {
     CuteEnsureVfxReady();
-    if (!gCuteCanvas.active || gInsideGlowLayer)
+    if (!gVfxInitialized || !gCuteCanvas.active)
         return;
+
+    if (gGlowLayerDepth > 0)
+    {
+        // Keep nested GlowLayer blocks inside the outer layer instead of ending it prematurely
+        gGlowLayerDepth++;
+        return;
+    }
 
     int width  = gCuteCanvas.width;
     int height = gCuteCanvas.height;
@@ -1175,12 +1217,17 @@ static inline void CuteBeginGlowLayer(float intensity)
     BeginTextureMode(gGlowLayerTemp);
     ClearBackground(BLANK);
     gCurrentGlowPower = (intensity > 0.0f) ? intensity : 0.0f;
+    gGlowLayerDepth   = 1;
     gInsideGlowLayer  = true;
 }
 
 static inline void CuteEndGlowLayer()
 {
-    if (!gInsideGlowLayer)
+    if (gGlowLayerDepth <= 0)
+        return;
+
+    gGlowLayerDepth--;
+    if (gGlowLayerDepth > 0)
         return;
 
     gInsideGlowLayer = false;
@@ -1250,6 +1297,13 @@ static inline void CuteVfxSmhRange(float shadowsStart, float shadowsEnd, float h
     gPostProcess.smhShadowsEnd      = shadowsEnd;
     gPostProcess.smhHighlightsStart = highlightsStart;
     gPostProcess.smhHighlightsEnd   = highlightsEnd;
+}
+static inline void CuteVfxSmhGain(float shadowsGain, float midtonesGain, float highlightsGain)
+{
+    CuteEnsureVfxReady();
+    gPostProcess.smhShadowsGain    = std::max(0.0f, shadowsGain);
+    gPostProcess.smhMidtonesGain   = std::max(0.0f, midtonesGain);
+    gPostProcess.smhHighlightsGain = std::max(0.0f, highlightsGain);
 }
 static inline void CuteVfxTonemap(int mode)                                        { CuteEnsureVfxReady(); gPostProcess.tonemapMode = mode; }
 static inline void CuteVfxVignette(float intensity, float smoothness, Color color) { CuteEnsureVfxReady(); gPostProcess.vignetteIntensity = intensity; gPostProcess.vignetteSmoothness = smoothness; gPostProcess.vignetteColor = color; }
@@ -1409,7 +1463,7 @@ static inline void CuteEmitParticles(float posX, float posY, int count, float li
         float degrees = gParticleConfig.directionDegrees + (float(GetRandomValue(-1000, 1000)) / 1000.0f) * gParticleConfig.spreadDegrees * 0.5f;
         float radians = degrees * 0.0174533f;
         float speed   = gParticleConfig.speedMin + (float(GetRandomValue(0, 1000)) / 1000.0f) * (gParticleConfig.speedMax - gParticleConfig.speedMin);
-        float pLife   = safeLife * (float(GetRandomValue(75, 120)) / 100.0f);
+        float pLife   = safeLife * (float(GetRandomValue(75, 120)) / 1000.0f * 10.0f);
         gParticles[i] = CuteParticle{
             { posX, posY },
             { std::cos(radians) * speed, std::sin(radians) * speed },

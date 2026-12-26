@@ -396,6 +396,7 @@ struct SettingsState
     bool                      firstLaunchDone = false;
     bool                      tutorialCompleted = false;
     std::string               lastProjectPath;
+    std::vector<std::string>  ignoredUpdateFiles;
 
     bool        hasSavedWindow = false;
     ImVec2      windowPosition{};
@@ -461,6 +462,7 @@ struct ModalState
     std::vector<OutdatedPackInfo>     outdatedPacks;
     std::vector<OutdatedLanguageInfo> outdatedLanguages;
     std::vector<std::string>          missingTemplateIds;
+    bool                              packUpdateDontAskAgain = false;
 };
 
 #pragma endregion

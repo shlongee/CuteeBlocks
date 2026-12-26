@@ -673,6 +673,7 @@ void triggerBuildAndRun(EditorState& state)
         state.setupDownload.folderExists    = status.folderExists;
         state.setupDownload.finishedSuccess = false;
         state.setupDownload.errorMessage.clear();
+        state.setupDownload.minimized = false;
         state.setupDownload.mode = SetupPlaqueMode::ConfirmDownload;
         SDL_UnlockMutex(state.setupDownload.mutex);
         return;

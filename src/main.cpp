@@ -215,9 +215,10 @@ static void ensureWindowVisibleOnUsableBounds(SDL_Window* window)
 
 static bool isAnyModalOpen(const EditorState& state)
 {
+    bool setupBlocking = (state.setupDownload.mode != SetupPlaqueMode::None && !state.setupDownload.minimized);
     return state.modals.firstLaunchOpen || state.modals.welcomeOpen || state.modals.unsavedOpen ||
            state.modals.settingsOpen || state.modals.detailsOpen || state.modals.packUpdateOpen ||
-           state.modals.missingPackOpen || (state.setupDownload.mode != SetupPlaqueMode::None);
+           state.modals.missingPackOpen || setupBlocking;
 }
 
 static SDL_HitTestResult SDLCALL cuteWindowHitTest(SDL_Window* window, const SDL_Point* area, void* userData)
@@ -520,8 +521,22 @@ SDL_AppResult SDL_AppInit(void** appState, int argc, char* argv[])
         app->state.status.isError = true;
     }
 
+    auto isIgnoredUpdate = [&](const std::string& key) {
+        const auto& ignored = app->state.settings.ignoredUpdateFiles;
+        return std::find(ignored.begin(), ignored.end(), key) != ignored.end();
+    };
+    std::erase_if(app->state.modals.outdatedPacks, [&](const OutdatedPackInfo& info) {
+        return isIgnoredUpdate("packs/" + info.filename);
+    });
+    std::erase_if(app->state.modals.outdatedLanguages, [&](const OutdatedLanguageInfo& info) {
+        return isIgnoredUpdate("languages/" + info.filename);
+    });
+
     if (!app->state.modals.outdatedPacks.empty() || !app->state.modals.outdatedLanguages.empty())
-        app->state.modals.packUpdateOpen = true;
+    {
+        app->state.modals.packUpdateDontAskAgain = false;
+        app->state.modals.packUpdateOpen         = true;
+    }
 
     if (!app->state.settings.firstLaunchDone)
     {

@@ -60,6 +60,7 @@ struct SetupDownloadState
     SDL_Mutex*                        mutex = nullptr;
     SDL_Thread*                       workerThread = nullptr;
     SetupPlaqueMode                   mode = SetupPlaqueMode::None;
+    bool                              minimized = false;
     bool                              needCompiler = false;
     std::vector<SdkSpec>              missingSdks;
     bool                              folderExists = false;

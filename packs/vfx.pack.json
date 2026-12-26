@@ -309,7 +309,7 @@
           "valueType": "bool"
         }
       ],
-      "info": "Matches Unity URP High Quality Filtering (4-tap bicubic upsample). Turn false for extra speed on weaker mobile GPUs."
+      "info": "Matches Unity URP High Quality Filtering (5-tap bicubic upsample). Turn false for extra speed on weaker mobile GPUs."
     },
     {
       "id": "vfx.selective_glow",
@@ -523,6 +523,38 @@
         }
       ],
       "info": "Sets exact luminance transition boundaries matching Unity URP ShadowsMidtonesHighlights."
+    },
+    {
+      "id": "vfx.smh_gain",
+      "category": "Post-Processing",
+      "kind": "statement",
+      "easyHidden": true,
+      "order": 34,
+      "color": "#9A32CC",
+      "codeFormat": "VfxSmhGain({}, {}, {});",
+      "cppFormat": "CuteVfxSmhGain({}, {}, {});",
+      "defaultArguments": [ "1.0f", "1.0f", "1.0f" ],
+      "fields": [
+        {
+          "kind": "number",
+          "label": "Shadows Gain",
+          "valueType": "number",
+          "numericKind": "float"
+        },
+        {
+          "kind": "number",
+          "label": "Midtones Gain",
+          "valueType": "number",
+          "numericKind": "float"
+        },
+        {
+          "kind": "number",
+          "label": "Highlights Gain",
+          "valueType": "number",
+          "numericKind": "float"
+        }
+      ],
+      "info": "Optional HDR brightness multipliers (> 1.0 lifts/brightens) for Shadows, Midtones, and Highlights."
     },
     {
       "id": "vfx.tonemap",

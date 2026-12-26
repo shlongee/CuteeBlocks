@@ -924,13 +924,15 @@ void cancelToolchainDownload(SetupDownloadState& download)
     {
         MutexGuard lock(download.mutex);
         download.mode            = SetupPlaqueMode::None;
+        download.minimized       = false;
         download.finishedSuccess = false;
         download.items.clear();
         download.errorMessage.clear();
     }
     else
     {
-        download.mode = SetupPlaqueMode::None;
+        download.mode      = SetupPlaqueMode::None;
+        download.minimized = false;
     }
 }
 
@@ -962,16 +964,20 @@ bool pollToolchainDownload(SetupDownloadState& download)
         if (finishedSuccess)
         {
             download.mode            = SetupPlaqueMode::None;
+            download.minimized       = false;
             download.finishedSuccess = false;
         }
         else if (wasCancelled)
         {
             download.mode            = SetupPlaqueMode::None;
+            download.minimized       = false;
             download.cancelRequested = false;
         }
         else if (hasError)
         {
-            download.mode = SetupPlaqueMode::Error;
+            // Automatically restore a minimized download plaque so the error and Retry button are immediately visible
+            download.mode      = SetupPlaqueMode::Error;
+            download.minimized = false;
         }
         return finishedSuccess;
     }
