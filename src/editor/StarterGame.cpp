@@ -421,13 +421,13 @@ void spawnStarterBlocks(EditorState& state)
         makeBlock(state, "raylib.global_color", xTop, 0, { cSunRay,      "WHITE" }),
         makeBlock(state, "raylib.global_color", xTop, 0, { cSand,        "Color{ 238, 206, 148, 255 }" }),
         makeBlock(state, "raylib.global_color", xTop, 0, { cSandDark,    "Color{ 212, 176, 118, 255 }" }),
-        makeBlock(state, "raylib.global_color", xTop, 0, { cKelp,        "Color{ 44, 178, 128, 255 }" }),
-        makeBlock(state, "raylib.global_color", xTop, 0, { cCoral,       "Color{ 255, 130, 152, 255 }" }),
+        makeBlock(state, "raylib.global_color", xTop, 0, { cKelp,        "GREEN" }),
+        makeBlock(state, "raylib.global_color", xTop, 0, { cCoral,       "PURPLE" }),
         makeBlock(state, "raylib.global_color", xTop, 0, { cBubble,      "WHITE" }),
-        makeBlock(state, "raylib.global_color", xTop, 0, { cFishNemo,    "Color{ 255, 158, 62, 255 }" }),
-        makeBlock(state, "raylib.global_color", xTop, 0, { cFishGold,    "Color{ 255, 232, 82, 255 }" }),
-        makeBlock(state, "raylib.global_color", xTop, 0, { cFishBlurple, "Color{ 88, 148, 255, 255 }" }),
-        makeBlock(state, "raylib.global_color", xTop, 0, { cFishPink,    "Color{ 255, 132, 206, 255 }" }),
+        makeBlock(state, "raylib.global_color", xTop, 0, { cFishNemo,    "ORANGE" }),
+        makeBlock(state, "raylib.global_color", xTop, 0, { cFishGold,    "YELLOW" }),
+        makeBlock(state, "raylib.global_color", xTop, 0, { cFishBlurple, "SKYBLUE" }),
+        makeBlock(state, "raylib.global_color", xTop, 0, { cFishPink,    "PINK" }),
         makeBlock(state, "raylib.global_color", xTop, 0, { cFishEye,     "Color{ 18, 26, 48, 255 }" }),
         makeBlock(state, "raylib.global_color", xTop, 0, { cCard,        "Color{ 8, 34, 72, 195 }" }),
         makeBlock(state, "raylib.global_color", xTop, 0, { cTxtTitle,    "Color{ 255, 234, 145, 255 }" }),
@@ -489,9 +489,9 @@ void spawnStarterBlocks(EditorState& state)
     connectSlot(state, bIfTimeUp, 0, makeBlock(state, "cpp.val_compare_ord", 0, 0, { vTimer, "<=", "0.0f" }));
     connectInsideBranch(state, bIfTimeUp, 0, {
         makeBlock(state, "cpp.compound_assign", 0, 0, { vState, "=", stOver }),
-        makeBlock(state, "vfx.emit_particles", 0, 0, { "960.0f", "420.0f", "48", "1.25f" }),
-        makeBlock(state, "vfx.emit_particles", 0, 0, { "640.0f", "360.0f", "28", "1.15f" }),
-        makeBlock(state, "vfx.emit_particles", 0, 0, { "1280.0f", "360.0f", "28", "1.15f" })
+        makeBlock(state, "vfx.emit_particles", 0, 0, { "960.0f", "420.0f", "6", "1.25f" }),
+        makeBlock(state, "vfx.emit_particles", 0, 0, { "640.0f", "360.0f", "3", "1.15f" }),
+        makeBlock(state, "vfx.emit_particles", 0, 0, { "1280.0f", "360.0f", "3", "1.15f" })
     });
 
     int bRevFish = makeBlock(state, "cpp.list_reverse_for", 0, 0, { vFishes });
@@ -502,7 +502,7 @@ void spawnStarterBlocks(EditorState& state)
     connectSlot(state, bIfCatch, 0, bCollide);
 
     int bCatchPitch = makeBlock(state, "cpp.var_typed", 0, 0, { "float", "catchPitch", "1.0f" });
-    connectSlot(state, bCatchPitch, 2, makeBlock(state, "cpp.val_custom_expr", 0, 0, { "1.0f + float(GetRandomValue(-10, 10)) / 100.0f" }));
+    connectSlot(state, bCatchPitch, 2, makeBlock(state, "cpp.val_custom_expr", 0, 0, { "1.0f + float(GetRandomValue(50, 60)) / 100.0f" }));
 
     int bCatchRoll = makeBlock(state, "cpp.var_typed", 0, 0, { "int", "catchPick", "1" });
     connectSlot(state, bCatchRoll, 2, makeBlock(state, "raylib.val_random", 0, 0, { "1", "3" }));
@@ -527,8 +527,7 @@ void spawnStarterBlocks(EditorState& state)
 
     connectInsideBranch(state, bIfCatch, 0, {
         bCatchPitch, bCatchRoll, bPlayCatch,
-        makeBlock(state, "vfx.emit_particles", 0, 0, { vFishes + "[i].x", vFishes + "[i].y", "26", "0.70f" }),
-        makeBlock(state, "vfx.screen_shake", 0, 0, { "7.0f" }),
+        makeBlock(state, "vfx.emit_particles", 0, 0, { vFishes + "[i].x", vFishes + "[i].y", "6", "0.70f" }),
         makeBlock(state, "cpp.compound_assign", 0, 0, { vScore, "+=", "1" }),
         makeBlock(state, "cpp.list_remove_at", 0, 0, { vFishes, vFishes, "i" }),
         makeBlock(state, "cpp.call_func", 0, 0, { fSpawnFish, "" })
@@ -621,7 +620,7 @@ void spawnStarterBlocks(EditorState& state)
         makeBlock(state, "raylib.load_sound", 0, 0, { "catch1", "assets/catch_1.wav" }),
         makeBlock(state, "raylib.load_sound", 0, 0, { "catch2", "assets/catch_2.wav" }),
         makeBlock(state, "raylib.load_sound", 0, 0, { "catch3", "assets/catch_3.wav" }),
-        makeBlock(state, "vfx.bloom", 0, 0, { "0.65f", "0.42f", "0.70f" }),
+        makeBlock(state, "vfx.bloom", 0, 0, { "0.65f", "0.69f", "0.70f" }),
         makeBlock(state, "vfx.selective_glow", 0, 0, { "false", "1.0f" }),
         makeBlock(state, "vfx.color_adjust", 0, 0, { "0.0f", "1.08f", "1.26f", "0.0f" }),
         makeBlock(state, "vfx.smh", 0, 0, { "Color{ 185, 215, 255, 255 }", "WHITE", "Color{ 255, 246, 214, 255 }", "0.22f" }),
@@ -629,7 +628,7 @@ void spawnStarterBlocks(EditorState& state)
         makeBlock(state, "vfx.vignette", 0, 0, { "0.24f", "0.75f", cWaterBot }),
         makeBlock(state, "vfx.film_grain", 0, 0, { "0.08f" }),
         makeBlock(state, "vfx.part_motion", 0, 0, { "-90.0f", "360.0f", "140.0f", "460.0f", "160.0f", "0.93f" }),
-        makeBlock(state, "vfx.part_style", 0, 0, { "18.0f", "2.0f", cTxtGold, "Color{ 255, 200, 64, 0 }", "3", "BLEND_ADDITIVE" }),
+        makeBlock(state, "vfx.part_style", 0, 0, { "18.0f", "2.0f", "YELLOW", "Color{ 253, 249, 0, 0 }", "3", "BLEND_ADDITIVE" }),
         bPopBub, bPopFish, bWhile,
         makeBlock(state, "raylib.unload_sound", 0, 0, { "catch1" }),
         makeBlock(state, "raylib.unload_sound", 0, 0, { "catch2" }),

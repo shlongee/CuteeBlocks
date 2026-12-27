@@ -616,7 +616,7 @@ void applyCompilerErrorMarkers(EditorState& state, const std::string& fullLog)
         ImU32 markerColor         = vec4ToU32(withAlpha(baseColor, 0.50f));
         std::size_t glyphLength   = countUtf8Codepoints(state.codeCache.displayLines[zeroBasedLine]);
 
-        state.codePane.editor.AddMarker(zeroBasedLine, markerColor, markerColor, message, "");
+        state.codePane.editor.AddMarker(zeroBasedLine, markerColor, 0, message, "");
         if (glyphLength > 0)
         {
             state.codePane.editor.AddSquiggle(
@@ -642,14 +642,36 @@ void applyCompilerErrorMarkers(EditorState& state, const std::string& fullLog)
     }
 }
 
+static ImU32 makeReadableLineColor(const SDL_Color& raw, bool baseIsLight)
+{
+    ImVec4 col(raw.r / 255.0f, raw.g / 255.0f, raw.b / 255.0f, 1.0f);
+    float luma = 0.2126f * col.x + 0.7152f * col.y + 0.0722f * col.z;
+
+    if (!baseIsLight && luma < 0.48f)
+    {
+        // Gently brighten darker block hues so text stays crisp on dark code backgrounds
+        float lift = std::min(0.45f, 0.52f - luma);
+        col.x = std::min(1.0f, col.x + (1.0f - col.x) * lift);
+        col.y = std::min(1.0f, col.y + (1.0f - col.y) * lift);
+        col.z = std::min(1.0f, col.z + (1.0f - col.z) * lift);
+    }
+    else if (baseIsLight && luma > 0.58f)
+    {
+        // Gently deepen bright block hues so text stays readable on light backgrounds
+        float darken = std::min(0.45f, luma - 0.45f);
+        col.x *= (1.0f - darken);
+        col.y *= (1.0f - darken);
+        col.z *= (1.0f - darken);
+    }
+    return vec4ToU32(col);
+}
+
 void applyCodePaneBlockHighlights(EditorState& state)
 {
     if (!state.codePane.initialized)
         return;
 
-    state.codePane.editor.ClearSquiggles(1);
-    float tintAlpha = state.theme.baseIsLight ? 0.14f : 0.18f;
-
+    state.codePane.editor.ClearLineTextColors();
     std::size_t lineCount = std::min(state.codeCache.displayLines.size(), state.codeCache.lineBlockIds.size());
     for (std::size_t lineIndex = 0; lineIndex < lineCount; lineIndex++)
     {
@@ -658,19 +680,7 @@ void applyCodePaneBlockHighlights(EditorState& state)
         if (!block)
             continue;
 
-        std::size_t glyphLength = countUtf8Codepoints(state.codeCache.displayLines[lineIndex]);
-        if (glyphLength == 0)
-            continue;
-
-        ImVec4 blockColor(block->color.r / 255.0f, block->color.g / 255.0f, block->color.b / 255.0f, tintAlpha);
-        state.codePane.editor.AddSquiggle(
-            TextEditor::DocPos(lineIndex, 0),
-            TextEditor::DocPos(lineIndex, glyphLength),
-            1,
-            vec4ToU32(blockColor),
-            "",
-            TextEditor::SquiggleStyle::background
-        );
+        state.codePane.editor.SetLineTextColor(lineIndex, makeReadableLineColor(block->color, state.theme.baseIsLight));
     }
 }
 

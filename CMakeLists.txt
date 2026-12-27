@@ -91,16 +91,7 @@ FetchContent_Declare(
     GIT_PROGRESS   TRUE
 )
 
-# TODO: Pin GIT_TAG to the exact verified commit SHA from your local build/_deps/imgui_colortextedit-src checkout
-FetchContent_Declare(
-    imgui_colortextedit
-    GIT_REPOSITORY https://github.com/goossens/ImGuiColorTextEdit.git
-    GIT_TAG        master
-    GIT_SHALLOW    TRUE
-    GIT_PROGRESS   TRUE
-)
-
-FetchContent_MakeAvailable(SDL3 nlohmann_json imgui imgui_colortextedit)
+FetchContent_MakeAvailable(SDL3 nlohmann_json imgui)
 
 add_library(imgui STATIC
     "${imgui_SOURCE_DIR}/imgui.cpp"
@@ -122,10 +113,10 @@ if (EMSCRIPTEN)
 endif()
 
 add_library(imgui_colortextedit STATIC
-    "${imgui_colortextedit_SOURCE_DIR}/TextEditor.cpp"
-    "${imgui_colortextedit_SOURCE_DIR}/TextEditor.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/imgui_colortextedit/TextEditor.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/imgui_colortextedit/TextEditor.h"
 )
-target_include_directories(imgui_colortextedit PUBLIC "${imgui_colortextedit_SOURCE_DIR}")
+target_include_directories(imgui_colortextedit PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/third_party/imgui_colortextedit")
 target_link_libraries(imgui_colortextedit PUBLIC imgui)
 set_target_properties(imgui_colortextedit PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 
