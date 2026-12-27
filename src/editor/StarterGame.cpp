@@ -14,6 +14,9 @@
 
 namespace filesystem = std::filesystem;
 
+static const char* kStarterAssetsZipUrl =
+    "https://github.com/shlongee/CuteeBlocks/releases/download/assets-v1/starter_assets.zip";
+
 extern const unsigned char kStarterKitty0Png[];
 extern const std::size_t   kStarterKitty0PngSize;
 
@@ -29,14 +32,8 @@ extern const std::size_t   kStarterFrog2PngSize;
 extern const unsigned char kStarterFrog3Png[];
 extern const std::size_t   kStarterFrog3PngSize;
 
-extern const unsigned char kNoodleFontTtf[];
-extern const std::size_t   kNoodleFontTtfSize;
-extern const unsigned char kNoodleBgMusicMp3[];
-extern const std::size_t   kNoodleBgMusicMp3Size;
 extern const unsigned char kNoodleJumpWav[];
 extern const std::size_t   kNoodleJumpWavSize;
-extern const unsigned char kNoodleBouncyJumpWav[];
-extern const std::size_t   kNoodleBouncyJumpWavSize;
 
 extern const unsigned char kUiFontTtf[];
 extern const std::size_t   kUiFontTtfSize;
@@ -56,23 +53,22 @@ static void writeEmbeddedAssetIfNeeded(const filesystem::path& outputPath, const
 
 void ensureStarterAssetsExtracted()
 {
+    if (isDiskWritesDeferred())
+        return;
     filesystem::path assetsDir = findAppRootDir() / "Your Project" / "assets";
     std::error_code errorCode;
     filesystem::create_directories(assetsDir, errorCode);
     if (errorCode)
         return;
 
-    writeEmbeddedAssetIfNeeded(assetsDir / "kitty_0.png", kStarterKitty0Png, kStarterKitty0PngSize);
-    writeEmbeddedAssetIfNeeded(assetsDir / "kitty_1.png", kStarterKitty1Png, kStarterKitty1PngSize);
-    writeEmbeddedAssetIfNeeded(assetsDir / "font.ttf",    kUiFontTtf,        kUiFontTtfSize);
-    writeEmbeddedAssetIfNeeded(assetsDir / "Frog_0.png",  kStarterFrog0Png,  kStarterFrog0PngSize);
-    writeEmbeddedAssetIfNeeded(assetsDir / "Frog_1.png",  kStarterFrog1Png,  kStarterFrog1PngSize);
-    writeEmbeddedAssetIfNeeded(assetsDir / "Frog_2.png",  kStarterFrog2Png,  kStarterFrog2PngSize);
-    writeEmbeddedAssetIfNeeded(assetsDir / "Frog_3.png",  kStarterFrog3Png,  kStarterFrog3PngSize);
-    writeEmbeddedAssetIfNeeded(assetsDir / "Micro5-Regular.ttf", kNoodleFontTtf, kNoodleFontTtfSize);
-    writeEmbeddedAssetIfNeeded(assetsDir / "NoodleJump_bgMusic.mp3", kNoodleBgMusicMp3, kNoodleBgMusicMp3Size);
-    writeEmbeddedAssetIfNeeded(assetsDir / "jump.wav", kNoodleJumpWav, kNoodleJumpWavSize);
-    writeEmbeddedAssetIfNeeded(assetsDir / "bouncy_jump.wav", kNoodleBouncyJumpWav, kNoodleBouncyJumpWavSize);
+    writeEmbeddedAssetIfNeeded(assetsDir / "kitty_0.png",      kStarterKitty0Png, kStarterKitty0PngSize);
+    writeEmbeddedAssetIfNeeded(assetsDir / "kitty_1.png",      kStarterKitty1Png, kStarterKitty1PngSize);
+    writeEmbeddedAssetIfNeeded(assetsDir / "Rubik-Medium.ttf", kUiFontTtf,        kUiFontTtfSize);
+    writeEmbeddedAssetIfNeeded(assetsDir / "Frog_0.png",       kStarterFrog0Png,  kStarterFrog0PngSize);
+    writeEmbeddedAssetIfNeeded(assetsDir / "Frog_1.png",       kStarterFrog1Png,  kStarterFrog1PngSize);
+    writeEmbeddedAssetIfNeeded(assetsDir / "Frog_2.png",       kStarterFrog2Png,  kStarterFrog2PngSize);
+    writeEmbeddedAssetIfNeeded(assetsDir / "Frog_3.png",       kStarterFrog3Png,  kStarterFrog3PngSize);
+    writeEmbeddedAssetIfNeeded(assetsDir / "jump.wav",         kNoodleJumpWav,    kNoodleJumpWavSize);
 }
 
 #pragma endregion
@@ -488,10 +484,15 @@ void spawnStarterBlocks(EditorState& state)
     connectSlot(state, bIfRestart, 0, makeBlock(state, "raylib.val_key_pressed", 0, 0, { "KEY_R" }));
     connectInsideBranch(state, bIfRestart, 0, makeResetSequence());
 
+    // Golden celebratory sparkle burst on the exact frame the timer hits 0
     int bIfTimeUp = makeBlock(state, "cpp.if", 0, 0);
-    state.blocks[bIfTimeUp].branches[0].isInline = true;
     connectSlot(state, bIfTimeUp, 0, makeBlock(state, "cpp.val_compare_ord", 0, 0, { vTimer, "<=", "0.0f" }));
-    connectInsideBranch(state, bIfTimeUp, 0, { makeBlock(state, "cpp.compound_assign", 0, 0, { vState, "=", stOver }) });
+    connectInsideBranch(state, bIfTimeUp, 0, {
+        makeBlock(state, "cpp.compound_assign", 0, 0, { vState, "=", stOver }),
+        makeBlock(state, "vfx.emit_particles", 0, 0, { "960.0f", "420.0f", "48", "1.25f" }),
+        makeBlock(state, "vfx.emit_particles", 0, 0, { "640.0f", "360.0f", "28", "1.15f" }),
+        makeBlock(state, "vfx.emit_particles", 0, 0, { "1280.0f", "360.0f", "28", "1.15f" })
+    });
 
     int bRevFish = makeBlock(state, "cpp.list_reverse_for", 0, 0, { vFishes });
     int bIfCatch = makeBlock(state, "cpp.if", 0, 0);
@@ -499,9 +500,35 @@ void spawnStarterBlocks(EditorState& state)
     connectSlot(state, bCollide, 0, makeBlock(state, "raylib.val_vec2", 0, 0, { vKitty + ".x", vKitty + ".y" }));
     connectSlot(state, bCollide, 2, makeBlock(state, "raylib.val_vec2", 0, 0, { vFishes + "[i].x", vFishes + "[i].y" }));
     connectSlot(state, bIfCatch, 0, bCollide);
+
+    int bCatchPitch = makeBlock(state, "cpp.var_typed", 0, 0, { "float", "catchPitch", "1.0f" });
+    connectSlot(state, bCatchPitch, 2, makeBlock(state, "cpp.val_custom_expr", 0, 0, { "1.0f + float(GetRandomValue(-10, 10)) / 100.0f" }));
+
+    int bCatchRoll = makeBlock(state, "cpp.var_typed", 0, 0, { "int", "catchPick", "1" });
+    connectSlot(state, bCatchRoll, 2, makeBlock(state, "raylib.val_random", 0, 0, { "1", "3" }));
+
+    int bPlayCatch = makeBlock(state, "cpp.if", 0, 0);
+    int brCatch2   = addExtraBranch(state, bPlayCatch, BranchKind::ElseIf, "true", false);
+    int brCatch3   = addExtraBranch(state, bPlayCatch, BranchKind::Else, "", false);
+    connectSlot(state, bPlayCatch, 0, makeBlock(state, "cpp.val_compare_eq", 0, 0, { "catchPick", "==", "1" }));
+    connectBranchSlot(state, bPlayCatch, brCatch2, 0, makeBlock(state, "cpp.val_compare_eq", 0, 0, { "catchPick", "==", "2" }));
+    connectInsideBranch(state, bPlayCatch, 0, {
+        makeBlock(state, "raylib.set_sound_pitch", 0, 0, { "catch1", "catchPitch" }),
+        makeBlock(state, "raylib.play_sound", 0, 0, { "catch1" })
+    });
+    connectInsideBranch(state, bPlayCatch, brCatch2, {
+        makeBlock(state, "raylib.set_sound_pitch", 0, 0, { "catch2", "catchPitch" }),
+        makeBlock(state, "raylib.play_sound", 0, 0, { "catch2" })
+    });
+    connectInsideBranch(state, bPlayCatch, brCatch3, {
+        makeBlock(state, "raylib.set_sound_pitch", 0, 0, { "catch3", "catchPitch" }),
+        makeBlock(state, "raylib.play_sound", 0, 0, { "catch3" })
+    });
+
     connectInsideBranch(state, bIfCatch, 0, {
-        makeBlock(state, "vfx.emit_particles", 0, 0, { vFishes + "[i].x", vFishes + "[i].y", "24", "0.65f" }),
-        makeBlock(state, "vfx.screen_shake", 0, 0, { "10.0f" }),
+        bCatchPitch, bCatchRoll, bPlayCatch,
+        makeBlock(state, "vfx.emit_particles", 0, 0, { vFishes + "[i].x", vFishes + "[i].y", "26", "0.70f" }),
+        makeBlock(state, "vfx.screen_shake", 0, 0, { "7.0f" }),
         makeBlock(state, "cpp.compound_assign", 0, 0, { vScore, "+=", "1" }),
         makeBlock(state, "cpp.list_remove_at", 0, 0, { vFishes, vFishes, "i" }),
         makeBlock(state, "cpp.call_func", 0, 0, { fSpawnFish, "" })
@@ -533,7 +560,7 @@ void spawnStarterBlocks(EditorState& state)
     connectInsideBranch(state, bIfAnim, 0, { bDrawF1 });
     connectInsideBranch(state, bIfAnim, brAnimElse, { bDrawF0 });
 
-    int bGlowPart = makeBlock(state, "vfx.glow_layer", 0, 0, { "1.0f" });
+    int bGlowPart = makeBlock(state, "vfx.glow_layer", 0, 0, { "0.85f" });
     connectInsideSequence(state, bGlowPart, { makeBlock(state, "vfx.draw_particles", 0, 0) });
 
     int bUiIf    = makeBlock(state, "cpp.if", 0, 0);
@@ -575,6 +602,7 @@ void spawnStarterBlocks(EditorState& state)
     });
     connectInsideSequence(state, bWhile, {
         bDt,
+        makeBlock(state, "raylib.update_music", 0, 0, { "bgMusic" }),
         makeBlock(state, "cpp.call_func", 0, 0, { fUpdateOcean, vDt }),
         makeBlock(state, "vfx.update_particles", 0, 0, { vDt }),
         bSwitch, bVScreen
@@ -584,23 +612,33 @@ void spawnStarterBlocks(EditorState& state)
         bLaunch,
         makeBlock(state, "raylib.init_window", 0, 0, { "1280", "720", winTitle }),
         makeBlock(state, "raylib.set_target_fps", 0, 0, { "60" }),
-        makeBlock(state, "raylib.load_font_unicode", 0, 0, { vFont, "assets/font.ttf", "110" }),
+        makeBlock(state, "raylib.init_audio", 0, 0),
+        makeBlock(state, "raylib.load_font_unicode", 0, 0, { vFont, "assets/Rubik-Medium.ttf", "110" }),
         makeBlock(state, "raylib.load_texture", 0, 0, { vTex0, "assets/kitty_0.png" }),
         makeBlock(state, "raylib.load_texture", 0, 0, { vTex1, "assets/kitty_1.png" }),
-        makeBlock(state, "vfx.bloom", 0, 0, { "0.80f", "0.55f", "0.72f" }),
-        makeBlock(state, "vfx.selective_glow", 0, 0, { "true", "1.35f" }),
-        makeBlock(state, "vfx.color_adjust", 0, 0, { "0.0f", "1.05f", "1.12f", "0.0f" }),
+        makeBlock(state, "raylib.load_music", 0, 0, { "bgMusic", "assets/Whiskers_bgMusic.mp3" }),
+        makeBlock(state, "raylib.play_music", 0, 0, { "bgMusic" }),
+        makeBlock(state, "raylib.load_sound", 0, 0, { "catch1", "assets/catch_1.wav" }),
+        makeBlock(state, "raylib.load_sound", 0, 0, { "catch2", "assets/catch_2.wav" }),
+        makeBlock(state, "raylib.load_sound", 0, 0, { "catch3", "assets/catch_3.wav" }),
+        makeBlock(state, "vfx.bloom", 0, 0, { "0.65f", "0.42f", "0.70f" }),
+        makeBlock(state, "vfx.selective_glow", 0, 0, { "false", "1.0f" }),
+        makeBlock(state, "vfx.color_adjust", 0, 0, { "0.0f", "1.08f", "1.26f", "0.0f" }),
         makeBlock(state, "vfx.smh", 0, 0, { "Color{ 185, 215, 255, 255 }", "WHITE", "Color{ 255, 246, 214, 255 }", "0.22f" }),
         makeBlock(state, "vfx.tonemap", 0, 0, { "0" }),
-        makeBlock(state, "vfx.lens_flare", 0, 0, { "0.18f", "3" }),
-        makeBlock(state, "vfx.vignette", 0, 0, { "0.28f", "0.75f", cWaterBot }),
-        makeBlock(state, "vfx.film_grain", 0, 0, { "0.10f" }),
+        makeBlock(state, "vfx.vignette", 0, 0, { "0.24f", "0.75f", cWaterBot }),
+        makeBlock(state, "vfx.film_grain", 0, 0, { "0.08f" }),
         makeBlock(state, "vfx.part_motion", 0, 0, { "-90.0f", "360.0f", "140.0f", "460.0f", "160.0f", "0.93f" }),
-        makeBlock(state, "vfx.part_style", 0, 0, { "20.0f", "2.0f", cTxtGold, "Color{ 255, 118, 196, 0 }", "3", "BLEND_ADDITIVE" }),
+        makeBlock(state, "vfx.part_style", 0, 0, { "18.0f", "2.0f", cTxtGold, "Color{ 255, 200, 64, 0 }", "3", "BLEND_ADDITIVE" }),
         bPopBub, bPopFish, bWhile,
+        makeBlock(state, "raylib.unload_sound", 0, 0, { "catch1" }),
+        makeBlock(state, "raylib.unload_sound", 0, 0, { "catch2" }),
+        makeBlock(state, "raylib.unload_sound", 0, 0, { "catch3" }),
+        makeBlock(state, "raylib.unload_music", 0, 0, { "bgMusic" }),
         makeBlock(state, "raylib.unload_texture", 0, 0, { vTex0 }),
         makeBlock(state, "raylib.unload_texture", 0, 0, { vTex1 }),
         makeBlock(state, "raylib.unload_font", 0, 0, { vFont }),
+        makeBlock(state, "raylib.close_audio", 0, 0),
         makeBlock(state, "raylib.close_window", 0, 0)
     });
 
@@ -804,6 +842,9 @@ void spawnStarterBlocks(EditorState& state)
     layoutAllBlocks(state);
     autoPlaceRightOf(state, bLaunch, eState, 110.0f);
     autoPlaceRightOf(state, fnSpawnBub, fnDrawOcean, 110.0f);
+
+    if (!areStarterAssetsPresent(true, false))
+        startStarterAssetsDownload(state.setupDownload, kStarterAssetsZipUrl, findAppRootDir() / "Your Project" / "assets");
 }
 
 #pragma endregion
@@ -1436,6 +1477,8 @@ void spawnNoodleJumpBlocks(EditorState& state)
     state.camera.y    = state.tabs[0].cameraY;
     state.camera.zoom = state.tabs[0].zoom;
     layoutAllBlocks(state);
+    if (!areStarterAssetsPresent(false, true))
+        startStarterAssetsDownload(state.setupDownload, kStarterAssetsZipUrl, findAppRootDir() / "Your Project" / "assets");
 }
 
 #pragma endregion

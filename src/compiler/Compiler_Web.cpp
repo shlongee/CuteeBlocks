@@ -40,3 +40,12 @@ void openFolderInOs(const std::filesystem::path& folderPath)
 void openGameOutputFolder()
 {
 }
+
+bool areStarterAssetsPresent(bool, bool)
+{
+    return true;
+}
+
+void startStarterAssetsDownload(SetupDownloadState&, const std::string&, const std::filesystem::path&)
+{
+}

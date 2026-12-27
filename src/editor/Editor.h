@@ -463,6 +463,13 @@ struct ModalState
     std::vector<OutdatedLanguageInfo> outdatedLanguages;
     std::vector<std::string>          missingTemplateIds;
     bool                              packUpdateDontAskAgain = false;
+
+    bool        askStorageChoice = false;
+    int         storageChoiceMode = 0; // 0 = OS App Folder, 1 = Portable (next to .exe), 2 = Custom Folder
+    std::string customStoragePath;
+    SDL_Mutex*  storageDialogMutex = nullptr;
+    bool        hasPendingStoragePath = false;
+    std::string pendingStoragePath;
 };
 
 #pragma endregion

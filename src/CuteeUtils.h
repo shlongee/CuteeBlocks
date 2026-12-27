@@ -329,29 +329,113 @@ inline std::filesystem::path findDirectoryInParents(std::filesystem::path startD
     return {};
 }
 
-// Finds the portable app root folder (repo root in Visual Studio dev builds, or exe folder in standalone builds)
-inline std::filesystem::path findAppRootDir()
+inline std::filesystem::path& appRootOverrideStorage()
+{
+    static std::filesystem::path overridePath;
+    return overridePath;
+}
+
+inline bool& deferDiskWritesStorage()
+{
+    static bool deferred = false;
+    return deferred;
+}
+
+inline bool isDiskWritesDeferred()
+{
+    return deferDiskWritesStorage();
+}
+
+inline void setDeferDiskWrites(bool deferred)
+{
+    deferDiskWritesStorage() = deferred;
+}
+
+inline void setAppRootDirOverride(const std::filesystem::path& path)
+{
+    appRootOverrideStorage() = path;
+}
+
+inline bool isDevRepoLaunch()
 {
     std::error_code errorCode;
     std::filesystem::path exeDir = fromUtf8(SDL_GetBasePath());
-    std::filesystem::path probe = !exeDir.empty() ? exeDir : std::filesystem::current_path(errorCode);
-
+    std::filesystem::path probe  = !exeDir.empty() ? exeDir : std::filesystem::current_path(errorCode);
     for (int step = 0; step < 6 && !probe.empty(); step++)
     {
-        if (std::filesystem::exists(probe / "CMakeLists.txt", errorCode) ||
-            std::filesystem::is_directory(probe / "packs", errorCode) ||
-            std::filesystem::is_directory(probe / "Compilers+Libraries", errorCode))
-        {
-            return probe;
-        }
+        if (std::filesystem::exists(probe / "CMakeLists.txt", errorCode))
+            return true;
         std::filesystem::path parent = probe.parent_path();
         if (parent == probe)
             break;
         probe = parent;
     }
-
-    return !exeDir.empty() ? exeDir : std::filesystem::current_path(errorCode);
+    return false;
 }
+
+inline std::filesystem::path getDefaultOsDataDir()
+{
+    if (char* prefPath = SDL_GetPrefPath("com.cuteeblocks", "CuteeBlocks"))
+    {
+        std::filesystem::path result = fromUtf8(prefPath);
+        SDL_free(prefPath);
+        return result;
+    }
+    return fromUtf8(SDL_GetBasePath());
+}
+
+inline bool isRunningFromClutteredFolder()
+{
+    std::error_code errorCode;
+    std::filesystem::path exeDir = fromUtf8(SDL_GetBasePath());
+    if (exeDir.empty())
+        return false;
+    auto sameDir = [&](const char* folderRaw) {
+        if (!folderRaw || !folderRaw[0])
+            return false;
+        std::filesystem::path folder = fromUtf8(folderRaw);
+        return std::filesystem::equivalent(exeDir, folder, errorCode) && !errorCode;
+    };
+    return sameDir(SDL_GetUserFolder(SDL_FOLDER_DESKTOP)) ||
+           sameDir(SDL_GetUserFolder(SDL_FOLDER_DOWNLOADS));
+}
+
+// Returns false on a clean standalone launch (no CMakeLists.txt, no saved workspace.path, no local packs/settings.json)
+inline bool initAppRootFromPreference()
+{
+    if (isDevRepoLaunch())
+        return true;
+
+    std::error_code errorCode;
+    std::filesystem::path prefDir  = getDefaultOsDataDir();
+    std::filesystem::path pointer  = prefDir / "workspace.path";
+    if (std::filesystem::is_regular_file(pointer, errorCode))
+    {
+        std::ifstream input(pointer, std::ios::binary);
+        std::string line;
+        if (input && std::getline(input, line))
+        {
+            while (!line.empty() && (line.back() == '\r' || line.back() == '\n'))
+                line.pop_back();
+            if (!line.empty())
+            {
+                setAppRootDirOverride(fromUtf8(line.c_str()));
+                return true;
+            }
+        }
+    }
+
+    std::filesystem::path exeDir = fromUtf8(SDL_GetBasePath());
+    if (!exeDir.empty() &&
+        (std::filesystem::is_directory(exeDir / "packs", errorCode) ||
+         std::filesystem::exists(exeDir / "settings.json", errorCode)))
+    {
+        return true;
+    }
+
+    return false;
+}
+
 
 // Writes text via a sibling `.tmp` file then atomically renames it so crashes/full disks never corrupt saves
 inline bool writeTextFileAtomic(const std::filesystem::path& targetPath, const std::string& content)
@@ -382,6 +466,44 @@ inline bool writeTextFileAtomic(const std::filesystem::path& targetPath, const s
         return false;
     }
     return true;
+}
+
+inline bool saveChosenAppRootDir(const std::filesystem::path& chosenDir)
+{
+    setAppRootDirOverride(chosenDir);
+    std::error_code errorCode;
+    std::filesystem::create_directories(chosenDir, errorCode);
+
+    std::filesystem::path prefDir = getDefaultOsDataDir();
+    std::filesystem::create_directories(prefDir, errorCode);
+    return writeTextFileAtomic(prefDir / "workspace.path", toUtf8(chosenDir) + "\n");
+}
+
+// Finds the portable app root folder (saved override, repo root in dev builds, or exe folder in standalone builds)
+inline std::filesystem::path findAppRootDir()
+{
+    if (!appRootOverrideStorage().empty())
+        return appRootOverrideStorage();
+
+    std::error_code errorCode;
+    std::filesystem::path exeDir = fromUtf8(SDL_GetBasePath());
+    std::filesystem::path probe = !exeDir.empty() ? exeDir : std::filesystem::current_path(errorCode);
+
+    for (int step = 0; step < 6 && !probe.empty(); step++)
+    {
+        if (std::filesystem::exists(probe / "CMakeLists.txt", errorCode) ||
+            std::filesystem::is_directory(probe / "packs", errorCode) ||
+            std::filesystem::is_directory(probe / "Compilers+Libraries", errorCode))
+        {
+            return probe;
+        }
+        std::filesystem::path parent = probe.parent_path();
+        if (parent == probe)
+            break;
+        probe = parent;
+    }
+
+    return !exeDir.empty() ? exeDir : std::filesystem::current_path(errorCode);
 }
 
 #pragma endregion

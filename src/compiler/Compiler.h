@@ -61,6 +61,9 @@ struct SetupDownloadState
     SDL_Thread*                       workerThread = nullptr;
     SetupPlaqueMode                   mode = SetupPlaqueMode::None;
     bool                              minimized = false;
+    bool                              isAssetDownload = false;
+    std::string                       assetZipUrl;
+    std::filesystem::path             assetDestDir;
     bool                              needCompiler = false;
     std::vector<SdkSpec>              missingSdks;
     bool                              folderExists = false;
@@ -84,5 +87,8 @@ BuildResult buildAndRunCpp(const BuildConfig& config, SDL_Process*& runningGameP
 // Ensures a folder exists and opens it in the OS file explorer (safe with spaces & Unicode paths)
 void openFolderInOs(const std::filesystem::path& folderPath);
 void openGameOutputFolder();
+
+bool areStarterAssetsPresent(bool checkWhiskers, bool checkNoodle);
+void startStarterAssetsDownload(SetupDownloadState& download, const std::string& zipUrl, const std::filesystem::path& destAssetsDir);
 
 #pragma endregion

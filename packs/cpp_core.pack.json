@@ -238,7 +238,7 @@
       "order": 10,
       "color": "#D9822B",
       "codeFormat": "if ({})",
-      "easyFormat": "if {}",
+      "easyFormat": "If {}",
       "defaultArguments": [ "true" ],
       "fields": [
         {
@@ -258,7 +258,7 @@
       "order": 20,
       "color": "#D9822B",
       "codeFormat": "switch ({})",
-      "easyFormat": "switch on {}",
+      "easyFormat": "Switch on {}",
       "defaultArguments": [ "state" ],
       "fields": [
         {
@@ -298,7 +298,7 @@
       "order": 40,
       "color": "#D9822B",
       "codeFormat": "while ({})",
-      "easyFormat": "while {}",
+      "easyFormat": "While {}",
       "defaultArguments": [ "true" ],
       "fields": [
         {
@@ -359,7 +359,7 @@
       "order": 60,
       "color": "#D9822B",
       "codeFormat": "WaitSeconds({});",
-      "easyFormat": "wait {} seconds",
+      "easyFormat": "Wait {} seconds",
       "cppFormat": "std::this_thread::sleep_for(std::chrono::duration<double>({}));",
       "defaultArguments": [ "1.0" ],
       "fields": [
@@ -378,7 +378,7 @@
       "order": 70,
       "color": "#B83258",
       "codeFormat": "break;",
-      "easyFormat": "stop loop",
+      "easyFormat": "Stop loop",
       "defaultArguments": [],
       "info": "Exits the current loop immediately (Cap block: nothing snaps underneath)."
     },
@@ -389,7 +389,7 @@
       "order": 72,
       "color": "#B83258",
       "codeFormat": "continue;",
-      "easyFormat": "skip to next loop turn",
+      "easyFormat": "Skip to next loop turn",
       "defaultArguments": [],
       "info": "Skips the rest of this loop turn and moves to the next iteration."
     },
@@ -430,7 +430,7 @@
       "order": 100,
       "color": "#C03A8C",
       "codeFormat": "{} {} = {};",
-      "easyFormat": "create {} variable {} = {}",
+      "easyFormat": "Create {} variable {} = {}",
       "defaultArguments": [ "float", "x", "400" ],
       "fields": [
         {
@@ -461,7 +461,7 @@
       "order": 110,
       "color": "#C03A8C",
       "codeFormat": "{} {} {};",
-      "easyFormat": "update {} {} {}",
+      "easyFormat": "Update {} {} {}",
       "defaultArguments": [ "x", "+=", "5" ],
       "fields": [
         {
@@ -622,7 +622,7 @@
       "order": 160,
       "color": "#2E9E75",
       "codeFormat": "std::cout << \"{}\" << std::endl;",
-      "easyFormat": "print \"{}\"",
+      "easyFormat": "Print \"{}\"",
       "defaultArguments": [ "Hello! :3" ],
       "fields": [
         {
@@ -640,7 +640,7 @@
       "order": 165,
       "color": "#2E9E75",
       "codeFormat": "std::cout << ({}) << std::endl;",
-      "easyFormat": "print value {}",
+      "easyFormat": "Print value {}",
       "defaultArguments": [ "score" ],
       "fields": [
         {
@@ -658,7 +658,7 @@
       "order": 170,
       "color": "#2E9E75",
       "codeFormat": "std::cin >> {};",
-      "easyFormat": "ask input into {}",
+      "easyFormat": "Ask input into {}",
       "defaultArguments": [ "answer" ],
       "fields": [
         {
@@ -677,7 +677,7 @@
       "order": 175,
       "color": "#2DA44E",
       "codeFormat": "std::srand((unsigned)std::time(nullptr));",
-      "easyFormat": "shuffle random seed",
+      "easyFormat": "Shuffle random seed",
       "defaultArguments": [],
       "info": "Seeds std::rand() from the current clock so random values differ on each run."
     },
@@ -688,7 +688,7 @@
       "order": 180,
       "color": "#4A7BD0",
       "codeFormat": "// {}",
-      "easyFormat": "note: {}",
+      "easyFormat": "Note: {}",
       "defaultArguments": [ "Write a note here :3" ],
       "fields": [
         {

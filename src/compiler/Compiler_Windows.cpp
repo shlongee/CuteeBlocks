@@ -898,6 +898,7 @@ void startToolchainDownload(SetupDownloadState& download)
         }
 
         download.mode = SetupPlaqueMode::Downloading;
+        download.isAssetDownload = false;
         if (download.needCompiler)
             download.items.push_back({ "Compiler (w64devkit)", "Starting...", 0.0f, 0, 0 });
         for (const SdkSpec& sdk : download.missingSdks)
@@ -924,6 +925,7 @@ void cancelToolchainDownload(SetupDownloadState& download)
     {
         MutexGuard lock(download.mutex);
         download.mode            = SetupPlaqueMode::None;
+        download.isAssetDownload = false;
         download.minimized       = false;
         download.finishedSuccess = false;
         download.items.clear();
@@ -982,6 +984,111 @@ bool pollToolchainDownload(SetupDownloadState& download)
         return finishedSuccess;
     }
     return false;
+}
+
+bool areStarterAssetsPresent(bool checkWhiskers, bool checkNoodle)
+{
+    filesystem::path assetsDir = findAppRootDir() / "Your Project" / "assets";
+    std::error_code errorCode;
+    auto hasFile = [&](const char* name) {
+        return filesystem::is_regular_file(assetsDir / name, errorCode);
+    };
+
+    if (checkWhiskers)
+    {
+        if (!hasFile("Whiskers_bgMusic.mp3") || !hasFile("catch_1.wav") ||
+            !hasFile("catch_2.wav") || !hasFile("catch_3.wav"))
+        {
+            return false;
+        }
+    }
+    if (checkNoodle)
+    {
+        if (!hasFile("NoodleJump_bgMusic.mp3") || !hasFile("bouncy_jump.wav") ||
+            !hasFile("Micro5-Regular.ttf"))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+static int SDLCALL assetDownloadWorkerThread(void* userData)
+{
+    SetupDownloadState* download = static_cast<SetupDownloadState*>(userData);
+    std::string url;
+    filesystem::path destDir;
+    {
+        MutexGuard lock(download->mutex);
+        url     = download->assetZipUrl;
+        destDir = download->assetDestDir;
+    }
+
+    std::error_code errorCode;
+    filesystem::create_directories(destDir, errorCode);
+    if (errorCode)
+    {
+        MutexGuard lock(download->mutex);
+        download->errorMessage = "Could not create 'Your Project/assets' folder :c";
+        return 1;
+    }
+
+    filesystem::path tempZip = destDir / "_starter_assets.zip";
+    std::string error;
+    if (!downloadFileWithProgress(download, 0, url, tempZip, error))
+    {
+        MutexGuard lock(download->mutex);
+        download->errorMessage = error;
+        return 1;
+    }
+
+    {
+        MutexGuard lock(download->mutex);
+        download->items[0].phase    = "Extracting...";
+        download->items[0].progress = 1.0f;
+    }
+
+    bool extracted = extractArchiveWithWindowsTar(tempZip, destDir, "Starter Assets", error);
+    filesystem::remove(tempZip, errorCode);
+    if (!extracted)
+    {
+        MutexGuard lock(download->mutex);
+        download->errorMessage = error;
+        return 1;
+    }
+
+    MutexGuard lock(download->mutex);
+    download->items[0].phase = "Done! :D";
+    download->finishedSuccess = true;
+    return 0;
+}
+
+void startStarterAssetsDownload(SetupDownloadState& download, const std::string& zipUrl, const filesystem::path& destAssetsDir)
+{
+    if (!download.mutex)
+        download.mutex = SDL_CreateMutex();
+
+    if (download.workerThread)
+    {
+        SDL_WaitThread(download.workerThread, nullptr);
+        download.workerThread = nullptr;
+    }
+
+    {
+        MutexGuard lock(download.mutex);
+        download.mode            = SetupPlaqueMode::Downloading;
+        download.minimized       = false;
+        download.isAssetDownload = true;
+        download.assetZipUrl     = zipUrl;
+        download.assetDestDir    = destAssetsDir;
+        download.cancelRequested = false;
+        download.finishedSuccess = false;
+        download.errorMessage.clear();
+        download.items.clear();
+        download.items.push_back({ "Example Assets (audio & font)", "Starting...", 0.0f, 0, 0 });
+    }
+
+    download.workerThread = SDL_CreateThread(assetDownloadWorkerThread, "StarterAssetsDownload", &download);
 }
 
 #pragma endregion

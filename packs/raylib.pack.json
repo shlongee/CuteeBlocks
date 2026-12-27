@@ -302,7 +302,7 @@
       "order": 110,
       "color": "#9A32CC",
       "codeFormat": "SetTargetFPS({});",
-      "easyFormat": "limit speed to {} FPS",
+      "easyFormat": "Limit speed to {} FPS",
       "defaultArguments": [ "60" ],
       "fields": [
         {
@@ -322,7 +322,7 @@
       "order": 115,
       "color": "#9A32CC",
       "codeFormat": "SetWindowTitle(\"{}\");",
-      "easyFormat": "set window title to \"{}\"",
+      "easyFormat": "Set window title to \"{}\"",
       "defaultArguments": [ "New Title!" ],
       "fields": [
         {
@@ -340,7 +340,7 @@
       "order": 120,
       "color": "#9A32CC",
       "codeFormat": "SetWindowSize({}, {});",
-      "easyFormat": "resize window to {} x {}",
+      "easyFormat": "Resize window to {} x {}",
       "defaultArguments": [ "1280", "720" ],
       "fields": [
         {
@@ -563,7 +563,7 @@
       "order": 325,
       "color": "#2D8FDA",
       "codeFormat": "VirtualScreen({}, {})",
-      "easyFormat": "scaled canvas {} x {}",
+      "easyFormat": "Scaled canvas {} x {}",
       "cppHeaderLines": [ "CuteBeginVirtualScreen({}, {});" ],
       "cppFooterLines": [ "CuteEndVirtualScreen();" ],
       "defaultArguments": [ "800", "450" ],
@@ -639,7 +639,7 @@
       "order": 400,
       "color": "#22A88B",
       "codeFormat": "DrawCircle({}, {}, {}, {});",
-      "easyFormat": "draw circle at x {}, y {}, radius {}, color {}",
+      "easyFormat": "Draw circle at x {}, y {}, radius {}, color {}",
       "defaultArguments": [ "400", "225", "40", "MAGENTA" ],
       "fields": [
         {
@@ -674,7 +674,7 @@
       "order": 405,
       "color": "#22A88B",
       "codeFormat": "DrawCircleLines({}, {}, {}, {});",
-      "easyFormat": "draw circle outline at x {}, y {}, radius {}, color {}",
+      "easyFormat": "Draw circle outline at x {}, y {}, radius {}, color {}",
       "defaultArguments": [ "400", "225", "60", "DARKBLUE" ],
       "fields": [
         {
@@ -897,7 +897,7 @@
       "order": 430,
       "color": "#22A88B",
       "codeFormat": "DrawRectangle({}, {}, {}, {}, {});",
-      "easyFormat": "draw box at x {}, y {}, width {}, height {}, color {}",
+      "easyFormat": "Draw box at x {}, y {}, width {}, height {}, color {}",
       "defaultArguments": [ "350", "380", "120", "24", "SKYBLUE" ],
       "fields": [
         {
@@ -937,7 +937,7 @@
       "order": 435,
       "color": "#22A88B",
       "codeFormat": "DrawRectangleLines({}, {}, {}, {}, {});",
-      "easyFormat": "draw box outline at x {}, y {}, width {}, height {}, color {}",
+      "easyFormat": "Draw box outline at x {}, y {}, width {}, height {}, color {}",
       "defaultArguments": [ "350", "380", "120", "24", "BLUE" ],
       "fields": [
         {
@@ -1125,7 +1125,7 @@
       "order": 452,
       "color": "#22A88B",
       "codeFormat": "DrawCapsule({}, {}, {}, {}, {});",
-      "easyFormat": "draw capsule at ({}, {}), w {}, h {}, color {}",
+      "easyFormat": "Draw capsule at ({}, {}), w {}, h {}, color {}",
       "cppFormat": "CuteDrawCapsule({}, {}, {}, {}, {});",
       "defaultArguments": [ "400", "225", "160", "22", "SKYBLUE" ],
       "fields": [
@@ -1165,7 +1165,7 @@
       "order": 455,
       "color": "#22A88B",
       "codeFormat": "DrawLine({}, {}, {}, {}, {});",
-      "easyFormat": "draw line from ({}, {}) to ({}, {}), color {}",
+      "easyFormat": "Draw line from ({}, {}) to ({}, {}), color {}",
       "defaultArguments": [ "0", "0", "800", "450", "BLUE" ],
       "fields": [
         {
@@ -1515,7 +1515,7 @@
       "order": 500,
       "color": "#22A88B",
       "codeFormat": "DrawText(\"{}\", {}, {}, {}, {});",
-      "easyFormat": "draw text \"{}\" at x {}, y {}, size {}, color {}",
+      "easyFormat": "Draw text \"{}\" at x {}, y {}, size {}, color {}",
       "defaultArguments": [ "Move!", "20", "20", "24", "GRAY" ],
       "fields": [
         {
@@ -1556,7 +1556,7 @@
       "order": 505,
       "color": "#22A88B",
       "codeFormat": "DrawText(TextFormat(\"{}: %i\", {}), {}, {}, {}, {});",
-      "easyFormat": "draw score label \"{}\", value {}, x {}, y {}, size {}, color {}",
+      "easyFormat": "Draw score label \"{}\", value {}, x {}, y {}, size {}, color {}",
       "defaultArguments": [ "Score", "score", "20", "50", "24", "ORANGE" ],
       "fields": [
         {
@@ -1651,7 +1651,7 @@
       "order": 515,
       "color": "#22A88B",
       "codeFormat": "DrawFPS({}, {});",
-      "easyFormat": "show FPS at x {}, y {}",
+      "easyFormat": "Show FPS at x {}, y {}",
       "defaultArguments": [ "10", "10" ],
       "fields": [
         {
@@ -1724,7 +1724,7 @@
       "order": 528,
       "color": "#C03A8C",
       "codeFormat": "Font {} = CuteLoadFontUnicode(\"{}\", {});",
-      "easyFormat": "load font {} from \"{}\", size {}",
+      "easyFormat": "Load font {} from \"{}\", size {}",
       "defaultArguments": [ "uiFont", "assets/font.ttf", "32" ],
       "fields": [
         {
@@ -1784,7 +1784,7 @@
       "order": 535,
       "color": "#22A88B",
       "codeFormat": "DrawTextEx({}, \"{}\", { (float)({}), (float)({}) }, {}, {}, {});",
-      "easyFormat": "draw fancy text {} \"{}\" at ({}, {}), size {}, spacing {}, color {}",
+      "easyFormat": "Draw fancy text {} \"{}\" at ({}, {}), size {}, spacing {}, color {}",
       "defaultArguments": [ "myFont", "Hello!", "100", "100", "32", "2.0f", "WHITE" ],
       "fields": [
         {
@@ -1834,7 +1834,7 @@
       "order": 538,
       "color": "#22A88B",
       "codeFormat": "CuteDrawTextCentered({}, \"{}\", {}, {}, {}, {}, {});",
-      "easyFormat": "draw centered text {} \"{}\" at centerX {}, y {}, size {}, spacing {}, color {}",
+      "easyFormat": "Draw centered text {} \"{}\" at centerX {}, y {}, size {}, spacing {}, color {}",
       "defaultArguments": [ "uiFont", "Hello!", "400", "180", "36", "1.0f", "WHITE" ],
       "fields": [
         {
@@ -1884,7 +1884,7 @@
       "order": 545,
       "color": "#B83258",
       "codeFormat": "UnloadFont({});",
-      "easyFormat": "unload font {}",
+      "easyFormat": "Unload font {}",
       "defaultArguments": [ "myFont" ],
       "fields": [
         {
@@ -1930,7 +1930,7 @@
       "order": 605,
       "color": "#C03A8C",
       "codeFormat": "Texture2D {} = LoadTexture(\"{}\");",
-      "easyFormat": "load sprite {} from \"{}\"",
+      "easyFormat": "Load sprite {} from \"{}\"",
       "defaultArguments": [ "sprite", "sprite.png" ],
       "fields": [
         {
@@ -2003,7 +2003,7 @@
       "order": 612,
       "color": "#2D8FDA",
       "codeFormat": "DrawTexture({}, {}, {}, {});",
-      "easyFormat": "draw sprite {} at x {}, y {}, tint {}",
+      "easyFormat": "Draw sprite {} at x {}, y {}, tint {}",
       "defaultArguments": [ "sprite", "100", "100", "WHITE" ],
       "fields": [
         {
@@ -2083,7 +2083,7 @@
       "order": 618,
       "color": "#2D8FDA",
       "codeFormat": "CuteDrawTextureFlip({}, {}, {}, {}, {}, {});",
-      "easyFormat": "draw sprite {} centered at x {}, y {}, scale {}, flipX {}, tint {}",
+      "easyFormat": "Draw sprite {} centered at x {}, y {}, scale {}, flipX {}, tint {}",
       "defaultArguments": [ "sprite", "400", "225", "3.0f", "false", "WHITE" ],
       "fields": [
         {
@@ -2179,7 +2179,7 @@
       "order": 625,
       "color": "#B83258",
       "codeFormat": "UnloadTexture({});",
-      "easyFormat": "unload sprite {}",
+      "easyFormat": "Unload sprite {}",
       "defaultArguments": [ "sprite" ],
       "fields": [
         {
@@ -2199,7 +2199,7 @@
       "order": 650,
       "color": "#C2419D",
       "codeFormat": "InitAudioDevice();",
-      "easyFormat": "turn on sound",
+      "easyFormat": "Turn on sound",
       "defaultArguments": [],
       "info": "Initializes audio playback (call before loading Sounds or Music)."
     },
@@ -2210,7 +2210,7 @@
       "order": 655,
       "color": "#B83258",
       "codeFormat": "CloseAudioDevice();",
-      "easyFormat": "turn off sound",
+      "easyFormat": "Turn off sound",
       "defaultArguments": [],
       "info": "Shuts down the audio system cleanly before exiting."
     },
@@ -2221,7 +2221,7 @@
       "order": 660,
       "color": "#C2419D",
       "codeFormat": "SetMasterVolume({});",
-      "easyFormat": "set volume to {}",
+      "easyFormat": "Set volume to {}",
       "defaultArguments": [ "1.0f" ],
       "fields": [
         {
@@ -2265,7 +2265,7 @@
       "order": 665,
       "color": "#C03A8C",
       "codeFormat": "Sound {} = LoadSound(\"{}\");",
-      "easyFormat": "load sound {} from \"{}\"",
+      "easyFormat": "Load sound {} from \"{}\"",
       "defaultArguments": [ "sfx", "coin.wav" ],
       "fields": [
         {
@@ -2313,7 +2313,7 @@
       "order": 670,
       "color": "#C2419D",
       "codeFormat": "PlaySound({});",
-      "easyFormat": "play sound {}",
+      "easyFormat": "Play sound {}",
       "defaultArguments": [ "sfx" ],
       "fields": [
         {
@@ -3560,7 +3560,7 @@
       "order": 990,
       "color": "#9130B8",
       "codeFormat": "Color {} = {};",
-      "easyFormat": "global color {} = {}",
+      "easyFormat": "Global color {} = {}",
       "defaultArguments": [ "skyColor", "SKYBLUE" ],
       "fields": [
         {
@@ -3585,7 +3585,7 @@
       "order": 995,
       "color": "#C03A8C",
       "codeFormat": "Color {} = {};",
-      "easyFormat": "create color {} = {}",
+      "easyFormat": "Create color {} = {}",
       "defaultArguments": [ "myColor", "MAGENTA" ],
       "fields": [
         {

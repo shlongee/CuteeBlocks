@@ -191,6 +191,9 @@ static void pushUniqueString(std::vector<std::string>& list, const std::string& 
 
 static filesystem::path preparePacksDir()
 {
+    if (isDiskWritesDeferred())
+        return {};
+
     std::error_code errorCode;
     filesystem::path packsDir = findAppRootDir() / "packs";
 

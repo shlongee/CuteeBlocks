@@ -407,6 +407,14 @@ SDL_AppResult SDL_AppInit(void** appState, int argc, char* argv[])
     if (dpiScale <= 0.0f)
         dpiScale = 1.0f;
 
+    bool hasKnownRoot = initAppRootFromPreference();
+    if (!hasKnownRoot)
+    {
+        setDeferDiskWrites(true);
+        app->state.modals.askStorageChoice = true;
+        app->state.modals.storageChoiceMode = 0; // Default to spotless OS App Folder
+    }
+
     loadAppSettings(app->state);
 
     int initialWidth  = app->state.window.hasSavedPlacement ? app->state.window.savedWidth : int(1280 * dpiScale);

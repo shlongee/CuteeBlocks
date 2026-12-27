@@ -16,5 +16,8 @@ std::string getBlockFullCppText(const EditorState& state, const Block& block);
 // Parses GCC diagnostics ("main.cpp:<line>:<col>: error: ...") into Code Pane markers
 void applyCompilerErrorMarkers(EditorState& state, const std::string& fullLog);
 
+// Applies block-colored background tints (squiggle type 1) to match Generated C++ lines with canvas blocks
+void applyCodePaneBlockHighlights(EditorState& state);
+
 // Checks for compiler/libraries, opens the download modal if missing, or compiles and launches Game.exe
 void triggerBuildAndRun(EditorState& state);

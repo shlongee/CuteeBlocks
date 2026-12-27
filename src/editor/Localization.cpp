@@ -54,6 +54,9 @@ static std::string normalizeTextForCompare(const std::string& text)
 
 static filesystem::path prepareLanguagesDir()
 {
+    if (isDiskWritesDeferred())
+        return {};
+
     std::error_code errorCode;
     filesystem::path languagesDir = findAppRootDir() / "languages";
 

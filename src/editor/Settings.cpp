@@ -247,7 +247,7 @@ void loadAppSettings(EditorState& state)
 
 bool saveAppSettings(const EditorState& state)
 {
-    if (!state.settings.loaded)
+    if (!state.settings.loaded || isDiskWritesDeferred())
         return false;
 
     filesystem::path settingsPath = findAppRootDir() / "settings.json";

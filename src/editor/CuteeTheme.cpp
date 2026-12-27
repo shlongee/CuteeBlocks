@@ -1,8 +1,10 @@
 // CuteeTheme.cpp : Built-in presets (Twilight Dark, Cutee Light), live color application, and bold text helper
 
+#include "BlockTree.h"
 #include "CuteeTheme.h"
 #include "CodeGenerator.h"
 #include "Editor.h"
+#include <algorithm>
 
 #pragma region Built-in Theme Presets
 
@@ -278,7 +280,10 @@ void applyCuteeTheme(EditorState& state, float dpiScale)
     colors[ImGuiCol_TextDisabled]         = themeColors.textDisabled;
 
     if (state.codePane.initialized)
+    {
         applyCodeEditorPalette(state);
+        applyCodePaneBlockHighlights(state);
+    }
 }
 
 void applyCodeEditorPalette(EditorState& state)
@@ -330,10 +335,33 @@ void initCodeEditor(EditorState& state)
     state.codePane.editor.SetReadOnlyEnabled(true); // Read-only until bidirectional C++ -> Block syncing exists
     state.codePane.editor.SetShowSpacesEnabled(false);
     state.codePane.editor.SetShowTabsEnabled(false);
+
+    // Draw a crisp block-colored gutter bar beside each generated C++ line
+    state.codePane.editor.SetLineDecorator(1, [&state](TextEditor::Decorator& decorator) {
+        if (decorator.line >= state.codeCache.lineBlockIds.size())
+            return;
+
+        int blockId = state.codeCache.lineBlockIds[decorator.line];
+        const Block* block = findBlock(state, blockId);
+        if (!block)
+            return;
+
+        ImVec2 origin  = ImGui::GetCursorScreenPos();
+        float barWidth = std::max(3.0f, decorator.width * 0.45f);
+        float padX     = (decorator.width - barWidth) * 0.5f;
+        ImU32 barColor = IM_COL32(block->color.r, block->color.g, block->color.b, 235);
+        ImGui::GetWindowDrawList()->AddRectFilled(
+            ImVec2(origin.x + padX, origin.y + 1.0f),
+            ImVec2(origin.x + padX + barWidth, origin.y + decorator.height - 1.0f),
+            barColor, 2.0f
+        );
+    });
+
     state.codePane.initialized = true;
 
     state.codeCache.needToUpdate = true;
     rebuildCodeCacheIfNeeded(state);
+    applyCodePaneBlockHighlights(state);
 }
 
 std::vector<ThemeColorSlot> getThemeColorSlots(CuteeColors& c)

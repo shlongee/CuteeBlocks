@@ -562,6 +562,12 @@ void rebuildCodeCacheIfNeeded(EditorState& state)
         {
             state.codePane.editor.SetText(state.codeCache.fullSource);
             state.codePane.editor.ClearMarkers();
+            if (state.codePane.initialized)
+            {
+                state.codePane.editor.SetText(state.codeCache.fullSource);
+                state.codePane.editor.ClearMarkers();
+                applyCodePaneBlockHighlights(state);
+            }
         }
     }
 
@@ -575,6 +581,8 @@ void applyCompilerErrorMarkers(EditorState& state, const std::string& fullLog)
         return;
 
     state.codePane.editor.ClearMarkers();
+    state.codePane.editor.ClearSquiggles();
+    applyCodePaneBlockHighlights(state);
     if (fullLog.empty())
         return;
 
@@ -600,16 +608,30 @@ void applyCompilerErrorMarkers(EditorState& state, const std::string& fullLog)
         if (lineNumber < 1 || lineNumber > maxLine)
             continue;
 
-        std::string kind    = match[2].str();
-        std::string message = match[3].str();
-        bool isWarning      = startsWithIgnoreCase(kind, "warning");
-        ImVec4 baseColor    = isWarning ? state.theme.colors.statusWarning : state.theme.colors.statusError;
-        ImU32 markerColor   = vec4ToU32(withAlpha(baseColor, 0.50f));
-        state.codePane.editor.AddMarker(std::size_t(lineNumber - 1), markerColor, markerColor, message, "");
+        std::size_t zeroBasedLine = std::size_t(lineNumber - 1);
+        std::string kind          = match[2].str();
+        std::string message       = match[3].str();
+        bool isWarning            = startsWithIgnoreCase(kind, "warning");
+        ImVec4 baseColor          = isWarning ? state.theme.colors.statusWarning : state.theme.colors.statusError;
+        ImU32 markerColor         = vec4ToU32(withAlpha(baseColor, 0.50f));
+        std::size_t glyphLength   = countUtf8Codepoints(state.codeCache.displayLines[zeroBasedLine]);
 
-        if (!isWarning && (lineNumber - 1) < int(state.codeCache.lineBlockIds.size()))
+        state.codePane.editor.AddMarker(zeroBasedLine, markerColor, markerColor, message, "");
+        if (glyphLength > 0)
         {
-            int errorBlockId = state.codeCache.lineBlockIds[lineNumber - 1];
+            state.codePane.editor.AddSquiggle(
+                TextEditor::DocPos(zeroBasedLine, 0),
+                TextEditor::DocPos(zeroBasedLine, glyphLength),
+                2,
+                markerColor,
+                message,
+                TextEditor::SquiggleStyle::background
+            );
+        }
+
+        if (!isWarning && zeroBasedLine < state.codeCache.lineBlockIds.size())
+        {
+            int errorBlockId = state.codeCache.lineBlockIds[zeroBasedLine];
             if (errorBlockId != -1 &&
                 std::find(state.status.errorBlockIds.begin(), state.status.errorBlockIds.end(), errorBlockId) ==
                     state.status.errorBlockIds.end())
@@ -617,6 +639,38 @@ void applyCompilerErrorMarkers(EditorState& state, const std::string& fullLog)
                 state.status.errorBlockIds.push_back(errorBlockId);
             }
         }
+    }
+}
+
+void applyCodePaneBlockHighlights(EditorState& state)
+{
+    if (!state.codePane.initialized)
+        return;
+
+    state.codePane.editor.ClearSquiggles(1);
+    float tintAlpha = state.theme.baseIsLight ? 0.14f : 0.18f;
+
+    std::size_t lineCount = std::min(state.codeCache.displayLines.size(), state.codeCache.lineBlockIds.size());
+    for (std::size_t lineIndex = 0; lineIndex < lineCount; lineIndex++)
+    {
+        int blockId = state.codeCache.lineBlockIds[lineIndex];
+        const Block* block = findBlock(state, blockId);
+        if (!block)
+            continue;
+
+        std::size_t glyphLength = countUtf8Codepoints(state.codeCache.displayLines[lineIndex]);
+        if (glyphLength == 0)
+            continue;
+
+        ImVec4 blockColor(block->color.r / 255.0f, block->color.g / 255.0f, block->color.b / 255.0f, tintAlpha);
+        state.codePane.editor.AddSquiggle(
+            TextEditor::DocPos(lineIndex, 0),
+            TextEditor::DocPos(lineIndex, glyphLength),
+            1,
+            vec4ToU32(blockColor),
+            "",
+            TextEditor::SquiggleStyle::background
+        );
     }
 }
 
@@ -708,7 +762,11 @@ void triggerBuildAndRun(EditorState& state)
     {
         state.status.errorBlockIds.clear();
         if (state.codePane.initialized)
+        {
             state.codePane.editor.ClearMarkers();
+            state.codePane.editor.ClearSquiggles();
+            applyCodePaneBlockHighlights(state);
+        }
     }
     else
     {

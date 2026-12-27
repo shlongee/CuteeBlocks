@@ -617,7 +617,11 @@ static void drawBottomStatusBar(EditorState& state, float statusHeight)
                 state.status.isError = false;
                 state.status.errorBlockIds.clear();
                 if (state.codePane.initialized)
+                {
                     state.codePane.editor.ClearMarkers();
+                    state.codePane.editor.ClearSquiggles();
+                    applyCodePaneBlockHighlights(state);
+                }
             }
         }
     }
@@ -1774,6 +1778,18 @@ static void drawCodePaneWindow(EditorState& state)
 
 #pragma region Modals (First Launch, Welcome, Unsaved, Settings, Setup, Details, Packs)
 
+static void SDLCALL onStorageFolderDialogDone(void* userData, const char* const* fileList, int)
+{
+    EditorState* state = static_cast<EditorState*>(userData);
+    if (!state || !state->modals.storageDialogMutex || !fileList || !fileList[0] || !fileList[0][0])
+        return;
+
+    SDL_LockMutex(state->modals.storageDialogMutex);
+    state->modals.pendingStoragePath    = fileList[0];
+    state->modals.hasPendingStoragePath = true;
+    SDL_UnlockMutex(state->modals.storageDialogMutex);
+}
+
 static void drawFirstLaunchModal(EditorState& state)
 {
     if (!state.modals.firstLaunchOpen)
@@ -1864,6 +1880,40 @@ static void drawFirstLaunchModal(EditorState& state)
         }
         if (!isEasy) ImGui::PopStyleColor(2);
 
+        if (state.modals.askStorageChoice)
+        {
+            ImGui::Separator();
+            ImGui::TextUnformatted(translateText(state, "first_launch.storage", "Where to store CuteeBlocks! files?"));
+
+            std::filesystem::path osDefaultDir = getDefaultOsDataDir();
+            if (ImGui::RadioButton(translateText(state, "first_launch.storage_os", "App Data Folder (keeps Desktop clean)"), state.modals.storageChoiceMode == 0))
+                state.modals.storageChoiceMode = 0;
+            if (state.modals.storageChoiceMode == 0)
+                ImGui::TextDisabled("  %s", toUtf8(osDefaultDir).c_str());
+
+            if (ImGui::RadioButton(translateText(state, "first_launch.storage_portable", "Portable (next to CuteeBlocks.exe)"), state.modals.storageChoiceMode == 1))
+                state.modals.storageChoiceMode = 1;
+            if (state.modals.storageChoiceMode == 1 && isRunningFromClutteredFolder())
+                ImGui::TextColored(themeColors.statusWarning, "  %s", translateText(state, "first_launch.storage_warn", "Heads up: this creates folders in your Desktop/Downloads!"));
+
+            if (ImGui::RadioButton(translateText(state, "first_launch.storage_custom", "Custom Folder..."), state.modals.storageChoiceMode == 2))
+                state.modals.storageChoiceMode = 2;
+            if (state.modals.storageChoiceMode == 2)
+            {
+                if (ImGui::Button(translateText(state, "first_launch.browse", "Browse...")))
+                {
+                    if (!state.modals.storageDialogMutex)
+                        state.modals.storageDialogMutex = SDL_CreateMutex();
+                    SDL_ShowOpenFolderDialog(onStorageFolderDialogDone, &state, state.window.mainWindow, nullptr, false);
+                }
+                if (!state.modals.customStoragePath.empty())
+                {
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("%s", state.modals.customStoragePath.c_str());
+                }
+            }
+        }
+
         ImGui::Separator();
         ImGui::Spacing();
         ImGui::Checkbox(translateText(state, "settings.borderless", "Hide Windows Title Bar (Borderless Window)"), &state.window.borderlessWindow);
@@ -1876,6 +1926,23 @@ static void drawFirstLaunchModal(EditorState& state)
             state.modals.firstLaunchOpen   = false;
             state.modals.welcomeOpen       = true;
             refreshAllBlocksForMode(state);
+            if (state.modals.askStorageChoice)
+            {
+                std::filesystem::path chosenRoot;
+                if (state.modals.storageChoiceMode == 1)
+                    chosenRoot = fromUtf8(SDL_GetBasePath());
+                else if (state.modals.storageChoiceMode == 2 && !state.modals.customStoragePath.empty())
+                    chosenRoot = fromUtf8(state.modals.customStoragePath.c_str());
+                else
+                    chosenRoot = getDefaultOsDataDir();
+
+                saveChosenAppRootDir(chosenRoot);
+                setDeferDiskWrites(false);
+                state.modals.askStorageChoice = false;
+                loadBlockPacks(state.packs, state.blockTemplates);
+                loadLanguagePacks(state.settings.languages);
+                syncDefaultTabNames(state);
+            }
             saveAppSettings(state);
             ImGui::CloseCurrentPopup();
         }
@@ -2613,7 +2680,10 @@ static void drawSetupPlaqueModal(EditorState& state)
             if (ImGui::Button(translateText(state, "setup.retry", "Retry"), ImVec2(118.0f * dpiScale, 34.0f * dpiScale)) ||
                 ImGui::IsKeyPressed(ImGuiKey_Enter, false))
             {
-                startToolchainDownload(state.setupDownload);
+                if (state.setupDownload.isAssetDownload)
+                    startStarterAssetsDownload(state.setupDownload, state.setupDownload.assetZipUrl, state.setupDownload.assetDestDir);
+                else
+                    startToolchainDownload(state.setupDownload);
             }
             ImGui::PopStyleColor(2);
 
@@ -2896,8 +2966,34 @@ void updateSetupPlaque(EditorState& state)
     pollThemeDialogs(state);
     pollProjectDialogs(state);
 
+    if (state.modals.storageDialogMutex)
+    {
+        SDL_LockMutex(state.modals.storageDialogMutex);
+        if (state.modals.hasPendingStoragePath)
+        {
+            state.modals.customStoragePath     = std::move(state.modals.pendingStoragePath);
+            state.modals.hasPendingStoragePath = false;
+            state.modals.storageChoiceMode     = 2;
+        }
+        SDL_UnlockMutex(state.modals.storageDialogMutex);
+    }
+
+    bool wasAssetDownload = state.setupDownload.isAssetDownload;
     if (pollToolchainDownload(state.setupDownload))
-        triggerBuildAndRun(state);
+    {
+        if (wasAssetDownload)
+        {
+            state.setupDownload.isAssetDownload   = false;
+            state.interaction.dynamicSymbolsDirty = true;
+            state.status.text                     = translateText(state, "setup.assets_done", "Example assets downloaded! :D");
+            state.status.isError                  = false;
+            state.status.timestamp                = SDL_GetTicks();
+        }
+        else
+        {
+            triggerBuildAndRun(state);
+        }
+    }
 }
 
 void renderEditorUI(EditorState& state)
@@ -3235,6 +3331,16 @@ void cleanupEditor(EditorState& state)
         SDL_DestroyMutex(state.setupDownload.mutex);
         state.setupDownload.mutex = nullptr;
     }
+
+    if (state.modals.storageDialogMutex)
+    {
+        SDL_DestroyMutex(state.modals.storageDialogMutex);
+        state.modals.storageDialogMutex = nullptr;
+    }
+
+    if (state.codePane.initialized)
+        state.codePane.editor.ClearLineDecorator();
+
 }
 
 #pragma endregion

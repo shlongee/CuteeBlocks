@@ -246,7 +246,7 @@
       "order": 10,
       "color": "#9A32CC",
       "codeFormat": "VfxBloom({}, {}, {});",
-      "easyFormat": "bloom glow: threshold {}, intensity {}, scatter {}",
+      "easyFormat": "Bloom glow: threshold {}, intensity {}, scatter {}",
       "cppFormat": "CuteVfxBloom({}, {}, {});",
       "defaultArguments": [ "0.85f", "0.42f", "0.68f" ],
       "fields": [
@@ -278,7 +278,7 @@
       "order": 12,
       "color": "#9A32CC",
       "codeFormat": "VfxBloomTint({});",
-      "easyFormat": "bloom tint {}",
+      "easyFormat": "Bloom tint {}",
       "cppFormat": "CuteVfxBloomTint({});",
       "defaultArguments": [ "Color{ 0, 176, 255, 255 }" ],
       "fields": [
@@ -318,7 +318,7 @@
       "order": 16,
       "color": "#9A32CC",
       "codeFormat": "VfxSelectiveGlow({}, {});",
-      "easyFormat": "glow layers only? {}, glow power {}",
+      "easyFormat": "Glow layers only? {}, glow power {}",
       "cppFormat": "CuteVfxSelectiveGlow({}, {});",
       "defaultArguments": [ "true", "1.4f" ],
       "fields": [
@@ -344,7 +344,7 @@
       "order": 18,
       "color": "#B84BE0",
       "codeFormat": "GlowLayer({})",
-      "easyFormat": "glowing objects (power {})",
+      "easyFormat": "Glowing objects (power {})",
       "cppHeaderLines": [ "CuteBeginGlowLayer({});" ],
       "cppFooterLines": [ "CuteEndGlowLayer();" ],
       "defaultArguments": [ "1.0f" ],
@@ -365,7 +365,7 @@
       "order": 20,
       "color": "#9A32CC",
       "codeFormat": "VfxColorAdjust({}, {}, {}, {});",
-      "easyFormat": "color grade: exposure {}, contrast {}, saturation {}, warmth {}",
+      "easyFormat": "Color grade: exposure {}, contrast {}, saturation {}, warmth {}",
       "cppFormat": "CuteVfxColorAdjust({}, {}, {}, {});",
       "defaultArguments": [ "0.0f", "1.04f", "1.10f", "0.0f" ],
       "fields": [
@@ -563,7 +563,7 @@
       "order": 40,
       "color": "#9A32CC",
       "codeFormat": "VfxTonemap({});",
-      "easyFormat": "tonemap curve {}",
+      "easyFormat": "Tonemap curve {}",
       "cppFormat": "CuteVfxTonemap({});",
       "defaultArguments": [ "0" ],
       "fields": [
@@ -583,7 +583,7 @@
       "order": 50,
       "color": "#9A32CC",
       "codeFormat": "VfxVignette({}, {}, {});",
-      "easyFormat": "vignette intensity {}, smoothness {}, color {}",
+      "easyFormat": "Vignette intensity {}, smoothness {}, color {}",
       "cppFormat": "CuteVfxVignette({}, {}, {});",
       "defaultArguments": [ "0.32f", "0.60f", "Color{ 6, 18, 42, 255 }" ],
       "fields": [
@@ -681,7 +681,7 @@
       "order": 70,
       "color": "#9A32CC",
       "codeFormat": "VfxLensFlare({}, {});",
-      "easyFormat": "lens flare intensity {}, ghosts {}",
+      "easyFormat": "Lens flare intensity {}, ghosts {}",
       "cppFormat": "CuteVfxLensFlare({}, {});",
       "defaultArguments": [ "0.28f", "4" ],
       "fields": [
@@ -707,7 +707,7 @@
       "order": 72,
       "color": "#9A32CC",
       "codeFormat": "VfxStreaks({}, {}, {}, {});",
-      "easyFormat": "lens streaks: strength {}, length {}, threshold {}, chroma {}",
+      "easyFormat": "Lens streaks: strength {}, length {}, threshold {}, chroma {}",
       "cppFormat": "CuteVfxAnamorphicStreaks({}, {}, {}, {});",
       "defaultArguments": [ "0.25f", "0.25f", "0.25f", "0.25f" ],
       "fields": [
@@ -848,7 +848,7 @@
       "order": 200,
       "color": "#E05A97",
       "codeFormat": "BlendMode({})",
-      "easyFormat": "blend mode {}",
+      "easyFormat": "Blend mode {}",
       "cppHeaderLines": [ "BeginBlendMode({});" ],
       "cppFooterLines": [ "EndBlendMode();" ],
       "defaultArguments": [ "BLEND_ADDITIVE" ],
@@ -869,7 +869,7 @@
       "order": 205,
       "color": "#E05A97",
       "codeFormat": "PartMotion({}, {}, {}, {}, {}, {});",
-      "easyFormat": "particle motion: dir {}°, spread {}°, speed {}..{}, gravity {}, drag {}",
+      "easyFormat": "Particle motion: dir {}°, spread {}°, speed {}..{}, gravity {}, drag {}",
       "cppFormat": "CutePartMotion({}, {}, {}, {}, {}, {});",
       "defaultArguments": [ "-90.0f", "360.0f", "60.0f", "170.0f", "0.0f", "0.95f" ],
       "fields": [
@@ -919,7 +919,7 @@
       "order": 210,
       "color": "#E05A97",
       "codeFormat": "PartStyle({}, {}, {}, {}, {}, {});",
-      "easyFormat": "particle look: size {}->{}, color {}->{}, shape {}, blend {}",
+      "easyFormat": "Particle look: size {}->{}, color {}->{}, shape {}, blend {}",
       "cppFormat": "CutePartStyle({}, {}, {}, {}, {}, {});",
       "defaultArguments": [ "8.0f", "0.5f", "GOLD", "Color{ 255, 110, 195, 0 }", "3", "BLEND_ADDITIVE" ],
       "fields": [
@@ -969,7 +969,7 @@
       "order": 215,
       "color": "#E05A97",
       "codeFormat": "EmitParticles({}, {}, {}, {});",
-      "easyFormat": "emit particles at ({}, {}), count {}, life {}",
+      "easyFormat": "Emit particles at ({}, {}), count {}, life {}",
       "cppFormat": "CuteEmitParticles({}, {}, {}, {});",
       "defaultArguments": [ "400", "225", "20", "0.60f" ],
       "fields": [
@@ -1007,7 +1007,7 @@
       "order": 220,
       "color": "#E05A97",
       "codeFormat": "SpawnParticles({}, {}, {}, {}, {}, {});",
-      "easyFormat": "quick burst at ({}, {}), count {}, color {}, speed {}, life {}",
+      "easyFormat": "Quick burst at ({}, {}), count {}, color {}, speed {}, life {}",
       "cppFormat": "CuteSpawnParticles({}, {}, {}, {}, {}, {});",
       "defaultArguments": [ "400", "225", "18", "GOLD", "140.0f", "0.55f" ],
       "fields": [
@@ -1057,7 +1057,7 @@
       "order": 225,
       "color": "#E05A97",
       "codeFormat": "UpdateParticles({});",
-      "easyFormat": "update particles with {}",
+      "easyFormat": "Update particles with {}",
       "cppFormat": "CuteUpdateParticles({});",
       "defaultArguments": [ "dt" ],
       "fields": [
@@ -1109,7 +1109,7 @@
       "order": 235,
       "color": "#E05A97",
       "codeFormat": "ShiftParticles({}, {});",
-      "easyFormat": "shift active particles by dx {}, dy {}",
+      "easyFormat": "Shift active particles by dx {}, dy {}",
       "cppFormat": "CuteShiftParticles({}, {});",
       "defaultArguments": [ "0.0f", "cameraDeltaY" ],
       "fields": [
@@ -1135,7 +1135,7 @@
       "order": 240,
       "color": "#E05A97",
       "codeFormat": "DrawParticles();",
-      "easyFormat": "draw particles",
+      "easyFormat": "Draw particles",
       "cppFormat": "CuteDrawParticles();",
       "defaultArguments": [],
       "info": "Draws all active particles (wrap in GlowLayer for realistic HDR glow)."
@@ -1159,7 +1159,7 @@
       "order": 250,
       "color": "#E05A97",
       "codeFormat": "AddScreenShake({});",
-      "easyFormat": "screen shake {}",
+      "easyFormat": "Screen shake {}",
       "cppFormat": "CuteAddScreenShake({});",
       "defaultArguments": [ "5.0f" ],
       "fields": [
