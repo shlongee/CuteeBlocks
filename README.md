@@ -48,6 +48,7 @@ CuteeBlocks! is free and open-source under **GPL-3.0**. If it helps you learn C+
 - [GitHub Sponsors](#)
 - [Ko-fi](#)
 - [Boosty](#)
+
 (soon will be available!)
 ## License
 
