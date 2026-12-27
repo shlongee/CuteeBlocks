@@ -198,12 +198,31 @@ struct DraggedStackRoot
     ImVec2 grabOffset{};
 };
 
+struct CodeLineBox
+{
+    std::size_t startCol = 0; // Zero-based UTF-8 codepoint index on the line
+    std::size_t endCol   = 0;
+    SDL_Color   rawColor{};
+    int         depth = 0;          // 0 = outermost block box, higher = nested inside
+    int         shape = 0;          // 0=Block, 1=Capsule, 2=Hexagon, 3=StringBox, 4=ColorBox, 5=Octagon
+    bool        isPill = false;     // True -> dark pillBg behind argument literal
+    bool        flushVertical = false; // True on container header/branch/footer so spine connects cleanly
+};
+
+struct CodeSpineBar
+{
+    std::size_t col = 0;
+    SDL_Color   rawColor{};
+};
+
 struct GeneratedCodeCache
 {
-    bool                     needToUpdate = true;
-    std::vector<std::string> displayLines;
-    std::vector<int>         lineBlockIds;
-    std::string              fullSource;
+    bool                                    needToUpdate = true;
+    std::vector<std::string>                displayLines;
+    std::vector<int>                        lineBlockIds;
+    std::vector<std::vector<CodeLineBox>>   lineBoxes;
+    std::vector<std::vector<CodeSpineBar>>  lineSpines;
+    std::string                             fullSource;
 };
 
 enum class MutatorAction
@@ -368,6 +387,7 @@ struct CodePaneState
     bool        initialized = false;
     bool        focused = false;
     float       fontSize = 18.0f;
+    TextEditor::CodeBgStyle bgStyle;
     int         syncScrollToBlockId = -1;
     std::size_t lastSyncedLine = std::size_t(-1);
     float       savedScrollX = 0.0f;
@@ -404,6 +424,7 @@ struct SettingsState
     int         activeTab = 0;
     float       generalScrollY = 0.0f;
     float       colorsScrollY = 0.0f;
+    float       codeStyleScrollY = 0.0f;
     int         restoreGeneralScrollFrames = 0;
     int         restoreColorsScrollFrames = 0;
     int         previousPopupStackSize = 0;

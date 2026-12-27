@@ -1842,15 +1842,6 @@ static void drawFirstLaunchModal(EditorState& state)
         float halfWidth = (ImGui::GetContentRegionAvail().x - 10.0f * dpiScale) * 0.5f;
         bool isDark = !state.theme.baseIsLight;
 
-        if (isDark) { ImGui::PushStyleColor(ImGuiCol_Button, themeColors.toggleActiveBg); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, themeColors.toggleActiveHovered); }
-        if (ImGui::Button(translateText(state, "first_launch.theme_dark", "Twilight Dark"), ImVec2(halfWidth, 34.0f * dpiScale)))
-        {
-            setThemePreset(state, ThemePreset::TwilightDark);
-            applyCuteeTheme(state);
-        }
-        if (isDark) ImGui::PopStyleColor(2);
-
-        ImGui::SameLine();
         if (!isDark) { ImGui::PushStyleColor(ImGuiCol_Button, themeColors.toggleActiveBg); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, themeColors.toggleActiveHovered); }
         if (ImGui::Button(translateText(state, "first_launch.theme_light", "Cutee Light"), ImVec2(halfWidth, 34.0f * dpiScale)))
         {
@@ -1858,6 +1849,15 @@ static void drawFirstLaunchModal(EditorState& state)
             applyCuteeTheme(state);
         }
         if (!isDark) ImGui::PopStyleColor(2);
+
+        ImGui::SameLine();
+        if (isDark) { ImGui::PushStyleColor(ImGuiCol_Button, themeColors.toggleActiveBg); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, themeColors.toggleActiveHovered); }
+        if (ImGui::Button(translateText(state, "first_launch.theme_dark", "Twilight Dark"), ImVec2(halfWidth, 34.0f * dpiScale)))
+        {
+            setThemePreset(state, ThemePreset::TwilightDark);
+            applyCuteeTheme(state);
+        }
+        if (isDark) ImGui::PopStyleColor(2);
 
         ImGui::Spacing();
         ImGui::TextUnformatted(translateText(state, "first_launch.mode", "Starting Block Mode"));
@@ -2523,6 +2523,89 @@ static void drawSettingsModal(EditorState& state)
                     saveAppSettings(state);
                 ImGui::PopID();
             }
+
+            ImGui::EndChild();
+            ImGui::EndTabItem();
+        }
+
+        ImGuiTabItemFlags codeStyleFlags = (state.settings.justOpened && state.settings.activeTab == 2) ? ImGuiTabItemFlags_SetSelected : 0;
+        if (ImGui::BeginTabItem(translateText(state, "settings.tab_code_style", "Code Style"), nullptr, codeStyleFlags))
+        {
+            state.settings.activeTab = 2;
+            float bodyHeight = std::max(120.0f * dpiScale, ImGui::GetContentRegionAvail().y - 44.0f * dpiScale);
+            ImGui::BeginChild("##CodeStyleScroll", ImVec2(0.0f, bodyHeight), false);
+
+            auto& bgStyle = state.codePane.bgStyle;
+            bool changed  = false;
+            auto sliderF = [&](const char* label, float* value, float minV, float maxV, const char* fmt = "%.1f") {
+                ImGui::SetNextItemWidth(220.0f * dpiScale);
+                if (ImGui::SliderFloat(label, value, minV, maxV, fmt))
+                    changed = true;
+                if (ImGui::IsItemDeactivatedAfterEdit())
+                    saveAppSettings(state);
+            };
+
+            if (ImGui::CollapsingHeader(translateText(state, "settings.cs_spacing", "Spacing & Spine"), ImGuiTreeNodeFlags_DefaultOpen))
+            {
+                sliderF("Line Spacing", &bgStyle.lineSpacing, 1.0f, 2.5f, "%.2fx");
+                sliderF("Nesting Step Y (px)", &bgStyle.stepY, 0.5f, 10.0f);
+                sliderF("Outer Block Pad X (px)", &bgStyle.blockPadX, 0.0f, 16.0f);
+                sliderF("Inner Reporter Pad X (px)", &bgStyle.innerPadX, 0.0f, 12.0f);
+                sliderF("Argument Pill Pad X (px)", &bgStyle.pillPadX, 0.0f, 12.0f);
+                sliderF("Spine Width (glyphs)", &bgStyle.spineWidthGlyphs, 0.5f, 4.0f, "%.2f");
+            }
+
+            if (ImGui::CollapsingHeader(translateText(state, "settings.cs_shapes", "Rounding & Borders"), ImGuiTreeNodeFlags_DefaultOpen))
+            {
+                sliderF("Block Rounding (px)", &bgStyle.blockRounding, 0.0f, 12.0f);
+                sliderF("String Rounding (px)", &bgStyle.stringRounding, 0.0f, 12.0f);
+                sliderF("Color Rounding (px)", &bgStyle.colorRounding, 0.0f, 12.0f);
+                sliderF("Border Thickness (px)", &bgStyle.borderThickness, 0.0f, 4.0f);
+                sliderF("Hexagon Tip Max (px)", &bgStyle.hexTipMax, 1.0f, 14.0f);
+                sliderF("Octagon Cut Max (px)", &bgStyle.octagonCutMax, 1.0f, 12.0f);
+            }
+
+            if (ImGui::CollapsingHeader(translateText(state, "settings.cs_types", "Per-Type Height & Width"), ImGuiTreeNodeFlags_DefaultOpen))
+            {
+                static const char* kTypeLabels[8] = {
+                    "Block (Statement / Container)",
+                    "Number / Any (Capsule)",
+                    "Bool (Hexagon < >)",
+                    "String",
+                    "Color",
+                    "Vec / Struct / Resource (Octagon)",
+                    "Function / Call Arg",
+                    "Dropdown / Key (e.g. KEY_D)"
+                };
+                for (int i = 0; i < 8; i++)
+                {
+                    ImGui::PushID(i);
+                    ImGui::TextUnformatted(kTypeLabels[i]);
+                    ImGui::SetNextItemWidth(160.0f * dpiScale);
+                    if (ImGui::SliderFloat("Height Inset", &bgStyle.shapeInsetY[i], -6.0f, 12.0f, "%.1f px"))
+                        changed = true;
+                    if (ImGui::IsItemDeactivatedAfterEdit())
+                        saveAppSettings(state);
+                    ImGui::SameLine();
+                    ImGui::SetNextItemWidth(160.0f * dpiScale);
+                    if (ImGui::SliderFloat("Extra Pad X", &bgStyle.shapePadX[i], -6.0f, 12.0f, "%.1f px"))
+                        changed = true;
+                    if (ImGui::IsItemDeactivatedAfterEdit())
+                        saveAppSettings(state);
+                    ImGui::PopID();
+                }
+            }
+
+            ImGui::Spacing();
+            if (ImGui::Button(translateText(state, "settings.cs_reset", "Reset Code Style Defaults")))
+            {
+                bgStyle = TextEditor::CodeBgStyle{};
+                changed = true;
+                saveAppSettings(state);
+            }
+
+            if (changed && state.codePane.initialized)
+                state.codePane.editor.SetCodeBgStyle(bgStyle);
 
             ImGui::EndChild();
             ImGui::EndTabItem();

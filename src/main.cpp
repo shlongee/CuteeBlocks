@@ -417,6 +417,16 @@ SDL_AppResult SDL_AppInit(void** appState, int argc, char* argv[])
 
     loadAppSettings(app->state);
 
+    // Match OS Light / Dark theme on first launch before the initial frame renders
+    if (!app->state.settings.firstLaunchDone)
+    {
+        SDL_SystemTheme systemTheme = SDL_GetSystemTheme();
+        if (systemTheme == SDL_SYSTEM_THEME_LIGHT)
+            setThemePreset(app->state, ThemePreset::CuteeLight);
+        else if (systemTheme == SDL_SYSTEM_THEME_DARK)
+            setThemePreset(app->state, ThemePreset::TwilightDark);
+    }
+
     int initialWidth  = app->state.window.hasSavedPlacement ? app->state.window.savedWidth : int(1280 * dpiScale);
     int initialHeight = app->state.window.hasSavedPlacement ? app->state.window.savedHeight : int(720 * dpiScale);
     bool startMaximized = !app->state.window.hasSavedPlacement || app->state.window.savedMaximized;

@@ -101,6 +101,7 @@ void loadAppSettings(EditorState& state)
     state.history.maxBlockUndoSteps   = 100;
     state.sidebar.templateScale       = 1.0f;
     state.codePane.fontSize           = 18.0f;
+    state.codePane.bgStyle            = TextEditor::CodeBgStyle{};
 
     state.settings.showCanvasGrid     = true;
     state.settings.tutorialCompleted  = false;
@@ -202,7 +203,7 @@ void loadAppSettings(EditorState& state)
             state.settings.windowSize.y     = std::max(260.0f, document.value("settingsWinH", 520.0f));
             state.settings.hasSavedWindow   = true;
         }
-        state.settings.activeTab      = std::clamp(document.value("settingsActiveTab", 0), 0, 1);
+        state.settings.activeTab      = std::clamp(document.value("settingsActiveTab", 0), 0, 2);
         state.settings.generalScrollY = std::max(0.0f, document.value("settingsGeneralScrollY", 0.0f));
         state.settings.colorsScrollY  = std::max(0.0f, document.value("settingsColorsScrollY", 0.0f));
 
@@ -223,6 +224,36 @@ void loadAppSettings(EditorState& state)
 
         if (state.theme.preset == ThemePreset::Custom && document.contains("colors"))
             applyColorsFromJsonObject(document["colors"], state.theme.colors);
+
+        if (document.contains("codeBgStyle") && document["codeBgStyle"].is_object())
+        {
+            const json& bg = document["codeBgStyle"];
+            auto& s = state.codePane.bgStyle;
+            s.lineSpacing = std::clamp(bg.value("lineSpacing", s.lineSpacing), 1.0f, 2.5f);
+            s.stepY = std::clamp(bg.value("stepY", s.stepY), 0.5f, 10.0f);
+            s.blockPadX = std::clamp(bg.value("blockPadX", s.blockPadX), 0.0f, 16.0f);
+            s.innerPadX = std::clamp(bg.value("innerPadX", s.innerPadX), 0.0f, 12.0f);
+            s.pillPadX = std::clamp(bg.value("pillPadX", s.pillPadX), 0.0f, 12.0f);
+            s.spineWidthGlyphs = std::clamp(bg.value("spineWidthGlyphs", s.spineWidthGlyphs), 0.5f, 4.0f);
+            s.blockRounding = std::clamp(bg.value("blockRounding", s.blockRounding), 0.0f, 12.0f);
+            s.stringRounding = std::clamp(bg.value("stringRounding", s.stringRounding), 0.0f, 12.0f);
+            s.colorRounding = std::clamp(bg.value("colorRounding", s.colorRounding), 0.0f, 12.0f);
+            s.borderThickness = std::clamp(bg.value("borderThickness", s.borderThickness), 0.0f, 4.0f);
+            s.hexTipMax = std::clamp(bg.value("hexTipMax", s.hexTipMax), 1.0f, 14.0f);
+            s.octagonCutMax = std::clamp(bg.value("octagonCutMax", s.octagonCutMax), 1.0f, 12.0f);
+            if (bg.contains("shapeInsetY") && bg["shapeInsetY"].is_array())
+            {
+                for (int i = 0; i < 8 && i < int(bg["shapeInsetY"].size()); i++)
+                    if (bg["shapeInsetY"][i].is_number())
+                        s.shapeInsetY[i] = std::clamp(bg["shapeInsetY"][i].get<float>(), -6.0f, 12.0f);
+            }
+            if (bg.contains("shapePadX") && bg["shapePadX"].is_array())
+            {
+                for (int i = 0; i < 8 && i < int(bg["shapePadX"].size()); i++)
+                    if (bg["shapePadX"][i].is_number())
+                        s.shapePadX[i] = std::clamp(bg["shapePadX"][i].get<float>(), -6.0f, 12.0f);
+            }
+        }
     }
     catch (const std::exception& error)
     {
@@ -269,6 +300,33 @@ bool saveAppSettings(const EditorState& state)
     document["firstLaunchDone"]      = state.settings.firstLaunchDone;
     document["borderlessWindow"]     = state.window.borderlessWindow;
     document["hideFloatSuffix"]      = state.settings.hideFloatSuffix;
+
+    {
+        const auto& s = state.codePane.bgStyle;
+        json insets = json::array();
+        json pads = json::array();
+        for (int i = 0; i < 8; i++)
+        {
+            insets.push_back(s.shapeInsetY[i]);
+            pads.push_back(s.shapePadX[i]);
+        }
+        document["codeBgStyle"] = {
+            { "lineSpacing",      s.lineSpacing },
+            { "stepY",            s.stepY },
+            { "blockPadX",        s.blockPadX },
+            { "innerPadX",        s.innerPadX },
+            { "pillPadX",         s.pillPadX },
+            { "spineWidthGlyphs", s.spineWidthGlyphs },
+            { "blockRounding",    s.blockRounding },
+            { "stringRounding",   s.stringRounding },
+            { "colorRounding",    s.colorRounding },
+            { "borderThickness",  s.borderThickness },
+            { "hexTipMax",        s.hexTipMax },
+            { "octagonCutMax",    s.octagonCutMax },
+            { "shapeInsetY",      insets },
+            { "shapePadX",        pads }
+        };
+    }
 
     if (!state.settings.ignoredUpdateFiles.empty())
         document["ignoredUpdateFiles"] = state.settings.ignoredUpdateFiles;
