@@ -315,7 +315,7 @@ static void pushUndoSnapshotEntry(EditorState& state, BlockHistoryEntry entry)
     state.history.redoStack.clear();
 }
 
-static void pushCurrentUndoSnapshot(EditorState& state)
+void pushCurrentUndoSnapshot(EditorState& state)
 {
     pushUndoSnapshotEntry(state, captureHistorySnapshot(state));
 }

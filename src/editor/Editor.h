@@ -370,6 +370,15 @@ struct TabBarUiState
 
 struct SidebarState
 {
+    int                                    activeLeftTab = 0; // 0 = Blocks, 1 = Data
+    int                                    dataFilter = 0;    // 0=All, 1=Vars, 2=Colors, 3=Lists, 4=Structs, 5=Enums, 6=Funcs
+    std::string                            dataSearch;
+    std::unordered_map<int, bool>          dataOpenState;
+    int                                    dataDragBlockId = -1;
+    int                                    dataDragPriority = 0;
+    bool                                   dataDragMoved = false;
+    bool                                   dataDragHasSnapshot = false;
+    BlockHistoryEntry                      dataDragSnapshot;
     std::string                            templateSearch;
     std::string                            activePackFilter;
     float                                  templateScale = 1.0f;
@@ -491,6 +500,12 @@ struct ModalState
     SDL_Mutex*  storageDialogMutex = nullptr;
     bool        hasPendingStoragePath = false;
     std::string pendingStoragePath;
+
+    bool packsBrowserOpen = false;
+    bool renameSymbolOpen = false;
+    int  renameTargetBlockId = -1;
+    std::string renameOldName;
+    std::string renameNewName;
 };
 
 #pragma endregion

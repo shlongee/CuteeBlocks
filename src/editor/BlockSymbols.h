@@ -30,3 +30,9 @@ std::vector<TypedSuggestionChip> collectTypedSuggestionsForField(const EditorSta
 
 // Rebuilds dynamic "My Variables & Functions" items, color swatches, dynamic slot types, and static warnings
 void rebuildDynamicSymbolsAndWarnings(EditorState& state);
+
+// Renames a declared variable, color, list, struct, enum, or function across all tabs as 1 undo step
+int renameSymbolEverywhere(EditorState& state, int declBlockId, const std::string& oldName, const std::string& newName);
+
+// Reorders two top-level declaration blocks (works whether chained together or separate)
+bool reorderTopLevelDeclaration(EditorState& state, int sourceBlockId, int targetBlockId, bool placeAfter, bool recordUndo = true);

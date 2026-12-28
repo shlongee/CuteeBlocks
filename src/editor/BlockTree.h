@@ -195,4 +195,6 @@ void commitDragUndoTracking(EditorState& state);
 void beginPillUndoTracking(EditorState& state, int blockId, int argumentIndex, int branchIndex = -1);
 void commitPillUndoTracking(EditorState& state);
 
+void pushCurrentUndoSnapshot(EditorState& state);
+
 #pragma endregion

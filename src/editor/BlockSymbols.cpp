@@ -1410,4 +1410,211 @@ void rebuildDynamicSymbolsAndWarnings(EditorState& state)
     state.interaction.dynamicSymbolsDirty = false;
 }
 
+static bool isIdentByteChar(char ch)
+{
+    unsigned char u = static_cast<unsigned char>(ch);
+    return std::isalnum(u) || u == '_' || u >= 0x80;
+}
+
+// Replaces whole-identifier occurrences of `oldName` with `newName` while skipping "..." string literals
+static int replaceWholeIdentifierOutsideStrings(std::string& text, const std::string& oldName, const std::string& newName)
+{
+    if (oldName.empty() || oldName == newName)
+        return 0;
+
+    int replacements = 0;
+    bool inString    = false;
+    bool escaped     = false;
+    std::size_t pos  = 0;
+
+    while (pos < text.size())
+    {
+        char ch = text[pos];
+        if (inString)
+        {
+            if (escaped) escaped = false;
+            else if (ch == '\\') escaped = true;
+            else if (ch == '"') inString = false;
+            pos++;
+            continue;
+        }
+        if (ch == '"')
+        {
+            inString = true;
+            pos++;
+            continue;
+        }
+
+        if (text.compare(pos, oldName.size(), oldName) == 0)
+        {
+            bool leftOk  = (pos == 0) || !isIdentByteChar(text[pos - 1]);
+            std::size_t endPos = pos + oldName.size();
+            bool rightOk = (endPos == text.size()) || !isIdentByteChar(text[endPos]);
+            if (leftOk && rightOk)
+            {
+                text.replace(pos, oldName.size(), newName);
+                pos += newName.size();
+                replacements++;
+                continue;
+            }
+        }
+        pos++;
+    }
+    return replacements;
+}
+
+int renameSymbolEverywhere(EditorState& state, int declBlockId, const std::string& oldName, const std::string& newName)
+{
+    if (oldName.empty() || newName.empty() || oldName == newName)
+        return 0;
+    if (!findBlock(state, declBlockId))
+        return 0;
+
+    pushCurrentUndoSnapshot(state);
+
+    int totalChanged = 0;
+    auto updateSlotVector = [&](Block& block, std::vector<ArgumentSlot>& slots, int branchIndex) {
+        for (int slotIndex = 0; slotIndex < int(slots.size()); slotIndex++)
+        {
+            ArgumentSlot& slot = slots[slotIndex];
+            if (slot.reporterBlockId != -1)
+                continue;
+
+            const FieldSpec* field = (branchIndex < 0) ? getBlockFieldSpec(state, block, slotIndex) : nullptr;
+            // Skip plain text message slots (e.g. window title or DrawText string)
+            if (field && field->kind == FieldKind::Text && slot.expectedType == ValueType::String)
+                continue;
+
+            if (slot.literal == oldName)
+            {
+                slot.literal       = newName;
+                slot.shadowLiteral = newName;
+                totalChanged++;
+                markBlockAndAncestorsDirty(state, block.id);
+            }
+            else if (replaceWholeIdentifierOutsideStrings(slot.literal, oldName, newName) > 0)
+            {
+                slot.shadowLiteral = slot.literal;
+                totalChanged++;
+                markBlockAndAncestorsDirty(state, block.id);
+            }
+        }
+    };
+
+    for (auto& [id, block] : state.blocks)
+    {
+        updateSlotVector(block, block.slots, -1);
+        for (int branchIndex = 0; branchIndex < int(block.branches.size()); branchIndex++)
+            updateSlotVector(block, block.branches[branchIndex].slots, branchIndex);
+
+        block.label = buildBlockCode(getBlockDisplayFormat(state, block), collectSlotTexts(state, block.slots));
+    }
+
+    if (totalChanged > 0)
+    {
+        state.interaction.dynamicSymbolsDirty = true;
+        layoutAllBlocks(state);
+        markCodeNeedToUpdate(state);
+    }
+    return totalChanged;
+}
+
+bool reorderTopLevelDeclaration(EditorState& state, int sourceBlockId, int targetBlockId, bool placeAfter, bool recordUndo)
+{
+    if (sourceBlockId == targetBlockId)
+        return false;
+
+    Block* source = findBlock(state, sourceBlockId);
+    Block* target = findBlock(state, targetBlockId);
+    if (!source || !target || !source->isTopLevel || !target->isTopLevel)
+        return false;
+    if (source->topLevelPriority != target->topLevelPriority)
+        return false;
+
+    if (recordUndo)
+        pushCurrentUndoSnapshot(state);
+
+    // Check if source and target live inside the same linked top-level chain
+    int sourceRootId = findRootId(state, sourceBlockId);
+    int targetRootId = findRootId(state, targetBlockId);
+    bool sameChain   = (sourceRootId == targetRootId);
+
+    if (sameChain)
+    {
+        // Save the TRUE chain head anchor BEFORE splicing so the stack never shifts vertically!
+        float anchorX = source->rect.x;
+        float anchorY = source->rect.y;
+        if (const Block* oldRoot = findBlock(state, sourceRootId))
+        {
+            anchorX = oldRoot->rect.x;
+            anchorY = oldRoot->rect.y;
+        }
+
+        // Detach `source` from its current chain neighbors cleanly
+        int oldPrev = source->prevId;
+        int oldNext = source->nextId;
+        if (oldPrev != -1)
+        {
+            if (Block* prevBlock = findBlock(state, oldPrev))
+                prevBlock->nextId = oldNext;
+        }
+        if (oldNext != -1)
+        {
+            if (Block* nextBlock = findBlock(state, oldNext))
+                nextBlock->prevId = oldPrev;
+        }
+        source->prevId = -1;
+        source->nextId = -1;
+
+        // Splice `source` right before or after `target`
+        if (placeAfter)
+        {
+            int targetNext = target->nextId;
+            source->prevId = target->id;
+            source->nextId = targetNext;
+            target->nextId = source->id;
+            if (targetNext != -1)
+            {
+                if (Block* nextBlock = findBlock(state, targetNext))
+                    nextBlock->prevId = source->id;
+            }
+        }
+        else
+        {
+            int targetPrev = target->prevId;
+            source->prevId = targetPrev;
+            source->nextId = target->id;
+            target->prevId = source->id;
+            if (targetPrev != -1)
+            {
+                if (Block* prevBlock = findBlock(state, targetPrev))
+                    prevBlock->nextId = source->id;
+            }
+        }
+
+        // Restore exact chain head anchor (even if the head block itself changed!)
+        int newRootId = findRootId(state, source->id);
+        if (Block* newRoot = findBlock(state, newRootId))
+        {
+            newRoot->rect.x = anchorX;
+            newRoot->rect.y = anchorY;
+        }
+    }
+    else
+    {
+        // Separate unchained roots: shift source root Y directly above or below target root
+        if (Block* sourceRoot = findBlock(state, sourceRootId); sourceRoot && findBlock(state, targetRootId))
+        {
+            const Block* targetRoot = findBlock(state, targetRootId);
+            sourceRoot->rect.y = placeAfter ? (targetRoot->rect.y + targetRoot->rect.h + 12.0f)
+                                            : (targetRoot->rect.y - 12.0f);
+        }
+    }
+
+    layoutAllBlocks(state);
+    state.interaction.dynamicSymbolsDirty = true;
+    markCodeNeedToUpdate(state);
+    return true;
+}
+
 #pragma endregion
