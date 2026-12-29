@@ -212,6 +212,40 @@
         "label": "||  OR  (either true)",
         "value": "||"
       }
+    ],
+    "cpp.cmp_ops": [
+      {
+        "label": "==  Equal to",
+        "value": "=="
+      },
+      {
+        "label": "!=  Not equal to",
+        "value": "!="
+      },
+      {
+        "label": "<   Less than",
+        "value": "<"
+      },
+      {
+        "label": "<=  Less than or equal",
+        "value": "<="
+      },
+      {
+        "label": ">   Greater than",
+        "value": ">"
+      },
+      {
+        "label": ">=  Greater than or equal",
+        "value": ">="
+      },
+      {
+        "label": "&&  AND (both true)",
+        "value": "&&"
+      },
+      {
+        "label": "||  OR  (either true)",
+        "value": "||"
+      }
     ]
   },
   "blocks": [
@@ -702,11 +736,43 @@
     },
 
     {
+      "id": "cpp.math_expr",
+      "category": "Values - Math",
+      "kind": "reporter",
+      "returnType": "number",
+      "needsParentheses": true,
+      "order": 195,
+      "color": "#2DA44E",
+      "codeFormat": "{} {} {}",
+      "easyFormat": "{} {} {}",
+      "defaultArguments": [ "x", "+", "1" ],
+      "fields": [
+        {
+          "kind": "number",
+          "label": "Number",
+          "valueType": "number"
+        },
+        {
+          "kind": "dropdown",
+          "label": "Math Operator",
+          "preset": "cpp.math_ops",
+          "acceptsReporter": false
+        },
+        {
+          "kind": "number",
+          "label": "Number",
+          "valueType": "number"
+        }
+      ],
+      "info": "Unified extendable Math block! Select it to add [+]/[-] terms, wrap in balanced ( ), or apply math functions (abs, sqrt, sin, min, max, clamp, lerp, etc.)."
+    },
+    {
       "id": "cpp.val_math_op",
       "category": "Values - Math",
       "kind": "reporter",
       "returnType": "number",
       "needsParentheses": true,
+      "paletteHidden": true,
       "order": 200,
       "color": "#2DA44E",
       "codeFormat": "{} {} {}",
@@ -737,6 +803,7 @@
       "kind": "reporter",
       "returnType": "number",
       "returnNumericKind": "float",
+      "paletteHidden": true,
       "order": 210,
       "color": "#2DA44E",
       "codeFormat": "{}({})",
@@ -762,6 +829,7 @@
       "category": "Values - Math",
       "kind": "reporter",
       "returnType": "number",
+      "paletteHidden": true,
       "order": 220,
       "color": "#2DA44E",
       "codeFormat": "{}({}, {})",
@@ -792,6 +860,7 @@
       "kind": "reporter",
       "returnType": "number",
       "returnNumericKind": "float",
+      "paletteHidden": true,
       "order": 230,
       "color": "#2DA44E",
       "codeFormat": "std::clamp((float)({}), (float)({}), (float)({}))",
@@ -822,6 +891,7 @@
       "kind": "reporter",
       "returnType": "number",
       "returnNumericKind": "float",
+      "paletteHidden": true,
       "order": 240,
       "color": "#2DA44E",
       "codeFormat": "std::lerp((float)({}), (float)({}), (float)({}))",
@@ -874,6 +944,38 @@
       "info": "Generates a random whole number from Start up to Start + Count - 1 (safe against Count = 0)."
     },
 
+
+    {
+      "id": "cpp.logic_expr",
+      "category": "Values - Logic",
+      "kind": "reporter",
+      "returnType": "bool",
+      "needsParentheses": true,
+      "order": 248,
+      "color": "#1B9AAA",
+      "codeFormat": "{} {} {}",
+      "easyFormat": "{} {} {}",
+      "defaultArguments": [ "x", "==", "0" ],
+      "fields": [
+        {
+          "kind": "code",
+          "label": "Value / Condition",
+          "valueType": "comparable"
+        },
+        {
+          "kind": "dropdown",
+          "label": "Compare / Logic",
+          "preset": "cpp.cmp_ops",
+          "acceptsReporter": false
+        },
+        {
+          "kind": "code",
+          "label": "Value / Condition",
+          "valueType": "comparable"
+        }
+      ],
+      "info": "Unified extendable Logic block! Select it to chain [&&] / [||], toggle [!], group with ( ), or switch between comparison and single bool mode."
+    },
     {
       "id": "cpp.val_bool",
       "category": "Values - Logic",
@@ -900,6 +1002,7 @@
       "kind": "reporter",
       "returnType": "bool",
       "needsParentheses": true,
+      "paletteHidden": true,
       "order": 255,
       "color": "#1B9AAA",
       "codeFormat": "{} {} {}",
@@ -930,6 +1033,7 @@
       "kind": "reporter",
       "returnType": "bool",
       "needsParentheses": true,
+      "paletteHidden": true,
       "order": 260,
       "color": "#1B9AAA",
       "codeFormat": "{} {} {}",
@@ -960,6 +1064,7 @@
       "kind": "reporter",
       "returnType": "bool",
       "needsParentheses": true,
+      "paletteHidden": true,
       "order": 265,
       "color": "#1B9AAA",
       "codeFormat": "{} {} {}",
@@ -989,6 +1094,7 @@
       "category": "Values - Logic",
       "kind": "reporter",
       "returnType": "bool",
+      "paletteHidden": true,
       "order": 270,
       "color": "#1B9AAA",
       "codeFormat": "!({})",
@@ -1420,19 +1526,14 @@
       "easyHidden": true,
       "order": 465,
       "color": "#D65F28",
-      "codeFormat": "{}.erase({}.begin() + ({}));",
-      "defaultArguments": [ "items", "items", "i" ],
+      "codeFormat": "{}.erase(index {});",
+      "easyFormat": "Remove from {} at index {}",
+      "cppFormat": "{}.erase({0}.begin() + ({}));",
+      "defaultArguments": [ "items", "i" ],
       "fields": [
         {
           "kind": "variable",
           "label": "Target List",
-          "suggest": "lists",
-          "valueType": "list",
-          "acceptsReporter": false
-        },
-        {
-          "kind": "variable",
-          "label": "Same List",
           "suggest": "lists",
           "valueType": "list",
           "acceptsReporter": false

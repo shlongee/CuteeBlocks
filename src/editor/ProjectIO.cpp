@@ -214,6 +214,11 @@ bool saveProjectToFile(EditorState& state, const std::string& filePath)
                 { "blockClose",   branch.blockClose },
                 { "firstChildId", branch.firstChildId },
                 { "isInline",     branch.isInline },
+                { "mathWrappedParens",  block.mathWrappedParens },
+                { "mathFuncWrapper",    block.mathFuncWrapper },
+                { "logicNegated",       block.logicNegated },
+                { "logicWrappedParens", block.logicWrappedParens },
+                { "logicIsComparison",  block.logicIsComparison },
                 { "slots",        std::move(branchSlots) }
             });
         }
@@ -499,6 +504,12 @@ bool loadProjectFromFile(EditorState& state, const std::string& filePath)
             int rawViewMode = item.value("viewMode", 0);
             bool migrateLegacyInline = (rawViewMode == 2);
             block.viewMode = (rawViewMode == 1) ? ContainerViewMode::Folded : ContainerViewMode::Expanded;
+
+            block.mathWrappedParens  = item.value("mathWrappedParens", false);
+            block.mathFuncWrapper    = item.value("mathFuncWrapper", std::string(""));
+            block.logicNegated       = item.value("logicNegated", false);
+            block.logicWrappedParens = item.value("logicWrappedParens", false);
+            block.logicIsComparison  = item.value("logicIsComparison", true);
 
             if (block.kind == BlockKind::Container)
             {

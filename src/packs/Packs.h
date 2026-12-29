@@ -136,6 +136,7 @@ struct BlockTemplate
     bool                     needsParentheses = false;
     std::string              mutatorKind = "none";
     bool                     easyHidden = false;
+    bool                     paletteHidden = false; // Hidden from Blocks sidebar while staying loadable for existing projects/examples
     bool                     isEntry = false;
     bool                     isTopLevel = false;
     bool                     isFunction = false;

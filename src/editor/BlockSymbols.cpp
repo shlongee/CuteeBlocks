@@ -1255,6 +1255,22 @@ void rebuildDynamicSymbolsAndWarnings(EditorState& state)
         if (!block)
             continue;
 
+        if ((block->templateId == "cpp.math_expr" || block->templateId == "cpp.logic_expr") && block->warningText.empty())
+        {
+            int balance = 0;
+            for (const ArgumentSlot& s : block->slots)
+            {
+                if (s.expectedTypeName == "__MATH_OPEN__" || s.expectedTypeName == "__MATH_FN__")
+                    balance++;
+                else if (s.expectedTypeName == "__MATH_CLOSE__")
+                    balance--;
+                if (balance < 0)
+                    break;
+            }
+            if (balance != 0)
+                block->warningText = translateWarning(state, "warn.unbalanced_parens", "Unbalanced parentheses!");
+        }
+
         if (isLoadAssetBlock(*block))
         {
             bool badLifetime = isInsideLoop(*block);

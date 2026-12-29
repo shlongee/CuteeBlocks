@@ -453,6 +453,7 @@ static void drawSdfBlockAndOverlay(ImDrawList* drawList, EditorState& state, Blo
     bool isExpanded      = (block.kind == BlockKind::Container && block.viewMode == ContainerViewMode::Expanded && !isEmptySwitch);
     bool isSingleInline  = isExpanded && block.branches.size() == 1 && block.branches[0].isInline;
     bool attachedInline  = isBlockAttachedInline(state, block);
+    bool showRepFooter   = (block.kind == BlockKind::Reporter) && !isDragged && isReporterMutatorExpanded(state, block);
 
     SdfDrawCallbackData callbackData = makeCallbackData(state);
     SdfBlockDrawItem& item = callbackData.item;
@@ -476,7 +477,9 @@ static void drawSdfBlockAndOverlay(ImDrawList* drawList, EditorState& state, Blo
         item.sideNotchY      = screenPos.y + block.headerHeight * 0.5f * scale;
     }
 
-    item.valueShape  = (block.kind == BlockKind::Reporter) ? valueTypeToShapeId(block.returnType) : 0;
+    item.valueShape  = (block.kind == BlockKind::Reporter)
+        ? (showRepFooter ? 3 : valueTypeToShapeId(block.returnType))
+        : 0;
     item.zoom        = scale;
     item.selected    = block.selected;
     item.hovered     = (state.interaction.hoveredBlockId == block.id) || isDragged;
@@ -652,9 +655,14 @@ static void drawSdfBlockAndOverlay(ImDrawList* drawList, EditorState& state, Blo
         }
     }
 
-    // Selected-only bottom mutator action strip
+    // Selected-only bottom mutator action strip inside `if`, `switch`, and `while`
+    bool hasLogicChild = !block.slots.empty() && block.slots[0].reporterBlockId != -1 &&
+                         findBlock(state, block.slots[0].reporterBlockId) &&
+                         findBlock(state, block.slots[0].reporterBlockId)->templateId == "cpp.logic_expr";
+
     if (drawOverlays && (isExpanded || isEmptySwitch) && block.selected && !isDragged &&
-        (block.mutatorKind == "if" || block.mutatorKind == "switch") && int(block.branches.size()) < kMaxSdfBranches)
+        (block.mutatorKind == "if" || block.mutatorKind == "switch" || block.templateId == "cpp.while") &&
+        int(block.branches.size()) < kMaxSdfBranches)
     {
         float footerHeight = getContainerFooterHeight(block) * scale;
         if (isSingleInline || isEmptySwitch)
@@ -673,17 +681,38 @@ static void drawSdfBlockAndOverlay(ImDrawList* drawList, EditorState& state, Blo
         if (block.mutatorKind == "if")
         {
             bool hasElse     = !block.branches.empty() && block.branches.back().kind == BranchKind::Else;
+            bool showLogic   = !hasLogicChild;
             float widthFirst = 68.0f * scale;
             float widthElse  = 54.0f * scale;
-            float totalWidth = hasElse ? widthFirst : (widthFirst + gap + widthElse);
+            float widthLogic = 54.0f * scale;
+            float totalWidth = widthFirst + (hasElse ? 0.0f : (gap + widthElse)) + (showLogic ? (gap + widthLogic) : 0.0f);
             float startX     = screenPos.x + (width - totalWidth) * 0.5f;
 
             drawInlineMutatorMiniButton(drawList, state, block.id, -1, MutatorAction::AddElseIf,
                                         "+ else if", ImVec2(startX, buttonY), ImVec2(widthFirst, buttonHeight), scale, true);
+            float curX = startX + widthFirst;
             if (!hasElse)
             {
+                curX += gap;
                 drawInlineMutatorMiniButton(drawList, state, block.id, -1, MutatorAction::AddElse,
-                                            "+ else", ImVec2(startX + widthFirst + gap, buttonY), ImVec2(widthElse, buttonHeight), scale, true);
+                                            "+ else", ImVec2(curX, buttonY), ImVec2(widthElse, buttonHeight), scale, true);
+                curX += widthElse;
+            }
+            if (showLogic)
+            {
+                curX += gap;
+                drawInlineMutatorMiniButton(drawList, state, block.id, -1, MutatorAction::InsertLogicBlock,
+                                            "+ Logic", ImVec2(curX, buttonY), ImVec2(widthLogic, buttonHeight), scale, true);
+            }
+        }
+        else if (block.templateId == "cpp.while")
+        {
+            if (!hasLogicChild)
+            {
+                float widthLogic = 62.0f * scale;
+                float startX     = screenPos.x + (width - widthLogic) * 0.5f;
+                drawInlineMutatorMiniButton(drawList, state, block.id, -1, MutatorAction::InsertLogicBlock,
+                                            "+ Logic", ImVec2(startX, buttonY), ImVec2(widthLogic, buttonHeight), scale, true);
             }
         }
         else
@@ -700,6 +729,115 @@ static void drawSdfBlockAndOverlay(ImDrawList* drawList, EditorState& state, Blo
             {
                 drawInlineMutatorMiniButton(drawList, state, block.id, -1, MutatorAction::AddDefault,
                                             "+ default", ImVec2(startX + widthCase + gap, buttonY), ImVec2(widthDefault, buttonHeight), scale, true);
+            }
+        }
+    }
+
+    // Selected-only bottom footer strip INSIDE unified Math & Logic blocks (hidden automatically mid-drag!)
+    if (drawOverlays && showRepFooter)
+    {
+        float footerHeight = kReporterMutatorFooterHeight * scale;
+        float dividerY     = screenPos.y + headerHeight;
+        drawList->AddLine(
+            ImVec2(screenPos.x + 6.0f * scale, dividerY),
+            ImVec2(screenPos.x + width - 6.0f * scale, dividerY),
+            vec4ToU32(withAlpha(state.theme.colors.blockText, 0.25f)), 1.0f
+        );
+
+        float bh  = 20.0f * scale;
+        float by  = dividerY + (footerHeight - bh) * 0.5f;
+        float gap = 4.0f * scale;
+
+        if (block.templateId == "cpp.math_expr")
+        {
+            bool placingHere = (state.interaction.mathPlaceBlockId == block.id && state.interaction.mathPlaceMode != 0);
+            float totalW = (24.0f + 24.0f + 24.0f + 24.0f + 28.0f + 16.0f) * scale;
+            float bx     = screenPos.x + (width - totalW) * 0.5f;
+            drawInlineMutatorMiniButton(drawList, state, block.id, -1, MutatorAction::MathAddTerm, "+", ImVec2(bx, by), ImVec2(24.0f * scale, bh), scale, true);
+            bx += 24.0f * scale + gap;
+            drawInlineMutatorMiniButton(drawList, state, block.id, -1, MutatorAction::MathRemoveTerm, "-", ImVec2(bx, by), ImVec2(24.0f * scale, bh), scale, block.slots.size() >= 2);
+            bx += 24.0f * scale + gap;
+            drawInlineMutatorMiniButton(drawList, state, block.id, -1, MutatorAction::MathPlaceOpen, "(", ImVec2(bx, by), ImVec2(24.0f * scale, bh), scale, true);
+            bx += 24.0f * scale + gap;
+            drawInlineMutatorMiniButton(drawList, state, block.id, -1, MutatorAction::MathPlaceClose, ")", ImVec2(bx, by), ImVec2(24.0f * scale, bh), scale, true);
+            bx += 24.0f * scale + gap;
+            drawInlineMutatorMiniButton(drawList, state, block.id, -1, MutatorAction::MathOpenFuncMenu, "fn", ImVec2(bx, by), ImVec2(28.0f * scale, bh), scale, true);
+
+            if (placingHere)
+            {
+                if (state.interaction.mathPlaceMode == 1 || state.interaction.mathPlaceMode == 2)
+                {
+                    int gapCount = int(block.slotLocalRects.size()) + 1;
+                    for (int g = 0; g < gapCount; g++)
+                    {
+                        float gx = screenPos.x + 8.0f * scale;
+                        if (g < int(block.slotLocalRects.size()))
+                            gx = screenPos.x + (block.slotLocalRects[g].x - 3.0f) * scale;
+                        else if (!block.slotLocalRects.empty())
+                            gx = screenPos.x + (block.slotLocalRects.back().x + block.slotLocalRects.back().w + 3.0f) * scale;
+                        float gw = 10.0f * scale;
+                        float gh = 22.0f * scale;
+                        float gy = screenPos.y + (headerHeight - gh) * 0.5f;
+                        drawList->AddRectFilled(ImVec2(gx - 2.0f * scale, gy), ImVec2(gx + 2.0f * scale, gy + gh),
+                                                vec4ToU32(state.theme.colors.accent), 2.0f * scale);
+                        state.interaction.mutatorHitRects.push_back({ { gx - gw * 0.5f, gy, gw, gh }, block.id, g, MutatorAction::MathPlaceAt });
+                    }
+                }
+                else if (state.interaction.mathPlaceMode == 3)
+                {
+                    for (int si = 0; si < int(block.slots.size()) && si < int(block.slotLocalRects.size()); si++)
+                    {
+                        if (!block.slots[si].expectedTypeName.empty())
+                            continue;
+                        const SDL_FRect& sr = block.slotLocalRects[si];
+                        ImVec2 sMin(screenPos.x + sr.x * scale, screenPos.y + sr.y * scale);
+                        ImVec2 sMax(sMin.x + sr.w * scale, sMin.y + sr.h * scale);
+                        drawList->AddRect(sMin, sMax, vec4ToU32(state.theme.colors.accent), 5.0f * scale, 0, 2.2f * scale);
+                        state.interaction.mutatorHitRects.push_back({ { sMin.x, sMin.y, sMax.x - sMin.x, sMax.y - sMin.y }, block.id, si, MutatorAction::MathWrapOperand });
+                    }
+                }
+            }
+        }
+        else // cpp.logic_expr
+        {
+            bool placingHere = (state.interaction.mathPlaceBlockId == block.id &&
+                                (state.interaction.mathPlaceMode == 1 || state.interaction.mathPlaceMode == 2));
+            bool showCmp = (block.slots.size() == 1 || block.slots.size() == 3);
+            float totalW = (36.0f + 34.0f + 22.0f + 20.0f + 22.0f + 22.0f + (showCmp ? (34.0f + 4.0f) : 0.0f) + 20.0f) * scale;
+            float bx     = screenPos.x + (width - totalW) * 0.5f;
+
+            drawInlineMutatorMiniButton(drawList, state, block.id, -1, MutatorAction::LogicAddAnd, "+&&", ImVec2(bx, by), ImVec2(36.0f * scale, bh), scale, true);
+            bx += 36.0f * scale + gap;
+            drawInlineMutatorMiniButton(drawList, state, block.id, -1, MutatorAction::LogicAddOr, "+||", ImVec2(bx, by), ImVec2(34.0f * scale, bh), scale, true);
+            bx += 34.0f * scale + gap;
+            drawInlineMutatorMiniButton(drawList, state, block.id, -1, MutatorAction::LogicRemoveTerm, "-", ImVec2(bx, by), ImVec2(22.0f * scale, bh), scale, block.slots.size() >= 2);
+            bx += 22.0f * scale + gap;
+            drawInlineMutatorMiniButton(drawList, state, block.id, -1, MutatorAction::LogicToggleNot, "!", ImVec2(bx, by), ImVec2(20.0f * scale, bh), scale, true);
+            bx += 20.0f * scale + gap;
+            drawInlineMutatorMiniButton(drawList, state, block.id, -1, MutatorAction::MathPlaceOpen, "(", ImVec2(bx, by), ImVec2(22.0f * scale, bh), scale, true);
+            bx += 22.0f * scale + gap;
+            drawInlineMutatorMiniButton(drawList, state, block.id, -1, MutatorAction::MathPlaceClose, ")", ImVec2(bx, by), ImVec2(22.0f * scale, bh), scale, true);
+            bx += 22.0f * scale + gap;
+            if (showCmp)
+                drawInlineMutatorMiniButton(drawList, state, block.id, -1, MutatorAction::LogicToggleCompare, "cmp", ImVec2(bx, by), ImVec2(34.0f * scale, bh), scale, true);
+
+            if (placingHere)
+            {
+                int gapCount = int(block.slotLocalRects.size()) + 1;
+                for (int g = 0; g < gapCount; g++)
+                {
+                    float gx = screenPos.x + 8.0f * scale;
+                    if (g < int(block.slotLocalRects.size()))
+                        gx = screenPos.x + (block.slotLocalRects[g].x - 3.0f) * scale;
+                    else if (!block.slotLocalRects.empty())
+                        gx = screenPos.x + (block.slotLocalRects.back().x + block.slotLocalRects.back().w + 3.0f) * scale;
+                    float gw = 10.0f * scale;
+                    float gh = 22.0f * scale;
+                    float gy = screenPos.y + (headerHeight - gh) * 0.5f;
+                    drawList->AddRectFilled(ImVec2(gx - 2.0f * scale, gy), ImVec2(gx + 2.0f * scale, gy + gh),
+                                            vec4ToU32(state.theme.colors.accent), 2.0f * scale);
+                    state.interaction.mutatorHitRects.push_back({ { gx - gw * 0.5f, gy, gw, gh }, block.id, g, MutatorAction::MathPlaceAt });
+                }
             }
         }
     }
@@ -1097,6 +1235,13 @@ static void handleCanvasInteractions(EditorState& state)
     ImVec2 worldMouse = screenToWorld(mousePos, state);
     bool canvasFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
 
+    if (canvasFocused && ImGui::IsKeyPressed(ImGuiKey_Escape, false) && state.interaction.mathPlaceMode != 0)
+    {
+        state.interaction.mathPlaceBlockId = -1;
+        state.interaction.mathPlaceMode    = 0;
+        state.interaction.mathPlaceFunc.clear();
+    }
+
     if (state.interaction.pendingCollapseSelectBlockId != -1 &&
         state.interaction.draggedBlockId == -1 &&
         state.interaction.pendingDragBlockId == -1 &&
@@ -1204,7 +1349,7 @@ static void handleCanvasInteractions(EditorState& state)
 
         int topBlockId = findTopBlockAt(state, worldMouse);
 
-        // Hit-test mutator/fold/inline mini-buttons ONLY if their owning block is not occluded from above
+        // Hit-test mutator/fold/inline/math/logic mini-buttons inside their owning block
         for (int index = int(state.interaction.mutatorHitRects.size()) - 1; index >= 0; index--)
         {
             const MutatorHitRect& hitRect = state.interaction.mutatorHitRects[index];
@@ -1216,15 +1361,48 @@ static void handleCanvasInteractions(EditorState& state)
 
                 switch (hitRect.action)
                 {
-                case MutatorAction::AddElseIf:      addContainerBranch(state, hitRect.blockId, BranchKind::ElseIf); break;
-                case MutatorAction::AddElse:        addContainerBranch(state, hitRect.blockId, BranchKind::Else); break;
-                case MutatorAction::AddCase:        addContainerBranch(state, hitRect.blockId, BranchKind::Case); break;
-                case MutatorAction::AddDefault:     addContainerBranch(state, hitRect.blockId, BranchKind::Default); break;
-                case MutatorAction::MoveBranchUp:   moveContainerBranch(state, hitRect.blockId, hitRect.branchIndex, -1); break;
-                case MutatorAction::MoveBranchDown: moveContainerBranch(state, hitRect.blockId, hitRect.branchIndex, 1); break;
-                case MutatorAction::RemoveBranch:   removeContainerBranch(state, hitRect.blockId, hitRect.branchIndex); break;
-                case MutatorAction::ToggleFold:     toggleContainerFold(state, hitRect.blockId); break;
-                case MutatorAction::ToggleInline:   toggleBranchInline(state, hitRect.blockId, hitRect.branchIndex); break;
+                case MutatorAction::AddElseIf:          addContainerBranch(state, hitRect.blockId, BranchKind::ElseIf); break;
+                case MutatorAction::AddElse:            addContainerBranch(state, hitRect.blockId, BranchKind::Else); break;
+                case MutatorAction::AddCase:            addContainerBranch(state, hitRect.blockId, BranchKind::Case); break;
+                case MutatorAction::AddDefault:         addContainerBranch(state, hitRect.blockId, BranchKind::Default); break;
+                case MutatorAction::MoveBranchUp:       moveContainerBranch(state, hitRect.blockId, hitRect.branchIndex, -1); break;
+                case MutatorAction::MoveBranchDown:     moveContainerBranch(state, hitRect.blockId, hitRect.branchIndex, 1); break;
+                case MutatorAction::RemoveBranch:       removeContainerBranch(state, hitRect.blockId, hitRect.branchIndex); break;
+                case MutatorAction::ToggleFold:         toggleContainerFold(state, hitRect.blockId); break;
+                case MutatorAction::ToggleInline:       toggleBranchInline(state, hitRect.blockId, hitRect.branchIndex); break;
+                case MutatorAction::MathAddTerm:        mathAddTerm(state, hitRect.blockId); break;
+                case MutatorAction::MathRemoveTerm:     mathRemoveTerm(state, hitRect.blockId); break;
+                case MutatorAction::MathToggleParens:   mathToggleParens(state, hitRect.blockId); break;
+                case MutatorAction::MathOpenFuncMenu:
+                    state.interaction.mathFuncMenuBlockId = hitRect.blockId;
+                    ImGui::OpenPopup("##MathFuncMenu");
+                    break;
+                case MutatorAction::MathPlaceOpen:
+                    state.interaction.mathPlaceBlockId = hitRect.blockId;
+                    state.interaction.mathPlaceMode    = (state.interaction.mathPlaceMode == 1) ? 0 : 1;
+                    break;
+                case MutatorAction::MathPlaceClose:
+                    state.interaction.mathPlaceBlockId = hitRect.blockId;
+                    state.interaction.mathPlaceMode    = (state.interaction.mathPlaceMode == 2) ? 0 : 2;
+                    break;
+                case MutatorAction::MathPlaceAt:
+                    mathInsertParenAt(state, hitRect.blockId, hitRect.branchIndex, state.interaction.mathPlaceMode == 1);
+                    state.interaction.mathPlaceBlockId = -1;
+                    state.interaction.mathPlaceMode    = 0;
+                    break;
+                case MutatorAction::MathWrapOperand:
+                    mathWrapOperandWithFunc(state, hitRect.blockId, hitRect.branchIndex, state.interaction.mathPlaceFunc);
+                    state.interaction.mathPlaceBlockId = -1;
+                    state.interaction.mathPlaceMode    = 0;
+                    state.interaction.mathPlaceFunc.clear();
+                    break;
+                case MutatorAction::LogicAddAnd:        logicAddTerm(state, hitRect.blockId, "&&"); break;
+                case MutatorAction::LogicAddOr:         logicAddTerm(state, hitRect.blockId, "||"); break;
+                case MutatorAction::LogicRemoveTerm:    logicRemoveTerm(state, hitRect.blockId); break;
+                case MutatorAction::LogicToggleNot:     logicToggleNot(state, hitRect.blockId); break;
+                case MutatorAction::LogicToggleParens:  logicToggleParens(state, hitRect.blockId); break;
+                case MutatorAction::LogicToggleCompare: logicToggleCompare(state, hitRect.blockId); break;
+                case MutatorAction::InsertLogicBlock:   insertLogicIntoCondition(state, hitRect.blockId); break;
                 }
                 return;
             }
@@ -1247,6 +1425,20 @@ static void handleCanvasInteractions(EditorState& state)
                         continue;
                     if (SDL_PointInRectFloat(&localClick, &hitBlock->slotLocalRects[slotIndex]))
                     {
+                        if (slotIndex < int(hitBlock->slots.size()) &&
+                            (hitBlock->slots[slotIndex].expectedTypeName == "__MATH_OPEN__" ||
+                             hitBlock->slots[slotIndex].expectedTypeName == "__MATH_CLOSE__" ||
+                             hitBlock->slots[slotIndex].expectedTypeName == "__MATH_FN__" ||
+                             hitBlock->slots[slotIndex].expectedTypeName == "__MATH_COMMA__"))
+                        {
+                            // Double-click removes structural brace/fn token; single-click falls through to select/drag
+                            if (io.MouseClickedCount[0] >= 2)
+                            {
+                                mathRemoveTokenAt(state, topBlockId, slotIndex);
+                                clickedPill = true;
+                            }
+                            break;
+                        }
                         state.interaction.pendingCollapseSelectBlockId = -1;
                         openBlockPillForEdit(state, topBlockId, slotIndex, -1);
                         clickedPill = true;
@@ -1329,6 +1521,9 @@ static void handleCanvasInteractions(EditorState& state)
         }
         else
         {
+            state.interaction.mathPlaceBlockId             = -1;
+            state.interaction.mathPlaceMode                = 0;
+            state.interaction.mathPlaceFunc.clear();
             state.interaction.pendingCollapseSelectBlockId = -1;
             state.interaction.pendingDeselectBlockId       = -1;
 
@@ -1387,8 +1582,8 @@ static void handleCanvasInteractions(EditorState& state)
             else
                 state.interaction.lastSelectedBlockId = hitId;
 
-            state.interaction.contextBlockId    = hitId;
-            state.codePane.syncScrollToBlockId  = hitId;
+            state.interaction.contextBlockId   = hitId;
+            state.codePane.syncScrollToBlockId = hitId;
         }
         else
         {
@@ -1407,11 +1602,11 @@ static void handleCanvasInteractions(EditorState& state)
         {
             int pendingId   = state.interaction.pendingDragBlockId;
             bool singleOnly = state.interaction.pendingDragSingleOnly;
-            state.interaction.pendingDragBlockId      = -1;
-            state.interaction.pendingDragSingleOnly   = false;
-            state.interaction.pendingDeselectBlockId  = -1;
+            state.interaction.pendingDragBlockId           = -1;
+            state.interaction.pendingDragSingleOnly        = false;
+            state.interaction.pendingDeselectBlockId       = -1;
             state.interaction.pendingCollapseSelectBlockId = -1;
-            state.interaction.pendingClickSyncBlockId = -1;
+            state.interaction.pendingClickSyncBlockId      = -1;
 
             if (Block* pending = findBlock(state, pendingId))
             {
@@ -1498,10 +1693,16 @@ static void handleCanvasInteractions(EditorState& state)
             }
 
             commitDragUndoTracking(state);
+            int releasedId                           = state.interaction.draggedBlockId;
             state.interaction.draggedBlockId         = -1;
             state.interaction.draggedSnapBlockId     = -1;
             state.interaction.draggedRoots.clear();
             state.interaction.draggingOverDeleteZone = false;
+            if (releasedId != -1)
+            {
+                markBlockAndAncestorsDirty(state, releasedId);
+                layoutAllBlocks(state);
+            }
         }
 
         state.interaction.pendingClickSyncBlockId = -1;
@@ -2232,6 +2433,48 @@ void drawBlockCanvasWindow(EditorState& state)
     }
 
     drawCanvasContextMenu(state);
+
+    if (ImGui::BeginPopup("##MathFuncMenu"))
+    {
+        int bid = state.interaction.mathFuncMenuBlockId;
+        struct MathFnChoice { const char* label; const char* cpp; };
+        static const MathFnChoice kChoices[] = {
+            { "None  (a + b)",        "" },
+            { "abs(x)",               "std::abs" },
+            { "sqrt(x)",              "std::sqrt" },
+            { "round(x)",             "std::round" },
+            { "floor(x)",             "std::floor" },
+            { "ceil(x)",              "std::ceil" },
+            { "sin(x)",               "std::sin" },
+            { "cos(x)",               "std::cos" },
+            { "tan(x)",               "std::tan" },
+            { "asin(x)",              "std::asin" },
+            { "acos(x)",              "std::acos" },
+            { "atan(x)",              "std::atan" },
+            { "exp(x)",               "std::exp" },
+            { "log(x)",               "std::log" },
+            { "min(a, b)",            "std::min" },
+            { "max(a, b)",            "std::max" },
+            { "pow(a, b)",            "std::pow" },
+            { "atan2(y, x)",          "std::atan2" },
+            { "fmod(a, b)",           "std::fmod" },
+            { "clamp(v, min, max)",   "std::clamp" },
+            { "lerp(a, b, t)",        "std::lerp" }
+        };
+        for (const MathFnChoice& ch : kChoices)
+        {
+            if (ch.cpp[0] == '\0')
+                continue;
+            if (ImGui::MenuItem(ch.label))
+            {
+                state.interaction.mathPlaceBlockId = bid;
+                state.interaction.mathPlaceMode    = 3;
+                state.interaction.mathPlaceFunc    = ch.cpp;
+            }
+        }
+        ImGui::EndPopup();
+    }
+
     ImGui::End();
 }
 

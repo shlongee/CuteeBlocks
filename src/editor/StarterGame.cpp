@@ -529,7 +529,7 @@ void spawnStarterBlocks(EditorState& state)
         bCatchPitch, bCatchRoll, bPlayCatch,
         makeBlock(state, "vfx.emit_particles", 0, 0, { vFishes + "[i].x", vFishes + "[i].y", "6", "0.70f" }),
         makeBlock(state, "cpp.compound_assign", 0, 0, { vScore, "+=", "1" }),
-        makeBlock(state, "cpp.list_remove_at", 0, 0, { vFishes, vFishes, "i" }),
+        makeBlock(state, "cpp.list_remove_at", 0, 0,{ vFishes, "i" }),
         makeBlock(state, "cpp.call_func", 0, 0, { fSpawnFish, "" })
     });
     connectInsideSequence(state, bRevFish, { bIfCatch });

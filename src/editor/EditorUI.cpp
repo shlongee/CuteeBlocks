@@ -1266,6 +1266,93 @@ static bool drawMiniReorderChevron(const char* widgetId, ImDrawList* drawList,
     return clicked;
 }
 
+static std::vector<std::pair<std::string, std::string>> getStructFieldsForType(const EditorState& state, const std::string& typeName)
+{
+    std::vector<std::pair<std::string, std::string>> fields;
+    if (typeName.empty())
+        return fields;
+
+    for (int id : state.zOrder)
+    {
+        const Block* b = findBlock(state, id);
+        if (!b || b->templateId != "cpp.struct" || b->slots.empty() || b->slots[0].literal != typeName)
+            continue;
+        int childId = b->branches.empty() ? -1 : b->branches[0].firstChildId;
+        int guard   = 0;
+        while (childId != -1 && guard++ <= int(state.blocks.size()) + 1)
+        {
+            const Block* f = findBlock(state, childId);
+            if (!f)
+                break;
+            if ((f->templateId == "cpp.struct_field" || f->templateId == "cpp.struct_field_custom") &&
+                f->slots.size() >= 2 && !f->slots[1].literal.empty())
+            {
+                fields.push_back({ f->slots[0].literal, f->slots[1].literal });
+            }
+            childId = f->nextId;
+        }
+        break;
+    }
+    return fields;
+}
+
+static void spawnStructFieldGetter(EditorState& state, const std::string& instanceName,
+    const std::string& fieldType, const std::string& fieldName)
+{
+    const BlockTemplate* tpl = findTemplateById(state.blockTemplates, "builtin.var_get");
+    if (!tpl)
+        return;
+
+    ImVec2 centerScreen(
+        state.interaction.canvasOrigin.x + state.interaction.canvasSize.x * 0.5f,
+        state.interaction.canvasOrigin.y + state.interaction.canvasSize.y * 0.5f
+    );
+    ImVec2 worldCenter = screenToWorld(centerScreen, state);
+    pushCurrentUndoSnapshot(state);
+    int newId = spawnBlock(state, *tpl, worldCenter.x - 45.0f, worldCenter.y - 15.0f);
+    if (Block* b = findBlock(state, newId))
+    {
+        std::string fullName = instanceName + "." + fieldName;
+        setBlockArguments(state, newId, { fullName });
+        if (fieldType == "bool")            b->returnType = ValueType::Bool;
+        else if (fieldType == "std::string") b->returnType = ValueType::String;
+        else if (fieldType == "Color")      b->returnType = ValueType::Color;
+        else if (fieldType == "Vector2")    b->returnType = ValueType::Vector2;
+        else if (fieldType == "Vector3")    b->returnType = ValueType::Vector3;
+        else if (fieldType == "Rectangle")  b->returnType = ValueType::Rect;
+        else                                b->returnType = ValueType::Number;
+
+        if (fieldType == "int")         b->returnNumericKind = NumericKind::Int;
+        else if (fieldType == "float")  b->returnNumericKind = NumericKind::Float;
+        else if (fieldType == "double") b->returnNumericKind = NumericKind::Double;
+
+        b->info = "Reads struct field '" + fullName + "' (" + fieldType + ")";
+        markBlockAndAncestorsDirty(state, newId);
+    }
+    layoutAllBlocks(state);
+    bringStackToFront(state, newId);
+    selectSingleBlock(state, newId);
+}
+
+static void spawnStructFieldSetter(EditorState& state, const std::string& instanceName, const std::string& fieldName)
+{
+    const BlockTemplate* tpl = findTemplateById(state.blockTemplates, "cpp.field_assign");
+    if (!tpl)
+        return;
+
+    ImVec2 centerScreen(
+        state.interaction.canvasOrigin.x + state.interaction.canvasSize.x * 0.5f,
+        state.interaction.canvasOrigin.y + state.interaction.canvasSize.y * 0.5f
+    );
+    ImVec2 worldCenter = screenToWorld(centerScreen, state);
+    pushCurrentUndoSnapshot(state);
+    int newId = spawnBlock(state, *tpl, worldCenter.x - 90.0f, worldCenter.y - 22.0f);
+    setBlockArguments(state, newId, { instanceName, fieldName, "=", "0" });
+    layoutAllBlocks(state);
+    bringStackToFront(state, newId);
+    selectSingleBlock(state, newId);
+}
+
 static void drawDataManagerPane(EditorState& state)
 {
     const CuteeColors& themeColors = state.theme.colors;
@@ -1473,8 +1560,13 @@ static void drawDataManagerPane(EditorState& state)
     for (const DataDeclEntry& entry : entries)
     {
         ImGui::PushID(entry.blockId);
-        bool isContainerDecl = (entry.category == 4 || entry.category == 5 || entry.category == 6);
-        bool isOpen          = isContainerDecl && state.sidebar.dataOpenState[entry.blockId];
+
+        std::vector<std::pair<std::string, std::string>> instanceFields;
+        if (entry.category == 1)
+            instanceFields = getStructFieldsForType(state, entry.badge);
+        bool isStructInstance = !instanceFields.empty();
+        bool isContainerDecl  = (entry.category == 4 || entry.category == 5 || entry.category == 6 || isStructInstance);
+        bool isOpen           = isContainerDecl && state.sidebar.dataOpenState[entry.blockId];
         bool isBeingDragged  = (state.sidebar.dataDragBlockId == entry.blockId);
 
         float cardH   = 34.0f * dpiScale;
@@ -1867,6 +1959,44 @@ static void drawDataManagerPane(EditorState& state)
                             state.interaction.dynamicSymbolsDirty = true;
                             markCodeNeedToUpdate(state);
                         }
+                    }
+                }
+                else if (isStructInstance) // Quick getter/setter spawner for struct instance fields (e.g. whiskers.speed)
+                {
+                    for (std::size_t fi = 0; fi < instanceFields.size(); fi++)
+                    {
+                        const std::string& fType = instanceFields[fi].first;
+                        const std::string& fName = instanceFields[fi].second;
+                        std::string fullName     = entry.name + "." + fName;
+                        ImGui::PushID(int(fi));
+
+                        float rowH   = ImGui::GetFrameHeight();
+                        float addW   = 24.0f * dpiScale;
+                        float innerW = std::max(80.0f * dpiScale, ImGui::GetContentRegionAvail().x - bodyContentRightPad - addW - 4.0f * dpiScale);
+                        std::string rowLabel = "[" + fType + "] " + fullName;
+                        if (ImGui::Selectable(rowLabel.c_str(), false, ImGuiSelectableFlags_AllowDoubleClick, ImVec2(innerW, rowH)))
+                        {
+                            if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+                                spawnStructFieldGetter(state, entry.name, fType, fName);
+                        }
+                        if (ImGui::BeginPopupContextItem("##InstFieldCtx"))
+                        {
+                            if (ImGui::MenuItem(("Spawn Getter (" + fullName + ")").c_str()))
+                                spawnStructFieldGetter(state, entry.name, fType, fName);
+                            if (ImGui::MenuItem(("Spawn Setter (" + fullName + " = ...)").c_str()))
+                                spawnStructFieldSetter(state, entry.name, fName);
+                            if (ImGui::MenuItem("Copy Name"))
+                                ImGui::SetClipboardText(fullName.c_str());
+                            ImGui::EndPopup();
+                        }
+
+                        ImGui::SameLine(0.0f, 4.0f * dpiScale);
+                        if (ImGui::Button("+##SpawnGF", ImVec2(addW, rowH)))
+                            spawnStructFieldGetter(state, entry.name, fType, fName);
+                        if (ImGui::IsItemHovered())
+                            showCuteTooltip(("Spawn " + fullName + " getter on Canvas").c_str());
+
+                        ImGui::PopID();
                     }
                 }
 
@@ -2560,6 +2690,8 @@ static void drawTemplateSidebar(EditorState& state)
     {
         const BlockTemplate& blockTemplate = state.blockTemplates[index];
         if (blockTemplate.id == "builtin.var_get")
+            continue;
+        if (blockTemplate.paletteHidden)
             continue;
         if (state.settings.editorMode == EditorMode::Easy && blockTemplate.easyHidden)
             continue;

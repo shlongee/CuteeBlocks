@@ -41,7 +41,33 @@ const Block* findBlock(const EditorState& state, int blockId)
 const FieldSpec* getBlockFieldSpec(const EditorState& state, const Block& block, int argumentIndex)
 {
     const BlockTemplate* blockTemplate = findTemplateById(state.blockTemplates, block.templateId);
-    if (blockTemplate && argumentIndex >= 0 && argumentIndex < int(blockTemplate->fields.size()))
+    if (!blockTemplate || argumentIndex < 0)
+        return nullptr;
+
+    if (block.templateId == "cpp.math_expr" && blockTemplate->fields.size() >= 2)
+    {
+        if (argumentIndex >= int(block.slots.size()))
+            return nullptr;
+        const std::string& tag = block.slots[argumentIndex].expectedTypeName;
+        if (tag == "__MATH_OP__")
+            return &blockTemplate->fields[1];
+        if (tag == "__MATH_OPEN__" || tag == "__MATH_CLOSE__" || tag == "__MATH_FN__" || tag == "__MATH_COMMA__")
+            return nullptr;
+        return &blockTemplate->fields[0];
+    }
+    if (block.templateId == "cpp.logic_expr" && blockTemplate->fields.size() >= 2)
+    {
+        if (argumentIndex >= int(block.slots.size()))
+            return nullptr;
+        const std::string& tag = block.slots[argumentIndex].expectedTypeName;
+        if (tag == "__LOGIC_OP__")
+            return &blockTemplate->fields[1];
+        if (tag == "__MATH_OPEN__" || tag == "__MATH_CLOSE__")
+            return nullptr;
+        return &blockTemplate->fields[0];
+    }
+
+    if (argumentIndex < int(blockTemplate->fields.size()))
         return &blockTemplate->fields[argumentIndex];
     return nullptr;
 }
@@ -220,6 +246,11 @@ void markBlockAndAncestorsDirty(EditorState& state, int blockId)
         block->partsNeedToUpdate = true;
         currentId = block->parentId;
     }
+}
+
+bool isReporterMutatorExpanded(const EditorState& state, const Block& block)
+{
+    return hasReporterMutatorFooter(block) && !isBlockBeingDragged(state, block.id);
 }
 
 #pragma endregion
@@ -1247,7 +1278,10 @@ static float layoutChainDepth(EditorState& state, int startId, float posX, float
         }
         else
         {
-            block->rect.h = block->headerHeight;
+            float extraFooter = (block->kind == BlockKind::Reporter && isReporterMutatorExpanded(state, *block))
+                ? kReporterMutatorFooterHeight
+                : 0.0f;
+            block->rect.h = block->headerHeight + extraFooter;
         }
 
         totalHeight += block->rect.h;
@@ -1415,8 +1449,19 @@ static std::vector<int> extractSelectedSubtrees(EditorState& state, bool singleB
 
 void selectSingleBlock(EditorState& state, int blockId)
 {
+    std::vector<int> changedIds;
     for (auto& [id, block] : state.blocks)
-        block.selected = (id == blockId);
+    {
+        bool want = (id == blockId);
+        if (block.selected != want)
+        {
+            block.selected = want;
+            changedIds.push_back(id);
+        }
+    }
+    for (int id : changedIds)
+        markBlockAndAncestorsDirty(state, id);
+
     state.interaction.lastSelectedBlockId = findBlock(state, blockId) ? blockId : -1;
     state.interaction.selectionDirty      = true;
 }
@@ -1476,8 +1521,18 @@ void selectBlocksInBox(EditorState& state, const SDL_FRect& worldBox, const std:
 
 void clearSelection(EditorState& state)
 {
+    std::vector<int> changedIds;
     for (auto& [id, block] : state.blocks)
-        block.selected = false;
+    {
+        if (block.selected)
+        {
+            block.selected = false;
+            changedIds.push_back(id);
+        }
+    }
+    for (int id : changedIds)
+        markBlockAndAncestorsDirty(state, id);
+
     state.interaction.lastSelectedBlockId = -1;
     state.interaction.selectionDirty      = true;
 }
@@ -1544,10 +1599,18 @@ static void measureFormattedRow(
             }
         }
 
+        std::string displayText = formatSlotLiteralForDisplay(state, slot);
+        const std::string& tag  = slot.expectedTypeName;
+        if (tag == "__MATH_OPEN__" || tag == "__MATH_CLOSE__" || tag == "__MATH_COMMA__")
+        {
+            slotWidths[index]  = std::max(14.0f, measureWidth(displayText) + 6.0f);
+            slotHeights[index] = defaultPillHeight;
+            continue;
+        }
+
         const FieldSpec* field = (ownerBlock != nullptr) ? getBlockFieldSpec(state, *ownerBlock, int(index)) : nullptr;
         bool isDropdown = (field && field->kind == FieldKind::Dropdown);
         SDL_Color dummySwatch{};
-        std::string displayText = formatSlotLiteralForDisplay(state, slot);
         bool hasSwatch = (slot.expectedType == ValueType::Color) &&
                          tryResolvePillColorSwatch(state, field, displayText, dummySwatch);
 
@@ -1614,7 +1677,7 @@ static void measureBlockPartsDepth(EditorState& state, Block& block, ImFont* blo
         else if (block.mutatorKind == "switch" && block.branches.empty())
         {
             if (block.selected)
-                maxWidth = std::max(maxWidth, 184.0f);
+                maxWidth = std::max(maxWidth, 212.0f);
         }
         else
         {
@@ -1629,7 +1692,7 @@ static void measureBlockPartsDepth(EditorState& state, Block& block, ImFont* blo
             }
 
             if (block.mutatorKind == "if" || block.mutatorKind == "switch")
-                maxWidth = std::max(maxWidth, block.selected ? 184.0f : 120.0f);
+                maxWidth = std::max(maxWidth, block.selected ? 212.0f : 120.0f);
 
             std::size_t firstBarIndex = (block.mutatorKind == "switch") ? 0 : 1;
             for (std::size_t branchIndex = firstBarIndex; branchIndex < block.branches.size(); branchIndex++)
@@ -1653,9 +1716,17 @@ static void measureBlockPartsDepth(EditorState& state, Block& block, ImFont* blo
         }
     }
 
+    bool showRepFooter = isReporter && isReporterMutatorExpanded(state, block);
+    float reporterFooterH = showRepFooter ? kReporterMutatorFooterHeight : 0.0f;
+    if (showRepFooter)
+    {
+        float minFooterW = (block.templateId == "cpp.logic_expr") ? 216.0f : 156.0f;
+        maxWidth = std::max(maxWidth, minFooterW);
+    }
+
     block.rect.w = std::max(isReporter ? 48.0f : 76.0f, maxWidth);
     if (!isContainer || block.viewMode != ContainerViewMode::Expanded)
-        block.rect.h = block.headerHeight;
+        block.rect.h = block.headerHeight + reporterFooterH;
     block.partsNeedToUpdate = false;
 }
 
@@ -2418,7 +2489,6 @@ void beginDraggingBlock(EditorState& state, int clickedBlockId, ImVec2 worldClic
     else
         detachFromAbove(state, clickedBlockId);
 
-    layoutAllBlocks(state);
     bringStackToFront(state, clickedBlockId);
 
     state.interaction.draggedRoots        = { { clickedBlockId, state.interaction.grabOffset } };
@@ -2427,6 +2497,11 @@ void beginDraggingBlock(EditorState& state, int clickedBlockId, ImVec2 worldClic
     state.interaction.hoveredBlockId      = clickedBlockId;
     state.interaction.lastSelectedBlockId = clickedBlockId;
     state.interaction.selectionDirty      = true;
+
+    // Re-measure immediately so Math/Logic reporters snap back to their sleek Capsule/Hexagon shape mid-drag
+    markBlockAndAncestorsDirty(state, clickedBlockId);
+    measureBlockParts(state, *block, state.blockFont);
+    layoutAllBlocks(state);
     markCodeNeedToUpdate(state);
 }
 
@@ -2465,6 +2540,17 @@ void beginDraggingSelection(EditorState& state, int primaryBlockId, ImVec2 world
     state.interaction.lastSelectedBlockId = primaryBlockId;
     state.interaction.draggedSnapBlockId  = (primary->prevId == -1 && primary->parentId == -1) ? primaryBlockId : -1;
     state.interaction.selectionDirty      = true;
+
+    // Collapse any selected Math/Logic reporters in the drag set immediately to their Capsule/Hexagon shape
+    for (const DraggedStackRoot& draggedRoot : state.interaction.draggedRoots)
+    {
+        if (Block* root = findBlock(state, draggedRoot.rootId))
+        {
+            markBlockAndAncestorsDirty(state, root->id);
+            measureBlockParts(state, *root, state.blockFont);
+        }
+    }
+    layoutAllBlocks(state);
     markCodeNeedToUpdate(state);
 }
 
@@ -2868,6 +2954,544 @@ void toggleBranchInline(EditorState& state, int blockId, int branchIndex)
 void toggleContainerInline(EditorState& state, int blockId)
 {
     toggleBranchInline(state, blockId, 0);
+}
+
+static void popReporterFromSlotIfAny(EditorState& state, Block& owner, ArgumentSlot& slot, float& ioOffsetY)
+{
+    if (slot.reporterBlockId == -1)
+        return;
+    int rid = slot.reporterBlockId;
+    slot.reporterBlockId = -1;
+    slot.literal         = slot.shadowLiteral;
+    if (Block* rep = findBlock(state, rid))
+    {
+        rep->parentId          = -1;
+        rep->parentBranchIndex = -1;
+        rep->parentSlotIndex   = -1;
+        rep->prevId            = -1;
+        rep->nextId            = -1;
+        rep->rect.x            = owner.rect.x + owner.rect.w + 24.0f;
+        rep->rect.y            = owner.rect.y + ioOffsetY;
+        ioOffsetY += rep->rect.h + 10.0f;
+        bringStackToFront(state, rid);
+    }
+}
+
+static void ensureMathTags(Block& block)
+{
+    // Automatically tag untagged default slots (e.g. freshly spawned [x, +, 1])
+    for (std::size_t i = 0; i < block.slots.size(); i++)
+    {
+        ArgumentSlot& s = block.slots[i];
+        if (!s.expectedTypeName.empty())
+            continue;
+        if (!s.acceptsReporter)
+            s.expectedTypeName = "__MATH_OP__";
+    }
+}
+
+static bool isMathStructuralTag(const std::string& tag)
+{
+    return tag == "__MATH_OPEN__" || tag == "__MATH_CLOSE__" ||
+           tag == "__MATH_FN__"   || tag == "__MATH_COMMA__";
+}
+
+static void syncUnifiedMathBlock(EditorState& state, Block& block)
+{
+    ensureMathTags(block);
+
+    std::string codeFmt;
+    std::string cppFmt;
+    std::string easyFmt;
+    bool prevNoSpaceAfter  = true;
+    int  parenDepth        = 0;
+    bool hasTopLevelOp     = false;
+
+    for (std::size_t i = 0; i < block.slots.size(); i++)
+    {
+        const ArgumentSlot& s = block.slots[i];
+        const std::string& tag = s.expectedTypeName;
+        bool isClose = (tag == "__MATH_CLOSE__");
+        bool isComma = (tag == "__MATH_COMMA__");
+        bool isOpen  = (tag == "__MATH_OPEN__" || tag == "__MATH_FN__");
+
+        if (i > 0 && !prevNoSpaceAfter && !isClose && !isComma)
+        {
+            codeFmt += " ";
+            cppFmt  += " ";
+            easyFmt += " ";
+        }
+
+        if (tag == "__MATH_FN__")
+        {
+            std::string shortFn = s.literal;
+            if (shortFn.starts_with("std::"))
+                shortFn = shortFn.substr(5);
+            codeFmt += shortFn;
+            easyFmt += shortFn;
+            cppFmt  += s.literal;
+            parenDepth++;
+        }
+        else if (tag == "__MATH_OPEN__")
+        {
+            codeFmt += "(";
+            easyFmt += "(";
+            cppFmt  += "(";
+            parenDepth++;
+        }
+        else if (tag == "__MATH_CLOSE__")
+        {
+            codeFmt += ")";
+            easyFmt += ")";
+            cppFmt  += ")";
+            parenDepth = std::max(0, parenDepth - 1);
+        }
+        else if (tag == "__MATH_COMMA__")
+        {
+            codeFmt += ",";
+            easyFmt += ",";
+            cppFmt  += ",";
+        }
+        else
+        {
+            codeFmt += "{}";
+            easyFmt += "{}";
+            cppFmt  += "{}";
+            if (tag == "__MATH_OP__" && parenDepth == 0)
+                hasTopLevelOp = true;
+        }
+
+        prevNoSpaceAfter = isOpen;
+    }
+
+    // Also update literal slots count compatibility: replace structural tags directly in format strings
+    // Wait: structural tokens emit directly (NOT `{}`), so buildFormat only needs `{}` for REAL editable/op slots!
+    // Rebuild cleanly with `{}` ONLY for non-structural slots? NO — keeping them as hidden-format or compact pills:
+    // Every slot maps 1:1 to a pill in `block.slots`, so ALWAYS emit `{}` in codeFormat/easyFormat (clickable!),
+    // while cppFormat emits exact literal text for structural tokens!
+    std::string visualFmt;
+    std::string realCppFmt;
+    prevNoSpaceAfter = true;
+    for (std::size_t i = 0; i < block.slots.size(); i++)
+    {
+        const ArgumentSlot& s = block.slots[i];
+        const std::string& tag = s.expectedTypeName;
+        bool isClose = (tag == "__MATH_CLOSE__");
+        bool isComma = (tag == "__MATH_COMMA__");
+        bool isOpen  = (tag == "__MATH_OPEN__" || tag == "__MATH_FN__");
+
+        if (i > 0 && !prevNoSpaceAfter && !isClose && !isComma)
+        {
+            visualFmt  += " ";
+            realCppFmt += " ";
+        }
+
+        visualFmt += "{}";
+        if (isOpen || isClose || isComma)
+            realCppFmt += s.literal;
+        else
+            realCppFmt += "{}";
+
+        prevNoSpaceAfter = isOpen;
+    }
+
+    (void)codeFmt;
+    (void)cppFmt;
+    (void)easyFmt;
+    block.codeFormat       = visualFmt;
+    block.easyFormat       = visualFmt;
+    block.cppFormat        = realCppFmt;
+    block.needsParentheses = hasTopLevelOp;
+    block.label            = buildBlockCode(getBlockDisplayFormat(state, block), collectSlotTexts(state, block.slots));
+    markBlockAndAncestorsDirty(state, block.id);
+    layoutAllBlocks(state);
+    markCodeNeedToUpdate(state);
+}
+
+void mathAddTerm(EditorState& state, int blockId)
+{
+    Block* block = findBlock(state, blockId);
+    if (!block || block->templateId != "cpp.math_expr")
+        return;
+
+    pushCurrentUndoSnapshot(state);
+    ensureMathTags(*block);
+    block->slots.push_back({ "+", "+", -1, ValueType::Any, NumericKind::None, "__MATH_OP__", false });
+    block->slots.push_back({ "1", "1", -1, ValueType::Number, NumericKind::None, "", true });
+    syncUnifiedMathBlock(state, *block);
+}
+
+void mathRemoveTerm(EditorState& state, int blockId)
+{
+    Block* block = findBlock(state, blockId);
+    if (!block || block->templateId != "cpp.math_expr" || block->slots.size() <= 1)
+        return;
+
+    pushCurrentUndoSnapshot(state);
+    ensureMathTags(*block);
+    float popY = 0.0f;
+    // If last token is a structural paren/comma, pop just 1; otherwise pop operand (+ preceding op if present)
+    if (isMathStructuralTag(block->slots.back().expectedTypeName))
+    {
+        block->slots.pop_back();
+    }
+    else
+    {
+        popReporterFromSlotIfAny(state, *block, block->slots.back(), popY);
+        block->slots.pop_back();
+        if (!block->slots.empty() && block->slots.back().expectedTypeName == "__MATH_OP__")
+            block->slots.pop_back();
+    }
+    syncUnifiedMathBlock(state, *block);
+}
+
+void mathWrapOperandWithFunc(EditorState& state, int blockId, int slotIndex, const std::string& cppFuncName)
+{
+    Block* block = findBlock(state, blockId);
+    if (!block || block->templateId != "cpp.math_expr" || cppFuncName.empty() ||
+        slotIndex < 0 || slotIndex >= int(block->slots.size()))
+    {
+        return;
+    }
+
+    pushCurrentUndoSnapshot(state);
+    ensureMathTags(*block);
+
+    int argCount = 1;
+    if (cppFuncName == "std::clamp" || cppFuncName == "std::lerp")
+        argCount = 3;
+    else if (cppFuncName == "std::min" || cppFuncName == "std::max" || cppFuncName == "std::pow" ||
+             cppFuncName == "std::atan2" || cppFuncName == "std::fmod")
+        argCount = 2;
+
+    std::string fnTok = cppFuncName + "(";
+    block->slots.insert(block->slots.begin() + slotIndex, { fnTok, fnTok, -1, ValueType::Any, NumericKind::None, "__MATH_FN__", false });
+    int afterOperand = slotIndex + 2;
+
+    if (argCount >= 2)
+    {
+        std::string def2 = (cppFuncName == "std::clamp") ? "0" : ((cppFuncName == "std::lerp") ? "100" : "1");
+        block->slots.insert(block->slots.begin() + afterOperand, { ",", ",", -1, ValueType::Any, NumericKind::None, "__MATH_COMMA__", false });
+        block->slots.insert(block->slots.begin() + afterOperand + 1, { def2, def2, -1, ValueType::Number, NumericKind::None, "", true });
+        afterOperand += 2;
+    }
+    if (argCount >= 3)
+    {
+        std::string def3 = (cppFuncName == "std::lerp") ? "0.5f" : "100";
+        block->slots.insert(block->slots.begin() + afterOperand, { ",", ",", -1, ValueType::Any, NumericKind::None, "__MATH_COMMA__", false });
+        block->slots.insert(block->slots.begin() + afterOperand + 1, { def3, def3, -1, ValueType::Number, NumericKind::None, "", true });
+        afterOperand += 2;
+    }
+
+    block->slots.insert(block->slots.begin() + afterOperand, { ")", ")", -1, ValueType::Any, NumericKind::None, "__MATH_CLOSE__", false });
+    syncUnifiedMathBlock(state, *block);
+}
+
+void mathToggleParens(EditorState& state, int blockId)
+{
+    Block* block = findBlock(state, blockId);
+    if (!block || block->templateId != "cpp.math_expr" || !block->mathFuncWrapper.empty())
+        return;
+
+    pushCurrentUndoSnapshot(state);
+    block->mathWrappedParens = !block->mathWrappedParens;
+    syncUnifiedMathBlock(state, *block);
+}
+
+void mathSetFuncWrapper(EditorState& state, int blockId, const std::string& cppFuncName)
+{
+    Block* block = findBlock(state, blockId);
+    if (!block || block->templateId != "cpp.math_expr")
+        return;
+
+    pushCurrentUndoSnapshot(state);
+    float popY = 0.0f;
+    block->mathFuncWrapper = cppFuncName;
+
+    std::size_t wantedSlots = 3;
+    if (cppFuncName.empty())
+    {
+        // Restore clean 2-operand chain if returning from wrapper
+        if (block->slots.size() != 3 || block->slots[1].acceptsReporter)
+        {
+            while (block->slots.size() > 1)
+            {
+                popReporterFromSlotIfAny(state, *block, block->slots.back(), popY);
+                block->slots.pop_back();
+            }
+            block->slots.push_back({ "+", "+", -1, ValueType::Any, NumericKind::None, "", false });
+            block->slots.push_back({ "1", "1", -1, ValueType::Number, NumericKind::None, "", true });
+        }
+        syncUnifiedMathBlock(state, *block);
+        return;
+    }
+
+    if (cppFuncName == "std::clamp" || cppFuncName == "std::lerp")
+        wantedSlots = 3;
+    else if (cppFuncName == "std::min" || cppFuncName == "std::max" || cppFuncName == "std::pow" ||
+             cppFuncName == "std::atan2" || cppFuncName == "std::fmod")
+        wantedSlots = 2;
+    else
+        wantedSlots = 1;
+
+    while (block->slots.size() > wantedSlots)
+    {
+        popReporterFromSlotIfAny(state, *block, block->slots.back(), popY);
+        block->slots.pop_back();
+    }
+    const char* defaults3[3] = { "x", "0", (cppFuncName == "std::lerp") ? "0.5f" : "100" };
+    while (block->slots.size() < wantedSlots)
+    {
+        std::string def = (block->slots.size() < 3) ? defaults3[block->slots.size()] : "0";
+        block->slots.push_back({ def, def, -1, ValueType::Number, NumericKind::None, "", true });
+    }
+    for (std::size_t i = 0; i < block->slots.size(); i++)
+    {
+        block->slots[i].expectedType    = ValueType::Number;
+        block->slots[i].acceptsReporter = true;
+    }
+
+    block->mathWrappedParens = false;
+    syncUnifiedMathBlock(state, *block);
+}
+
+static void ensureLogicTags(Block& block)
+{
+    for (ArgumentSlot& s : block.slots)
+    {
+        if (s.expectedTypeName.empty() && !s.acceptsReporter)
+            s.expectedTypeName = "__LOGIC_OP__";
+    }
+}
+
+static void syncUnifiedLogicBlock(EditorState& state, Block& block)
+{
+    ensureLogicTags(block);
+
+    std::string visualFmt;
+    std::string realCppFmt;
+    bool prevNoSpaceAfter = true;
+    int  parenDepth       = 0;
+    bool hasTopLevelOp    = false;
+
+    for (std::size_t i = 0; i < block.slots.size(); i++)
+    {
+        const ArgumentSlot& s  = block.slots[i];
+        const std::string& tag = s.expectedTypeName;
+        bool isClose = (tag == "__MATH_CLOSE__");
+        bool isOpen  = (tag == "__MATH_OPEN__");
+
+        if (i > 0 && !prevNoSpaceAfter && !isClose)
+        {
+            visualFmt  += " ";
+            realCppFmt += " ";
+        }
+
+        visualFmt += "{}";
+        if (isOpen)
+        {
+            realCppFmt += "(";
+            parenDepth++;
+        }
+        else if (isClose)
+        {
+            realCppFmt += ")";
+            parenDepth = std::max(0, parenDepth - 1);
+        }
+        else
+        {
+            realCppFmt += "{}";
+            if (tag == "__LOGIC_OP__" && parenDepth == 0)
+                hasTopLevelOp = true;
+        }
+        prevNoSpaceAfter = isOpen;
+    }
+
+    std::string easyFmt = visualFmt;
+    if (block.logicNegated)
+    {
+        realCppFmt = "!(" + realCppFmt + ")";
+        visualFmt  = "!(" + visualFmt + ")";
+        easyFmt    = "not (" + easyFmt + ")";
+    }
+
+    block.codeFormat       = visualFmt;
+    block.easyFormat       = easyFmt;
+    block.cppFormat        = realCppFmt;
+    block.needsParentheses = (!block.logicNegated && hasTopLevelOp);
+    block.label            = buildBlockCode(getBlockDisplayFormat(state, block), collectSlotTexts(state, block.slots));
+    markBlockAndAncestorsDirty(state, block.id);
+    layoutAllBlocks(state);
+    markCodeNeedToUpdate(state);
+}
+
+void mathInsertParenAt(EditorState& state, int blockId, int insertSlotIndex, bool isOpenParen)
+{
+    Block* block = findBlock(state, blockId);
+    if (!block || (block->templateId != "cpp.math_expr" && block->templateId != "cpp.logic_expr"))
+        return;
+
+    pushCurrentUndoSnapshot(state);
+    bool isMath = (block->templateId == "cpp.math_expr");
+    if (isMath) ensureMathTags(*block);
+    else        ensureLogicTags(*block);
+
+    int idx = std::clamp(insertSlotIndex, 0, int(block->slots.size()));
+    std::string tok = isOpenParen ? "(" : ")";
+    std::string tag = isOpenParen ? "__MATH_OPEN__" : "__MATH_CLOSE__";
+    block->slots.insert(block->slots.begin() + idx, { tok, tok, -1, ValueType::Any, NumericKind::None, tag, false });
+
+    if (isMath) syncUnifiedMathBlock(state, *block);
+    else        syncUnifiedLogicBlock(state, *block);
+}
+
+void mathRemoveTokenAt(EditorState& state, int blockId, int slotIndex)
+{
+    Block* block = findBlock(state, blockId);
+    if (!block || (block->templateId != "cpp.math_expr" && block->templateId != "cpp.logic_expr") ||
+        slotIndex < 0 || slotIndex >= int(block->slots.size()))
+    {
+        return;
+    }
+
+    pushCurrentUndoSnapshot(state);
+    block->slots.erase(block->slots.begin() + slotIndex);
+    if (block->templateId == "cpp.math_expr") syncUnifiedMathBlock(state, *block);
+    else                                       syncUnifiedLogicBlock(state, *block);
+}
+
+void logicAddTerm(EditorState& state, int blockId, const char* op)
+{
+    Block* block = findBlock(state, blockId);
+    if (!block || block->templateId != "cpp.logic_expr")
+        return;
+
+    pushCurrentUndoSnapshot(state);
+    ensureLogicTags(*block);
+    block->slots.push_back({ op, op, -1, ValueType::Any, NumericKind::None, "__LOGIC_OP__", false });
+    block->slots.push_back({ "true", "true", -1, ValueType::Comparable, NumericKind::None, "", true });
+    block->logicIsComparison = false;
+    syncUnifiedLogicBlock(state, *block);
+}
+
+void logicRemoveTerm(EditorState& state, int blockId)
+{
+    Block* block = findBlock(state, blockId);
+    if (!block || block->templateId != "cpp.logic_expr" || block->slots.size() <= 1)
+        return;
+
+    pushCurrentUndoSnapshot(state);
+    ensureLogicTags(*block);
+    float popY = 0.0f;
+    if (isMathStructuralTag(block->slots.back().expectedTypeName))
+    {
+        block->slots.pop_back();
+    }
+    else
+    {
+        popReporterFromSlotIfAny(state, *block, block->slots.back(), popY);
+        block->slots.pop_back();
+        if (!block->slots.empty() && block->slots.back().expectedTypeName == "__LOGIC_OP__")
+            block->slots.pop_back();
+    }
+    block->logicIsComparison = (block->slots.size() == 3);
+    syncUnifiedLogicBlock(state, *block);
+}
+
+void logicToggleNot(EditorState& state, int blockId)
+{
+    Block* block = findBlock(state, blockId);
+    if (!block || block->templateId != "cpp.logic_expr")
+        return;
+
+    pushCurrentUndoSnapshot(state);
+    block->logicNegated = !block->logicNegated;
+    syncUnifiedLogicBlock(state, *block);
+}
+
+void logicToggleParens(EditorState& state, int blockId)
+{
+    Block* block = findBlock(state, blockId);
+    if (!block || block->templateId != "cpp.logic_expr")
+        return;
+
+    pushCurrentUndoSnapshot(state);
+    block->logicWrappedParens = !block->logicWrappedParens;
+    syncUnifiedLogicBlock(state, *block);
+}
+
+void logicToggleCompare(EditorState& state, int blockId)
+{
+    Block* block = findBlock(state, blockId);
+    if (!block || block->templateId != "cpp.logic_expr")
+        return;
+
+    pushCurrentUndoSnapshot(state);
+    if (block->slots.size() == 1)
+    {
+        block->slots.push_back({ "==", "==", -1, ValueType::Any, NumericKind::None, "", false });
+        block->slots.push_back({ "0", "0", -1, ValueType::Comparable, NumericKind::None, "", true });
+        block->logicIsComparison = true;
+    }
+    else if (block->slots.size() == 3)
+    {
+        float popY = 0.0f;
+        popReporterFromSlotIfAny(state, *block, block->slots[2], popY);
+        block->slots.pop_back();
+        block->slots.pop_back();
+        block->logicIsComparison = false;
+    }
+    syncUnifiedLogicBlock(state, *block);
+}
+
+void insertLogicIntoCondition(EditorState& state, int containerBlockId)
+{
+    Block* container = findBlock(state, containerBlockId);
+    const BlockTemplate* logicTpl = findTemplateById(state.blockTemplates, "cpp.logic_expr");
+    if (!container || !logicTpl || container->slots.empty())
+        return;
+
+    pushCurrentUndoSnapshot(state);
+
+    ArgumentSlot& condSlot = container->slots[0];
+    int existingReporterId = condSlot.reporterBlockId;
+    std::string oldLit     = condSlot.literal;
+
+    int prevTab = state.activeTabId;
+    state.activeTabId = container->tabId;
+    int logicId = spawnBlock(state, *logicTpl, container->rect.x + 20.0f, container->rect.y + 8.0f);
+    state.activeTabId = prevTab;
+
+    Block* logicBlock = findBlock(state, logicId);
+    if (!logicBlock)
+        return;
+
+    if (existingReporterId != -1)
+    {
+        // Wrap the existing reporter cleanly in single-bool mode so user can immediately click + && / + ||
+        logicBlock->slots.resize(1);
+        logicBlock->slots[0].reporterBlockId = existingReporterId;
+        logicBlock->logicIsComparison        = false;
+        if (Block* inner = findBlock(state, existingReporterId))
+        {
+            inner->parentId          = logicId;
+            inner->parentBranchIndex = -1;
+            inner->parentSlotIndex   = 0;
+        }
+    }
+    else if (!oldLit.empty() && oldLit != "true" && oldLit != "false")
+    {
+        logicBlock->slots[0].literal       = oldLit;
+        logicBlock->slots[0].shadowLiteral = oldLit;
+    }
+
+    condSlot.reporterBlockId     = logicId;
+    logicBlock->parentId          = containerBlockId;
+    logicBlock->parentBranchIndex = -1;
+    logicBlock->parentSlotIndex   = 0;
+
+    syncUnifiedLogicBlock(state, *logicBlock);
+    selectSingleBlock(state, logicId);
 }
 
 #pragma endregion

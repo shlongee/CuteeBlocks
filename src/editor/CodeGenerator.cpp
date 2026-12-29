@@ -190,8 +190,85 @@ static std::string buildCppWithSlotAwareness(
     int boxDepth,
     std::vector<CodeLineBox>* outBoxes = nullptr)
 {
+    // Fast exact path for tokenized unified Math & Logic blocks (supports arbitrary inline parens & functions!)
+    if (ownerBlock &&
+        (ownerBlock->templateId == "cpp.math_expr" || ownerBlock->templateId == "cpp.logic_expr") &&
+        ownerBranchIndex < 0)
+    {
+        bool isLogic = (ownerBlock->templateId == "cpp.logic_expr");
+        std::string exprOut;
+        std::vector<CodeLineBox> localExprBoxes;
+        if (isLogic && ownerBlock->logicNegated)
+            exprOut += "!(";
+
+        bool prevNoSpace = true;
+        for (std::size_t si = 0; si < slots.size(); si++)
+        {
+            const ArgumentSlot& s  = slots[si];
+            const std::string& tag = s.expectedTypeName;
+            bool isClose = (tag == "__MATH_CLOSE__");
+            bool isComma = (tag == "__MATH_COMMA__");
+            bool isOpen  = (tag == "__MATH_OPEN__" || tag == "__MATH_FN__");
+            bool isOp    = (tag == "__MATH_OP__" || tag == "__LOGIC_OP__");
+
+            if (si > 0 && !prevNoSpace && !isClose && !isComma)
+                exprOut += " ";
+
+            if (isOpen || isClose || isComma || isOp)
+            {
+                std::size_t st = countUtf8Codepoints(exprOut);
+                exprOut += s.literal;
+                if (outBoxes && isOp)
+                    localExprBoxes.push_back({ st, countUtf8Codepoints(exprOut), ownerColor, boxDepth + 1, 7, true, false });
+            }
+            else if (s.reporterBlockId != -1)
+            {
+                if (const Block* rep = findBlock(state, s.reporterBlockId); rep && depth < maxDepth)
+                {
+                    std::size_t baseCols = countUtf8Codepoints(exprOut);
+                    std::vector<CodeLineBox> inner;
+                    exprOut += emitReporterExpressionDepth(state, *rep, true, depth + 1, maxDepth, boxDepth + 1, outBoxes ? &inner : nullptr);
+                    if (outBoxes)
+                        for (const CodeLineBox& b : inner)
+                            localExprBoxes.push_back({ b.startCol + baseCols, b.endCol + baseCols, b.rawColor, b.depth, b.shape, b.isPill, false });
+                }
+            }
+            else
+            {
+                std::size_t st = countUtf8Codepoints(exprOut);
+                exprOut += s.literal;
+                if (outBoxes)
+                    localExprBoxes.push_back({ st, countUtf8Codepoints(exprOut), ownerColor, boxDepth + 1, isLogic ? valueTypeToCodeShape(s.expectedType) : 1, true, false });
+            }
+            prevNoSpace = isOpen;
+        }
+
+        if (isLogic && ownerBlock->logicNegated)
+            exprOut += ")";
+
+        if (outBoxes && !exprOut.empty())
+        {
+            outBoxes->push_back({ 0, countUtf8Codepoints(exprOut), ownerColor, boxDepth, ownerShape, false, false });
+            for (const CodeLineBox& b : localExprBoxes)
+                outBoxes->push_back(b);
+        }
+        return exprOut;
+    }
+
+    std::string expandedFormat = format;
+    if (!slots.empty() && expandedFormat.find("{0}") != std::string::npos)
+    {
+        const std::string& slot0Text = slots[0].literal;
+        std::size_t pos = 0;
+        while ((pos = expandedFormat.find("{0}", pos)) != std::string::npos)
+        {
+            expandedFormat.replace(pos, 3, slot0Text);
+            pos += slot0Text.size();
+        }
+    }
+
     std::vector<std::string> parts;
-    splitFormatParts(format, parts);
+    splitFormatParts(expandedFormat, parts);
 
     std::string result;
     std::vector<CodeLineBox> localBoxes;

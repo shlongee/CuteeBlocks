@@ -114,6 +114,13 @@ struct Block
     ContainerViewMode viewMode = ContainerViewMode::Expanded;
     std::string       warningText;
 
+    // Unified extendable Math / Logic block state
+    bool        mathWrappedParens = false;
+    std::string mathFuncWrapper;          // "", "std::abs", "std::sqrt", "std::min", "std::clamp", ...
+    bool        logicNegated = false;
+    bool        logicWrappedParens = false;
+    bool        logicIsComparison = true; // True: [a] [cmp] [b], False: [bool]
+
     // Tree / snapping links (-1 means disconnected).
     // Branch index convention everywhere: -1 = owner Block::slots, 0..N-1 = Block::branches[i]
     BlockKind                kind = BlockKind::Statement;
@@ -235,7 +242,22 @@ enum class MutatorAction
     MoveBranchDown,
     ToggleFold,
     ToggleInline,
-    RemoveBranch
+    RemoveBranch,
+    MathAddTerm,
+    MathRemoveTerm,
+    MathToggleParens,
+    MathOpenFuncMenu,
+    MathPlaceOpen,
+    MathPlaceClose,
+    MathPlaceAt,
+    MathWrapOperand,
+    LogicAddAnd,
+    LogicAddOr,
+    LogicRemoveTerm,
+    LogicToggleNot,
+    LogicToggleParens,
+    LogicToggleCompare,
+    InsertLogicBlock
 };
 
 struct MutatorHitRect
@@ -335,6 +357,10 @@ struct InteractionState
 
     BlockClipboard clipboard;
     int            contextBlockId = -1;
+    int            mathFuncMenuBlockId = -1;
+    int            mathPlaceBlockId = -1;
+    int            mathPlaceMode = 0; // 0=none, 1=placing `(`, 2=placing `)`, 3=wrapping operand with `mathPlaceFunc`
+    std::string    mathPlaceFunc;
     ImVec2         contextWorldPosition{};
 };
 

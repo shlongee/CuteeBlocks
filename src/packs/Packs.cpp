@@ -479,6 +479,7 @@ static bool parsePackFromJsonText(const std::string& jsonText, const std::string
                 blockTemplate.needsParentheses  = item.value("needsParentheses", false);
                 blockTemplate.mutatorKind       = item.value("mutatorKind", std::string("none"));
                 blockTemplate.easyHidden        = item.value("easyHidden", false);
+                blockTemplate.paletteHidden     = item.value("paletteHidden", false);
 
                 if (item.contains("fields") && item["fields"].is_array())
                 {

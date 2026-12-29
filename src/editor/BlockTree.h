@@ -19,11 +19,29 @@ inline constexpr float kContainerFooterHeight        = 22.0f;
 inline constexpr float kContainerMutatorFooterHeight = 34.0f;
 inline constexpr float kContainerMinimumInnerHeight  = 40.0f;
 
+inline constexpr float kReporterMutatorFooterHeight = 28.0f;
+
+inline bool hasReporterMutatorFooter(const Block& block)
+{
+    return block.selected && (block.templateId == "cpp.math_expr" || block.templateId == "cpp.logic_expr");
+}
+
+// False while dragging so Math/Logic reporters snap back to their exact Capsule/Hexagon shape mid-drag
+bool isReporterMutatorExpanded(const EditorState& state, const Block& block);
+
+inline bool showIfWhileLogicButton(const Block& block)
+{
+    if (!block.selected || (block.templateId != "cpp.if" && block.templateId != "cpp.while") || block.slots.empty())
+        return false;
+    return block.slots[0].reporterBlockId == -1 ||
+           (block.mutatorKind != "switch"); // Checked precisely with findBlock() inside BlockCanvas/BlockTree
+}
+
 inline float getContainerFooterHeight(const Block& block)
 {
     if (block.viewMode == ContainerViewMode::Folded)
         return 0.0f;
-    if (block.selected && (block.mutatorKind == "if" || block.mutatorKind == "switch"))
+    if (block.selected && (block.mutatorKind == "if" || block.mutatorKind == "switch" || block.templateId == "cpp.while"))
         return kContainerMutatorFooterHeight;
     if (block.mutatorKind == "switch" && block.branches.empty())
         return 0.0f;
@@ -162,6 +180,24 @@ void snapDraggedBlock(EditorState& state);
 void toggleContainerFold(EditorState& state, int blockId);
 void toggleBranchInline(EditorState& state, int blockId, int branchIndex);
 void toggleContainerInline(EditorState& state, int blockId);
+
+// Unified extendable Math & Logic block mutators
+void mathAddTerm(EditorState& state, int blockId);
+void mathRemoveTerm(EditorState& state, int blockId);
+void mathToggleParens(EditorState& state, int blockId);
+void mathSetFuncWrapper(EditorState& state, int blockId, const std::string& cppFuncName);
+void mathInsertParenAt(EditorState& state, int blockId, int insertSlotIndex, bool isOpenParen);
+void mathRemoveTokenAt(EditorState& state, int blockId, int slotIndex);
+void mathWrapOperandWithFunc(EditorState& state, int blockId, int slotIndex, const std::string& cppFuncName);
+
+void logicAddTerm(EditorState& state, int blockId, const char* op);
+void logicRemoveTerm(EditorState& state, int blockId);
+void logicToggleNot(EditorState& state, int blockId);
+void logicToggleParens(EditorState& state, int blockId);
+void logicToggleCompare(EditorState& state, int blockId);
+
+// Wraps/inserts a unified Logic block inside an `if` / `while` block's condition slot
+void insertLogicIntoCondition(EditorState& state, int containerBlockId);
 
 #pragma endregion
 
