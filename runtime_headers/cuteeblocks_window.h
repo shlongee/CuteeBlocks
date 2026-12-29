@@ -1,4 +1,4 @@
-// cuteeblocks_window.h : Auto-injected by CuteeBlocks! (HDR VirtualScreen, F11 fullscreen, shake & font/sprite helpers)
+// cuteeblocks_window.h : Auto-injected by CuteeBlocks! (HDR VirtualScreen, F11 fullscreen, shake, embedded assets & font/sprite helpers)
 // Note: wraps InitWindow, CloseWindow, WindowShouldClose, GetMouseX/Y & GetMousePosition via macros for clean generated C++.
 #pragma once
 
@@ -303,4 +303,73 @@ static inline void CuteDrawTextCentered(Font font, const char* text, float cente
 {
     Vector2 size = MeasureTextEx(font, text, fontSize, spacing);
     DrawTextEx(font, text, Vector2{ centerX - size.x * 0.5f, posY }, fontSize, spacing, tint);
+}
+
+// Embedded RCDATA asset bridge (Windows defines CUTEE_HAS_EMBEDDED_ASSETS when assets are embedded)
+#ifdef CUTEE_HAS_EMBEDDED_ASSETS
+bool CuteGetEmbeddedAsset(int resourceId, const unsigned char*& outData, int& outSize);
+#else
+static inline bool CuteGetEmbeddedAsset(int, const unsigned char*& outData, int& outSize)
+{
+    outData = nullptr;
+    outSize = 0;
+    return false;
+}
+#endif
+
+static inline Texture2D CuteLoadEmbeddedTexture(int resourceId, const char* fileExt, const char* fallbackPath)
+{
+    const unsigned char* bytes = nullptr;
+    int size = 0;
+    if (CuteGetEmbeddedAsset(resourceId, bytes, size) && bytes && size > 0)
+    {
+        Image img = LoadImageFromMemory(fileExt, bytes, size);
+        Texture2D tex = LoadTextureFromImage(img);
+        UnloadImage(img);
+        return tex;
+    }
+    return LoadTexture(fallbackPath);
+}
+
+static inline Font CuteLoadEmbeddedFontUnicode(int resourceId, const char* fileExt, int fontSize, const char* fallbackPath)
+{
+    const unsigned char* bytes = nullptr;
+    int size = 0;
+    if (CuteGetEmbeddedAsset(resourceId, bytes, size) && bytes && size > 0)
+    {
+        std::vector<int> codepoints;
+        codepoints.reserve(380);
+        for (int ch = 32; ch <= 126; ch++)        codepoints.push_back(ch);
+        for (int ch = 0x0400; ch <= 0x04FF; ch++) codepoints.push_back(ch);
+        const int extra[] = { 0x00A0, 0x00AB, 0x00B0, 0x00BB, 0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2026, 0x2116 };
+        for (int ch : extra)                      codepoints.push_back(ch);
+
+        Font font = LoadFontFromMemory(fileExt, bytes, size, fontSize, codepoints.data(), int(codepoints.size()));
+        SetTextureFilter(font.texture, TEXTURE_FILTER_BILINEAR);
+        return font;
+    }
+    return CuteLoadFontUnicode(fallbackPath, fontSize);
+}
+
+static inline Sound CuteLoadEmbeddedSound(int resourceId, const char* fileExt, const char* fallbackPath)
+{
+    const unsigned char* bytes = nullptr;
+    int size = 0;
+    if (CuteGetEmbeddedAsset(resourceId, bytes, size) && bytes && size > 0)
+    {
+        Wave wave = LoadWaveFromMemory(fileExt, bytes, size);
+        Sound snd = LoadSoundFromWave(wave);
+        UnloadWave(wave);
+        return snd;
+    }
+    return LoadSound(fallbackPath);
+}
+
+static inline Music CuteLoadEmbeddedMusic(int resourceId, const char* fileExt, const char* fallbackPath)
+{
+    const unsigned char* bytes = nullptr;
+    int size = 0;
+    if (CuteGetEmbeddedAsset(resourceId, bytes, size) && bytes && size > 0)
+        return LoadMusicStreamFromMemory(fileExt, bytes, size);
+    return LoadMusicStream(fallbackPath);
 }

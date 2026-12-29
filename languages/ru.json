@@ -614,7 +614,8 @@
     "Values - Vectors": "Значения - Векторы",
     "Values - Collisions": "Значения - Столкновения",
     "Post-Processing": "Постобработка",
-    "Particles & Juice": "Частицы и эффекты"
+    "Particles & Juice": "Частицы и эффекты",
+    "Pointers & Refs": "Указатели и ссылки"
   },
   "blocks": {
     "cpp.on_launch": {

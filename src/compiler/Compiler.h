@@ -9,14 +9,22 @@
 
 #pragma region Data Types
 
+struct EmbeddedAssetSpec
+{
+    int         resourceId = 0; // >= 2001
+    std::string relativePath;   // Relative to "Your Project/"
+};
+
 // Dynamic build configuration gathered from whichever JSON packs are used on the canvas
 struct BuildConfig
 {
-    std::string                 cppSource;
-    std::vector<std::string>    linkFlags;
-    std::vector<SdkSpec>        requiredSdks;
-    std::vector<HelperFileSpec> helperFiles;
-    bool                        windowedApp = false;
+    std::string                    cppSource;
+    std::vector<std::string>       linkFlags;
+    std::vector<SdkSpec>           requiredSdks;
+    std::vector<HelperFileSpec>    helperFiles;
+    bool                           windowedApp = false;
+    std::string                    appIconPath;
+    std::vector<EmbeddedAssetSpec> embeddedAssets;
 };
 
 // Result returned after compiling & launching the generated C++ project

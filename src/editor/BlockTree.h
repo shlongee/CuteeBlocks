@@ -196,8 +196,26 @@ void logicToggleNot(EditorState& state, int blockId);
 void logicToggleParens(EditorState& state, int blockId);
 void logicToggleCompare(EditorState& state, int blockId);
 
+inline bool isEmbeddableAssetBlock(const Block& block)
+{
+    const std::string& id = block.templateId;
+    return id == "raylib.load_texture" || id == "raylib.assign_load_texture" ||
+           id == "raylib.load_font" || id == "raylib.load_font_unicode" || id == "raylib.assign_load_font_unicode" ||
+           id == "raylib.load_sound" || id == "raylib.assign_load_sound" ||
+           id == "raylib.load_music" || id == "raylib.assign_load_music";
+}
+
+void toggleBlockEmbedAsset(EditorState& state, int blockId);
+
 // Wraps/inserts a unified Logic block inside an `if` / `while` block's condition slot
 void insertLogicIntoCondition(EditorState& state, int containerBlockId);
+
+// Validates whether currently selected blocks form a clean contiguous chain suitable for Extract to Function
+bool canExtractSelectedToFunction(const EditorState& state, std::vector<int>& outTopChainIds, int& outHeadId, int& outTailId);
+
+// Extracts selected contiguous chain into a new void function (auto-detects T / T& params, zero-overlap placement, 1 undo step)
+// Returns the new function block ID (or -1 on failure) and fills `outFuncName` so UI can immediately open Rename Everywhere
+int extractSelectedToFunction(EditorState& state, std::string& outFuncName);
 
 #pragma endregion
 

@@ -1281,7 +1281,8 @@ static float layoutChainDepth(EditorState& state, int startId, float posX, float
             float extraFooter = (block->kind == BlockKind::Reporter && isReporterMutatorExpanded(state, *block))
                 ? kReporterMutatorFooterHeight
                 : 0.0f;
-            block->rect.h = block->headerHeight + extraFooter;
+            float extraEmbedH = (block->selected && isEmbeddableAssetBlock(*block)) ? 24.0f : 0.0f;
+            block->rect.h = block->headerHeight + extraFooter + extraEmbedH;
         }
 
         totalHeight += block->rect.h;
@@ -1724,9 +1725,13 @@ static void measureBlockPartsDepth(EditorState& state, Block& block, ImFont* blo
         maxWidth = std::max(maxWidth, minFooterW);
     }
 
+    bool showAssetFooter = (block.selected && isEmbeddableAssetBlock(block));
+    if (showAssetFooter)
+        maxWidth = std::max(maxWidth, 128.0f);
+
     block.rect.w = std::max(isReporter ? 48.0f : 76.0f, maxWidth);
     if (!isContainer || block.viewMode != ContainerViewMode::Expanded)
-        block.rect.h = block.headerHeight + reporterFooterH;
+        block.rect.h = block.headerHeight + reporterFooterH + (showAssetFooter ? 24.0f : 0.0f);
     block.partsNeedToUpdate = false;
 }
 
@@ -3444,6 +3449,19 @@ void logicToggleCompare(EditorState& state, int blockId)
     syncUnifiedLogicBlock(state, *block);
 }
 
+void toggleBlockEmbedAsset(EditorState& state, int blockId)
+{
+    Block* block = findBlock(state, blockId);
+    if (!block || !isEmbeddableAssetBlock(*block))
+        return;
+
+    pushCurrentUndoSnapshot(state);
+    block->embedAsset = !block->embedAsset;
+    markBlockAndAncestorsDirty(state, blockId);
+    layoutAllBlocks(state);
+    markCodeNeedToUpdate(state);
+}
+
 void insertLogicIntoCondition(EditorState& state, int containerBlockId)
 {
     Block* container = findBlock(state, containerBlockId);
@@ -3492,6 +3510,451 @@ void insertLogicIntoCondition(EditorState& state, int containerBlockId)
 
     syncUnifiedLogicBlock(state, *logicBlock);
     selectSingleBlock(state, logicId);
+}
+
+static bool textUsesWholeIdentifier(const std::string& text, const std::string& ident)
+{
+    if (ident.empty())
+        return false;
+
+    auto isIdentChar = [](char ch) {
+        unsigned char u = static_cast<unsigned char>(ch);
+        return std::isalnum(u) || u == '_' || u >= 0x80;
+    };
+
+    bool inString = false;
+    bool escaped  = false;
+    std::size_t pos = 0;
+    while (pos < text.size())
+    {
+        char ch = text[pos];
+        if (inString)
+        {
+            if (escaped) escaped = false;
+            else if (ch == '\\') escaped = true;
+            else if (ch == '"') inString = false;
+            pos++;
+            continue;
+        }
+        if (ch == '"') { inString = true; pos++; continue; }
+
+        if (text.compare(pos, ident.size(), ident) == 0)
+        {
+            bool leftOk  = (pos == 0) || !isIdentChar(text[pos - 1]);
+            std::size_t endPos = pos + ident.size();
+            bool rightOk = (endPos == text.size()) || !isIdentChar(text[endPos]);
+            if (leftOk && rightOk)
+                return true;
+        }
+        pos++;
+    }
+    return false;
+}
+
+bool canExtractSelectedToFunction(const EditorState& state, std::vector<int>& outTopChainIds, int& outHeadId, int& outTailId)
+{
+    outTopChainIds.clear();
+    outHeadId = -1;
+    outTailId = -1;
+
+    std::unordered_set<int> selectedSet;
+    for (int id : state.zOrder)
+    {
+        const Block* b = findBlock(state, id);
+        if (b && b->selected && b->kind != BlockKind::Reporter)
+            selectedSet.insert(id);
+    }
+    if (selectedSet.empty())
+        return false;
+
+    int maxSteps = int(state.blocks.size()) + 1;
+    // Keep only outermost selected blocks (ignore blocks whose enclosing container is also selected)
+    std::vector<int> topSelected;
+    for (int id : selectedSet)
+    {
+        const Block* b = findBlock(state, id);
+        if (!b || b->kind == BlockKind::Hat || b->isTopLevel || b->isFunction)
+            return false;
+
+        bool insideSelectedParent = false;
+        int cur = b->parentId;
+        for (int step = 0; cur != -1 && step < maxSteps; step++)
+        {
+            if (selectedSet.contains(cur))
+            {
+                insideSelectedParent = true;
+                break;
+            }
+            const Block* p = findBlock(state, cur);
+            cur = p ? p->parentId : -1;
+        }
+        if (!insideSelectedParent)
+            topSelected.push_back(id);
+    }
+
+    if (topSelected.empty())
+        return false;
+
+    const Block* ref = findBlock(state, topSelected[0]);
+    if (!ref)
+        return false;
+    int refTab    = ref->tabId;
+    int refParent = ref->parentId;
+    int refBranch = ref->parentBranchIndex;
+
+    std::unordered_set<int> topSet(topSelected.begin(), topSelected.end());
+    int headCount = 0;
+    int headId    = -1;
+    for (int id : topSelected)
+    {
+        const Block* b = findBlock(state, id);
+        if (!b || b->tabId != refTab || b->parentId != refParent || b->parentBranchIndex != refBranch)
+            return false;
+        if (b->prevId == -1 || !topSet.contains(b->prevId))
+        {
+            headId = id;
+            headCount++;
+        }
+    }
+    if (headCount != 1 || headId == -1)
+        return false;
+
+    // Walk forward from headId to verify it visits every block in topSelected with zero gaps
+    int cur = headId;
+    for (int step = 0; cur != -1 && step < maxSteps; step++)
+    {
+        if (!topSet.contains(cur))
+            break;
+        outTopChainIds.push_back(cur);
+        const Block* b = findBlock(state, cur);
+        if (!b || b->nextId == -1 || !topSet.contains(b->nextId))
+            break;
+        cur = b->nextId;
+    }
+    if (outTopChainIds.size() != topSelected.size())
+        return false;
+
+    outHeadId = outTopChainIds.front();
+    outTailId = outTopChainIds.back();
+    return true;
+}
+
+static std::string makeUniqueFunctionName(const EditorState& state)
+{
+    auto exists = [&](const std::string& name) {
+        for (const auto& [id, b] : state.blocks)
+        {
+            if (!b.isFunction)
+                continue;
+            std::string existing = (b.templateId == "cpp.func_typed" && b.slots.size() >= 2) ? b.slots[1].literal
+                                 : (!b.slots.empty() ? b.slots[0].literal : "");
+            if (existing == name)
+                return true;
+        }
+        return false;
+    };
+
+    int n = 1;
+    while (exists("NewFunc" + std::to_string(n)))
+        n++;
+    return "NewFunc" + std::to_string(n);
+}
+
+int extractSelectedToFunction(EditorState& state, std::string& outFuncName)
+{
+    outFuncName.clear();
+    std::vector<int> chainIds;
+    int headId = -1;
+    int tailId = -1;
+    if (!canExtractSelectedToFunction(state, chainIds, headId, tailId))
+        return -1;
+
+    const BlockTemplate* funcTpl = findTemplateById(state.blockTemplates, "cpp.func_void");
+    const BlockTemplate* callTpl = findTemplateById(state.blockTemplates, "cpp.call_func");
+    Block* head = findBlock(state, headId);
+    Block* tail = findBlock(state, tailId);
+    if (!funcTpl || !callTpl || !head || !tail)
+        return -1;
+
+    // 1. Collect local variables declared above `headId` inside the same enclosing scope
+    struct LocalInfo { std::string type; std::string name; bool modified = false; bool used = false; };
+    std::vector<LocalInfo> locals;
+    auto addLocal = [&](const std::string& type, const std::string& name) {
+        if (type.empty() || name.empty())
+            return;
+        for (const LocalInfo& l : locals)
+            if (l.name == name) return;
+        locals.push_back({ type, name, false, false });
+    };
+
+    auto recordDeclFromBlock = [&](const Block& b) {
+        const std::string& tid = b.templateId;
+        if ((tid == "cpp.var_typed" || tid == "cpp.var_of_type") && b.slots.size() >= 2)
+            addLocal(b.slots[0].literal, b.slots[1].literal);
+        else if (tid == "cpp.list_create" && b.slots.size() >= 2)
+            addLocal("std::vector<" + b.slots[0].literal + ">", b.slots[1].literal);
+        else if (tid == "raylib.var_color" && !b.slots.empty())
+            addLocal("Color", b.slots[0].literal);
+        else if (tid == "raylib.load_texture" && !b.slots.empty())
+            addLocal("Texture2D", b.slots[0].literal);
+        else if ((tid == "raylib.load_font" || tid == "raylib.load_font_unicode") && !b.slots.empty())
+            addLocal("Font", b.slots[0].literal);
+        else if (tid == "raylib.load_sound" && !b.slots.empty())
+            addLocal("Sound", b.slots[0].literal);
+        else if (tid == "raylib.load_music" && !b.slots.empty())
+            addLocal("Music", b.slots[0].literal);
+        else if (tid == "raylib.load_model" && !b.slots.empty())
+            addLocal("Model", b.slots[0].literal);
+        else if (tid == "cpp.ref_var" && b.slots.size() >= 2)
+            addLocal(b.slots[0].literal, b.slots[1].literal);
+        else if (tid == "cpp.ptr_var" && b.slots.size() >= 2)
+            addLocal(b.slots[0].literal + "*", b.slots[1].literal);
+        else if (tid == "cpp.for_repeat" && !b.slots.empty())
+            addLocal("int", b.slots[0].literal);
+        else if (tid == "cpp.list_reverse_for")
+            addLocal("int", "i");
+    };
+
+    int maxSteps = int(state.blocks.size()) + 1;
+    // Walk up `prevId` and enclosing parents up to the function/main root
+    int probeId = head->prevId;
+    int scopeParent = head->parentId;
+    for (int outer = 0; outer < maxSteps; outer++)
+    {
+        for (int step = 0; probeId != -1 && step < maxSteps; step++)
+        {
+            const Block* b = findBlock(state, probeId);
+            if (!b)
+                break;
+            recordDeclFromBlock(*b);
+            probeId = b->prevId;
+        }
+        if (scopeParent == -1)
+            break;
+        const Block* parent = findBlock(state, scopeParent);
+        if (!parent)
+            break;
+        recordDeclFromBlock(*parent);
+        if (parent->isFunction)
+        {
+            std::string paramText;
+            if (parent->templateId == "cpp.func_void" && parent->slots.size() >= 2)
+                paramText = parent->slots[1].literal;
+            else if (parent->templateId == "cpp.func_typed" && parent->slots.size() >= 3)
+                paramText = parent->slots[2].literal;
+
+            std::size_t start = 0;
+            while (start <= paramText.size())
+            {
+                std::size_t comma = paramText.find(',', start);
+                std::string p = (comma == std::string::npos) ? paramText.substr(start) : paramText.substr(start, comma - start);
+                while (!p.empty() && std::isspace(static_cast<unsigned char>(p.back()))) p.pop_back();
+                if (!p.empty())
+                {
+                    std::size_t endN = p.size(), stN = endN;
+                    while (stN > 0 && (std::isalnum(static_cast<unsigned char>(p[stN - 1])) || p[stN - 1] == '_' || static_cast<unsigned char>(p[stN - 1]) >= 0x80))
+                        stN--;
+                    if (stN < endN)
+                    {
+                        std::string pName = p.substr(stN, endN - stN);
+                        std::string pType = p.substr(0, stN);
+                        while (!pType.empty() && (std::isspace(static_cast<unsigned char>(pType.back())) || pType.back() == '&'))
+                            pType.pop_back();
+                        addLocal(pType, pName);
+                    }
+                }
+                if (comma == std::string::npos)
+                    break;
+                start = comma + 1;
+            }
+            break;
+        }
+        probeId     = parent->prevId;
+        scopeParent = parent->parentId;
+    }
+
+    // 2. Scan extracted subtree to see which locals are read vs modified
+    std::vector<int> allExtractedIds;
+    for (int id : chainIds)
+        collectStackIdsDepth(state, id, allExtractedIds, 0, maxSteps);
+    // Avoid collecting past tail->nextId
+    std::unordered_set<int> extractedSet;
+    auto collectNode = [&](auto&& self, int id, int depth) -> void {
+        if (id == -1 || depth > maxSteps)
+            return;
+        const Block* b = findBlock(state, id);
+        if (!b)
+            return;
+        extractedSet.insert(id);
+        for (const ArgumentSlot& s : b->slots)
+            if (s.reporterBlockId != -1) self(self, s.reporterBlockId, depth + 1);
+        for (const BlockBranch& br : b->branches)
+        {
+            for (const ArgumentSlot& s : br.slots)
+                if (s.reporterBlockId != -1) self(self, s.reporterBlockId, depth + 1);
+            int c = br.firstChildId;
+            for (int st = 0; c != -1 && st < maxSteps; st++)
+            {
+                self(self, c, depth + 1);
+                const Block* cb = findBlock(state, c);
+                c = cb ? cb->nextId : -1;
+            }
+        }
+    };
+    for (int id : chainIds)
+        collectNode(collectNode, id, 0);
+
+    for (int id : extractedSet)
+    {
+        const Block* b = findBlock(state, id);
+        if (!b)
+            continue;
+        bool writesSlot0 = (b->templateId == "cpp.compound_assign" ||
+                            b->templateId == "cpp.field_assign" ||
+                            b->templateId == "cpp.list_add" ||
+                            b->templateId == "cpp.list_remove_at" ||
+                            b->templateId == "cpp.list_clear" ||
+                            b->templateId == "cpp.list_set" ||
+                            b->templateId == "cpp.list_item_field" ||
+                            b->templateId == "cpp.call_assign" ||
+                            b->templateId == "cpp.read_input" ||
+                            b->templateId == "cpp.ptr_assign_value");
+        if (writesSlot0 && !b->slots.empty())
+        {
+            for (LocalInfo& l : locals)
+                if (b->slots[0].literal == l.name || textUsesWholeIdentifier(b->slots[0].literal, l.name))
+                    l.used = l.modified = true;
+        }
+        auto scanSlots = [&](const std::vector<ArgumentSlot>& slots) {
+            for (const ArgumentSlot& s : slots)
+            {
+                if (s.reporterBlockId != -1)
+                    continue;
+                for (LocalInfo& l : locals)
+                    if (textUsesWholeIdentifier(s.literal, l.name))
+                        l.used = true;
+            }
+        };
+        scanSlots(b->slots);
+        for (const BlockBranch& br : b->branches)
+            scanSlots(br.slots);
+    }
+
+    std::string paramList;
+    std::string argList;
+    for (const LocalInfo& l : locals)
+    {
+        if (!l.used)
+            continue;
+        if (!paramList.empty()) { paramList += ", "; argList += ", "; }
+        bool passByRef = l.modified;
+        paramList += l.type + (passByRef ? "& " : " ") + l.name;
+        argList   += l.name;
+    }
+
+    // 3. Find non-overlapping spot to the right of the source stack on the active tab
+    int srcRootId = findRootId(state, headId);
+    std::vector<int> srcRootIds;
+    collectStackIds(state, srcRootId, srcRootIds);
+    float srcMaxX = head->rect.x + head->rect.w;
+    for (int id : srcRootIds)
+        if (const Block* b = findBlock(state, id))
+            srcMaxX = std::max(srcMaxX, b->rect.x + b->rect.w);
+
+    float estW = 280.0f;
+    float estH = 120.0f;
+    for (int id : chainIds)
+        if (const Block* b = findBlock(state, id))
+            estH += b->rect.h;
+
+    float candX = srcMaxX + 90.0f;
+    float candY = head->rect.y;
+    for (int attempt = 0; attempt < 40; attempt++)
+    {
+        bool overlaps = false;
+        SDL_FRect cand = { candX - 20.0f, candY - 20.0f, estW + 40.0f, estH + 40.0f };
+        for (int id : state.zOrder)
+        {
+            const Block* b = findBlock(state, id);
+            if (!b || b->tabId != head->tabId || extractedSet.contains(id))
+                continue;
+            if (SDL_HasRectIntersectionFloat(&cand, &b->rect))
+            {
+                candY    = std::max(candY + 60.0f, b->rect.y + b->rect.h + 44.0f);
+                overlaps = true;
+                break;
+            }
+        }
+        if (!overlaps)
+            break;
+    }
+
+    // 4. Perform extraction & call replacement as 1 single Undo step
+    pushCurrentUndoSnapshot(state);
+
+    std::string funcName = makeUniqueFunctionName(state);
+    outFuncName = funcName;
+
+    int abovePrev   = head->prevId;
+    int aboveParent = head->parentId;
+    int aboveBranch = head->parentBranchIndex;
+    int belowNext   = tail->nextId;
+
+    int prevTab = state.activeTabId;
+    state.activeTabId = head->tabId;
+    int funcId = spawnBlock(state, *funcTpl, candX, candY);
+    int callId = spawnBlock(state, *callTpl, head->rect.x, head->rect.y);
+    state.activeTabId = prevTab;
+
+    setBlockArguments(state, funcId, { funcName, paramList });
+    setBlockArguments(state, callId, { funcName, argList });
+
+    Block* funcBlock = findBlock(state, funcId);
+    Block* callBlock = findBlock(state, callId);
+    if (!funcBlock || !callBlock)
+        return -1;
+
+    // Splice callBlock into the original gap
+    callBlock->prevId            = abovePrev;
+    callBlock->nextId            = belowNext;
+    callBlock->parentId          = aboveParent;
+    callBlock->parentBranchIndex = aboveBranch;
+    if (abovePrev != -1)
+    {
+        if (Block* p = findBlock(state, abovePrev))
+            p->nextId = callId;
+    }
+    else if (aboveParent != -1)
+    {
+        if (Block* p = findBlock(state, aboveParent);
+            p && aboveBranch >= 0 && aboveBranch < int(p->branches.size()) &&
+            p->branches[aboveBranch].firstChildId == headId)
+        {
+            p->branches[aboveBranch].firstChildId = callId;
+        }
+    }
+    if (belowNext != -1)
+    {
+        if (Block* n = findBlock(state, belowNext))
+            n->prevId = callId;
+    }
+
+    // Detach extracted chain ends and move into new function body
+    head->prevId = -1;
+    tail->nextId = -1;
+    if (funcBlock->branches.empty())
+        funcBlock->branches.resize(1);
+    funcBlock->branches[0].firstChildId = headId;
+    setParentForChain(state, headId, funcId, 0);
+
+    markBlockAndAncestorsDirty(state, funcId);
+    markBlockAndAncestorsDirty(state, callId);
+    layoutAllBlocks(state);
+    bringStackToFront(state, funcId);
+    selectSingleBlock(state, callId);
+    state.interaction.dynamicSymbolsDirty = true;
+    markCodeNeedToUpdate(state);
+    return funcId;
 }
 
 #pragma endregion

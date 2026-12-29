@@ -219,6 +219,7 @@ bool saveProjectToFile(EditorState& state, const std::string& filePath)
                 { "logicNegated",       block.logicNegated },
                 { "logicWrappedParens", block.logicWrappedParens },
                 { "logicIsComparison",  block.logicIsComparison },
+                { "embedAsset",         block.embedAsset },
                 { "slots",        std::move(branchSlots) }
             });
         }
@@ -510,6 +511,7 @@ bool loadProjectFromFile(EditorState& state, const std::string& filePath)
             block.logicNegated       = item.value("logicNegated", false);
             block.logicWrappedParens = item.value("logicWrappedParens", false);
             block.logicIsComparison  = item.value("logicIsComparison", true);
+            block.embedAsset         = item.value("embedAsset", false);
 
             if (block.kind == BlockKind::Container)
             {

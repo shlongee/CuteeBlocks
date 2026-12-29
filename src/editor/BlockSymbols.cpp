@@ -1231,7 +1231,8 @@ void rebuildDynamicSymbolsAndWarnings(EditorState& state)
                id == "raylib.load_font"    || id == "raylib.load_font_unicode" || id == "raylib.assign_load_font_unicode" ||
                id == "raylib.load_sound"   || id == "raylib.assign_load_sound" ||
                id == "raylib.load_music"   || id == "raylib.assign_load_music" ||
-               id == "raylib.load_model"   || id == "raylib.assign_load_model";
+               id == "raylib.load_model"   || id == "raylib.assign_load_model" ||
+               id == "raylib.set_app_icon";
     };
 
     std::unordered_set<std::string> functionsCalledInLoop;
@@ -1420,6 +1421,44 @@ void rebuildDynamicSymbolsAndWarnings(EditorState& state)
             const std::string& variableName = block->slots[0].literal;
             if (!variableName.empty() && !scopedNames.contains(variableName))
                 block->warningText = translateWarning(state, "warn.undeclared_var", "Variable '{}' isn't declared yet.", { variableName });
+        }
+
+        // Warn when dereferencing a pointer without an enclosing `ptr != nullptr` guard
+        if ((block->templateId == "cpp.ptr_assign_value" ||
+             block->templateId == "cpp.val_deref" ||
+             block->templateId == "cpp.val_ptr_field") &&
+            !block->slots.empty() && !block->slots[0].literal.empty() && block->warningText.empty())
+        {
+            const std::string& ptrName = block->slots[0].literal;
+            bool guarded = false;
+            int curId = block->parentId;
+            int guardSteps = 0;
+            while (curId != -1 && guardSteps++ <= int(state.blocks.size()) + 1)
+            {
+                const Block* parent = findBlock(state, curId);
+                if (!parent)
+                    break;
+                if (parent->templateId == "cpp.if" && !parent->slots.empty())
+                {
+                    std::string condText = getSlotPreviewText(state, *parent, 0);
+                    if (condText.find(ptrName) != std::string::npos &&
+                        (condText.find("nullptr") != std::string::npos ||
+                         condText.find("points to something") != std::string::npos))
+                    {
+                        guarded = true;
+                        break;
+                    }
+                }
+                curId = parent->parentId;
+            }
+            if (!guarded)
+            {
+                block->warningText = translateWarning(
+                    state, "warn.unguarded_ptr",
+                    "Safety tip: check `{} != nullptr` inside an `If` before using this pointer so your game never crashes!",
+                    { ptrName }
+                );
+            }
         }
     }
 

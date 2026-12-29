@@ -1151,6 +1151,115 @@ BuildResult buildAndRunCpp(const BuildConfig& config, SDL_Process*& runningGameP
     std::string gameExeText    = toUtf8(gameExePath);
     std::string projectDirText = toUtf8(projectDir);
 
+    // Combine optional Game.exe icon + embedded RCDATA assets into 1 cached windres.exe .res file
+    std::vector<std::string> extraCompileFiles;
+    std::vector<std::string> extraCompileFlags;
+    bool hasValidIcon   = false;
+    bool hasValidEmbeds = false;
+    std::string rcContent;
+    std::string cacheKey;
+
+    if (!config.appIconPath.empty())
+    {
+        filesystem::path iconFile = projectDir / fromUtf8(config.appIconPath.c_str());
+        std::string ext = toUtf8(iconFile.extension());
+        std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+        if (filesystem::is_regular_file(iconFile, errorCode) && ext == ".ico")
+        {
+            std::string safePath = toUtf8(iconFile);
+            for (char& ch : safePath) if (ch == '\\') ch = '/';
+            rcContent += "IDI_ICON1 ICON \"" + safePath + "\"\n";
+            auto fSize = filesystem::file_size(iconFile, errorCode);
+            auto fTime = filesystem::last_write_time(iconFile, errorCode).time_since_epoch().count();
+            cacheKey  += "ICON:" + safePath + ":" + std::to_string(fSize) + ":" + std::to_string(fTime) + "\n";
+            hasValidIcon = true;
+        }
+        else if (filesystem::is_regular_file(iconFile, errorCode))
+        {
+            SDL_Log("SetAppIcon expects a .ico file for Game.exe (got '%s').", toUtf8(iconFile).c_str());
+        }
+    }
+
+    for (const EmbeddedAssetSpec& asset : config.embeddedAssets)
+    {
+        filesystem::path assetFile = projectDir / fromUtf8(asset.relativePath.c_str());
+        if (!filesystem::is_regular_file(assetFile, errorCode))
+            continue;
+        std::string safePath = toUtf8(assetFile);
+        for (char& ch : safePath) if (ch == '\\') ch = '/';
+        rcContent += std::to_string(asset.resourceId) + " RCDATA \"" + safePath + "\"\n";
+        auto fSize = filesystem::file_size(assetFile, errorCode);
+        auto fTime = filesystem::last_write_time(assetFile, errorCode).time_since_epoch().count();
+        cacheKey  += std::to_string(asset.resourceId) + ":" + safePath + ":" + std::to_string(fSize) + ":" + std::to_string(fTime) + "\n";
+        hasValidEmbeds = true;
+    }
+
+    if (hasValidIcon || hasValidEmbeds)
+    {
+        filesystem::path windresExe = toolchain.gppExecutable.parent_path() / "windres.exe";
+        if (filesystem::is_regular_file(windresExe, errorCode))
+        {
+            filesystem::path cacheDir = projectDir / ".cutee_cache";
+            filesystem::create_directories(cacheDir, errorCode);
+            filesystem::path rcPath   = cacheDir / "resources.rc";
+            filesystem::path resPath  = cacheDir / "resources.res";
+            filesystem::path keyPath  = cacheDir / "resources.key";
+
+            std::string prevKey;
+            if (std::ifstream in(keyPath, std::ios::binary); in)
+            {
+                std::ostringstream ss;
+                ss << in.rdbuf();
+                prevKey = ss.str();
+            }
+
+            bool needWindres = (prevKey != cacheKey) || !filesystem::is_regular_file(resPath, errorCode);
+            if (needWindres)
+            {
+                writeTextFileAtomic(rcPath, rcContent);
+                std::string windresText = toUtf8(windresExe);
+                std::string rcText      = toUtf8(rcPath);
+                std::string resText     = toUtf8(resPath);
+                const char* rcArgs[]    = { windresText.c_str(), rcText.c_str(), "-O", "coff", "-o", resText.c_str(), nullptr };
+                std::string rcLog;
+                int rcExit = -1;
+                if (runProcessAndWait(rcArgs, projectDirText, nullptr, rcLog, rcExit) && rcExit == 0)
+                {
+                    writeTextFileAtomic(keyPath, cacheKey);
+                    extraCompileFiles.push_back(resText);
+                }
+                else
+                {
+                    SDL_Log("windres.exe resource compile warning (%d): %s", rcExit, rcLog.c_str());
+                }
+            }
+            else
+            {
+                extraCompileFiles.push_back(toUtf8(resPath));
+            }
+        }
+    }
+
+    if (hasValidEmbeds)
+    {
+        filesystem::path bridgeCpp = projectDir / ".cutee_cache" / "embedded_bridge.cpp";
+        static const char* kBridgeSource =
+            "#define WIN32_LEAN_AND_MEAN\n"
+            "#include <windows.h>\n"
+            "bool CuteGetEmbeddedAsset(int resourceId, const unsigned char*& outData, int& outSize) {\n"
+            "    HRSRC resInfo = FindResourceW(nullptr, MAKEINTRESOURCEW(resourceId), MAKEINTRESOURCEW(10));\n"
+            "    if (!resInfo) { outData = nullptr; outSize = 0; return false; }\n"
+            "    HGLOBAL handle = LoadResource(nullptr, resInfo);\n"
+            "    if (!handle) { outData = nullptr; outSize = 0; return false; }\n"
+            "    outData = static_cast<const unsigned char*>(LockResource(handle));\n"
+            "    outSize = static_cast<int>(SizeofResource(nullptr, resInfo));\n"
+            "    return outData != nullptr && outSize > 0;\n"
+            "}\n";
+        writeTextFileAtomic(bridgeCpp, kBridgeSource);
+        extraCompileFiles.push_back(toUtf8(bridgeCpp));
+        extraCompileFlags.push_back("-DCUTEE_HAS_EMBEDDED_ASSETS");
+    }
+
     std::vector<std::string> ownedSdkFlags;
     auto pushUniqueFlag = [&](const std::string& flag) {
         if (std::find(ownedSdkFlags.begin(), ownedSdkFlags.end(), flag) == ownedSdkFlags.end())
@@ -1168,10 +1277,14 @@ BuildResult buildAndRunCpp(const BuildConfig& config, SDL_Process*& runningGameP
     std::vector<const char*> compileArgs;
     compileArgs.push_back(gppText.c_str());
     compileArgs.push_back(mainCppText.c_str());
+    for (const std::string& f : extraCompileFiles)
+        compileArgs.push_back(f.c_str());
     compileArgs.push_back("-std=c++20");
     compileArgs.push_back("-O2");
     compileArgs.push_back("-finput-charset=UTF-8");
     compileArgs.push_back("-fexec-charset=UTF-8");
+    for (const std::string& flag : extraCompileFlags)
+        compileArgs.push_back(flag.c_str());
 
     for (const std::string& flag : ownedSdkFlags)
         compileArgs.push_back(flag.c_str());

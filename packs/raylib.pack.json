@@ -296,6 +296,28 @@
       "docUrl": "https://www.raylib.com/cheatsheet/cheatsheet.html#pcore"
     },
     {
+      "id": "raylib.set_app_icon",
+      "category": "Window",
+      "kind": "statement",
+      "isTopLevel": true,
+      "topLevelPriority": 5,
+      "emitsCode": false,
+      "order": 108,
+      "color": "#9A32CC",
+      "codeFormat": "SetAppIcon(\"{}\");",
+      "easyFormat": "App icon \"{}\"",
+      "defaultArguments": [ "assets/app.ico" ],
+      "fields": [
+        {
+          "kind": "text",
+          "label": "Icon Path (.ico)",
+          "valueType": "string",
+          "acceptsReporter": false
+        }
+      ],
+      "info": "Sets the compiled Game.exe Windows icon using a multi-size .ico file (16..256px)"
+    },
+    {
       "id": "raylib.set_target_fps",
       "category": "Window",
       "kind": "statement",

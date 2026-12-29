@@ -605,6 +605,36 @@ static void drawSdfBlockAndOverlay(ImDrawList* drawList, EditorState& state, Blo
                      vec4ToU32(state.theme.colors.textDisabled), badgeBuffer);
     }
 
+    // Tiny badge when asset embedding is enabled (visible even when unselected)
+    if (drawOverlays && block.embedAsset && isEmbeddableAssetBlock(block))
+    {
+        const char* tag = "EXE";
+        float tSize = std::max(6.0f, 10.5f * scale);
+        ImVec2 sz = state.uiFont ? state.uiFont->CalcTextSizeA(tSize, FLT_MAX, 0.0f, tag) : ImVec2(24.0f * scale, tSize);
+        ImVec2 bMin(screenPos.x + width - sz.x - 14.0f * scale, screenPos.y + 4.0f * scale);
+        ImVec2 bMax(bMin.x + sz.x + 8.0f * scale, bMin.y + sz.y + 3.0f * scale);
+        drawList->AddRectFilled(bMin, bMax, vec4ToU32(state.theme.colors.okButton), 3.0f * scale);
+        drawBoldText(drawList, state.uiFont, tSize, ImVec2(bMin.x + 4.0f * scale, bMin.y + 1.5f * scale), hexToU32(0xFFFFFF), tag);
+    }
+
+    // Selected-only "[ ] Embed in Game.exe" toggle inside Load* asset blocks
+    if (drawOverlays && block.selected && !isDragged && isEmbeddableAssetBlock(block))
+    {
+        float dividerY = screenPos.y + headerHeight;
+        drawList->AddLine(
+            ImVec2(screenPos.x + 6.0f * scale, dividerY),
+            ImVec2(screenPos.x + width - 6.0f * scale, dividerY),
+            vec4ToU32(withAlpha(state.theme.colors.blockText, 0.25f)), 1.0f
+        );
+        float bh = 18.0f * scale;
+        float bw = 112.0f * scale;
+        float bx = screenPos.x + (width - bw) * 0.5f;
+        float by = dividerY + (24.0f * scale - bh) * 0.5f;
+        drawInlineMutatorMiniButton(drawList, state, block.id, -1, MutatorAction::ToggleEmbedAsset,
+                                    block.embedAsset ? "[x] Embed in .exe" : "[ ] Embed in .exe",
+                                    ImVec2(bx, by), ImVec2(bw, bh), scale, true);
+    }
+
     if (isExpanded)
     {
         std::size_t firstBarIndex = (block.mutatorKind == "switch") ? 0 : 1;
@@ -1048,6 +1078,26 @@ static void drawCanvasContextMenu(EditorState& state)
 
         ImGui::Separator();
 
+        {
+            std::vector<int> dummyIds;
+            int dummyHead = -1, dummyTail = -1;
+            bool canExtract = canExtractSelectedToFunction(state, dummyIds, dummyHead, dummyTail);
+            if (ImGui::MenuItem(translateText(state, "canvas.extract_func", "Extract to Function..."), nullptr, false, canExtract))
+            {
+                std::string newFnName;
+                int newFnId = extractSelectedToFunction(state, newFnName);
+                if (newFnId != -1)
+                {
+                    state.modals.renameTargetBlockId = newFnId;
+                    state.modals.renameOldName       = newFnName;
+                    state.modals.renameNewName       = newFnName;
+                    state.modals.renameSymbolOpen    = true;
+                }
+            }
+            if (!canExtract && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("%s", translateText(state, "canvas.extract_tip", "Select a contiguous chain of statements in the same stack."));
+        }
+
         if (ImGui::MenuItem(translateText(state, "canvas.dup_block", "Duplicate Block"), "Ctrl+D"))
             duplicateSingleBlock(state, block->id, &state.interaction.contextWorldPosition);
         if (ImGui::MenuItem(translateText(state, "canvas.dup_stack", "Duplicate Stack"), "Ctrl+Shift+D"))
@@ -1084,6 +1134,26 @@ static void drawCanvasContextMenu(EditorState& state)
 
         if (ImGui::MenuItem(translateText(state, "canvas.pull_out_sel", "Pull Out Selected")))
             pullOutSelectedBlocks(state);
+
+        {
+            std::vector<int> dummyIds;
+            int dummyHead = -1, dummyTail = -1;
+            bool canExtract = canExtractSelectedToFunction(state, dummyIds, dummyHead, dummyTail);
+            if (ImGui::MenuItem(translateText(state, "canvas.extract_func", "Extract to Function..."), nullptr, false, canExtract))
+            {
+                std::string newFnName;
+                int newFnId = extractSelectedToFunction(state, newFnName);
+                if (newFnId != -1)
+                {
+                    state.modals.renameTargetBlockId = newFnId;
+                    state.modals.renameOldName       = newFnName;
+                    state.modals.renameNewName       = newFnName;
+                    state.modals.renameSymbolOpen    = true;
+                }
+            }
+            if (!canExtract && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("%s", translateText(state, "canvas.extract_tip", "Select a contiguous chain of statements in the same stack."));
+        }
 
         if (state.tabs.size() > 1 && ImGui::BeginMenu(translateText(state, "canvas.move_sel_tab", "Move Selected to Tab")))
         {
@@ -1368,6 +1438,7 @@ static void handleCanvasInteractions(EditorState& state)
                 case MutatorAction::MoveBranchUp:       moveContainerBranch(state, hitRect.blockId, hitRect.branchIndex, -1); break;
                 case MutatorAction::MoveBranchDown:     moveContainerBranch(state, hitRect.blockId, hitRect.branchIndex, 1); break;
                 case MutatorAction::RemoveBranch:       removeContainerBranch(state, hitRect.blockId, hitRect.branchIndex); break;
+                case MutatorAction::ToggleEmbedAsset:   toggleBlockEmbedAsset(state, hitRect.blockId); break;
                 case MutatorAction::ToggleFold:         toggleContainerFold(state, hitRect.blockId); break;
                 case MutatorAction::ToggleInline:       toggleBranchInline(state, hitRect.blockId, hitRect.branchIndex); break;
                 case MutatorAction::MathAddTerm:        mathAddTerm(state, hitRect.blockId); break;

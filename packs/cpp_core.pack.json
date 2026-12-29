@@ -648,6 +648,217 @@
       ],
       "info": "Updates a member field inside a struct object (e.g. player.x += 5;)."
     },
+    {
+      "id": "cpp.ref_var",
+      "category": "Pointers & Refs",
+      "kind": "statement",
+      "order": 152,
+      "color": "#168AAD",
+      "codeFormat": "{}& {} = {};",
+      "easyFormat": "Link {} directly to {} (type {})",
+      "cppFormat": "{}& {} = {};",
+      "defaultArguments": [ "int", "alias", "score" ],
+      "fields": [
+        {
+          "kind": "dropdown",
+          "label": "Type",
+          "preset": "cpp.types",
+          "acceptsReporter": false
+        },
+        {
+          "kind": "variable",
+          "label": "Link Name",
+          "declaresVar": true,
+          "acceptsReporter": false
+        },
+        {
+          "kind": "variable",
+          "label": "Target Variable",
+          "suggest": "assign_vars",
+          "acceptsReporter": false
+        }
+      ],
+      "info": "Creates a reference (direct link/alias) to another variable. Editing this link edits the original variable directly, and it can never be empty."
+    },
+    {
+      "id": "cpp.const_ref_var",
+      "category": "Pointers & Refs",
+      "kind": "statement",
+      "order": 153,
+      "color": "#168AAD",
+      "codeFormat": "const {}& {} = {};",
+      "easyFormat": "Read-only link {} to {} (type {})",
+      "cppFormat": "const {}& {} = {};",
+      "defaultArguments": [ "std::string", "viewText", "name" ],
+      "fields": [
+        {
+          "kind": "dropdown",
+          "label": "Type",
+          "preset": "cpp.types",
+          "acceptsReporter": false
+        },
+        {
+          "kind": "variable",
+          "label": "Read-Only Link Name",
+          "declaresVar": true,
+          "acceptsReporter": false
+        },
+        {
+          "kind": "variable",
+          "label": "Target Variable",
+          "suggest": "vars",
+          "acceptsReporter": false
+        }
+      ],
+      "info": "Creates a read-only reference (fast zero-copy view). Safe because it prevents accidentally changing the original variable."
+    },
+    {
+      "id": "cpp.ptr_var",
+      "category": "Pointers & Refs",
+      "kind": "statement",
+      "order": 154,
+      "color": "#B5651D",
+      "codeFormat": "{}* {} = {};",
+      "easyFormat": "Pointer {} -> {} (type {})",
+      "cppFormat": "{}* {} = {};",
+      "defaultArguments": [ "int", "ptr", "&score" ],
+      "fields": [
+        {
+          "kind": "dropdown",
+          "label": "Target Type",
+          "preset": "cpp.types",
+          "acceptsReporter": false
+        },
+        {
+          "kind": "variable",
+          "label": "Pointer Name",
+          "declaresVar": true,
+          "acceptsReporter": false
+        },
+        {
+          "kind": "code",
+          "label": "Address (&var or nullptr)",
+          "valueType": "any"
+        }
+      ],
+      "info": "Creates a non-owning pointer (arrow storing another variable's memory address, or nullptr when pointing nowhere). Always check `ptr != nullptr` before reading `*ptr`!"
+    },
+    {
+      "id": "cpp.ptr_assign_value",
+      "category": "Pointers & Refs",
+      "kind": "statement",
+      "order": 155,
+      "color": "#B5651D",
+      "codeFormat": "*{} {} {};",
+      "easyFormat": "Set value at {} {} {}",
+      "cppFormat": "*{} {} {};",
+      "defaultArguments": [ "ptr", "=", "10" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Pointer",
+          "suggest": "assign_vars",
+          "acceptsReporter": false
+        },
+        {
+          "kind": "dropdown",
+          "label": "Operator",
+          "preset": "cpp.assign_ops",
+          "acceptsReporter": false
+        },
+        {
+          "kind": "number",
+          "label": "Value",
+          "valueType": "any"
+        }
+      ],
+      "info": "Follows a pointer and updates the real variable it points to. Wrap inside `If ptr points to something` to avoid crashes!"
+    },
+    {
+      "id": "cpp.val_address_of",
+      "category": "Pointers & Refs",
+      "kind": "reporter",
+      "returnType": "any",
+      "order": 156,
+      "color": "#B5651D",
+      "codeFormat": "&{}",
+      "easyFormat": "address of {}",
+      "defaultArguments": [ "score" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Variable",
+          "suggest": "assign_vars",
+          "acceptsReporter": false
+        }
+      ],
+      "info": "Gets the memory address of a variable so a pointer can point to it."
+    },
+    {
+      "id": "cpp.val_deref",
+      "category": "Pointers & Refs",
+      "kind": "reporter",
+      "returnType": "any",
+      "order": 157,
+      "color": "#B5651D",
+      "codeFormat": "*{}",
+      "easyFormat": "value at {}",
+      "defaultArguments": [ "ptr" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Pointer",
+          "suggest": "vars",
+          "acceptsReporter": false
+        }
+      ],
+      "info": "Follows a pointer to read the value stored at that address. Always guard with `If ptr points to something` first!"
+    },
+    {
+      "id": "cpp.val_ptr_field",
+      "category": "Pointers & Refs",
+      "kind": "reporter",
+      "returnType": "any",
+      "order": 158,
+      "color": "#B5651D",
+      "codeFormat": "{}->{}",
+      "easyFormat": "{} inside value at {}",
+      "defaultArguments": [ "ptr", "x" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Struct Pointer",
+          "suggest": "vars",
+          "acceptsReporter": false
+        },
+        {
+          "kind": "text",
+          "label": "Field Name",
+          "acceptsReporter": false
+        }
+      ],
+      "info": "Reads a field through a struct pointer (`ptr->x` is shorthand for `(*ptr).x`)."
+    },
+    {
+      "id": "cpp.val_ptr_valid",
+      "category": "Pointers & Refs",
+      "kind": "reporter",
+      "returnType": "bool",
+      "order": 159,
+      "color": "#1B9AAA",
+      "codeFormat": "({} != nullptr)",
+      "easyFormat": "{} points to something?",
+      "defaultArguments": [ "ptr" ],
+      "fields": [
+        {
+          "kind": "variable",
+          "label": "Pointer",
+          "suggest": "vars",
+          "acceptsReporter": false
+        }
+      ],
+      "info": "True when a pointer is not empty (`nullptr`). Always wrap pointer reads/writes inside an `If` using this check!"
+    },
 
     {
       "id": "cpp.print_text",

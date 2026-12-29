@@ -120,6 +120,7 @@ struct Block
     bool        logicNegated = false;
     bool        logicWrappedParens = false;
     bool        logicIsComparison = true; // True: [a] [cmp] [b], False: [bool]
+    bool        embedAsset = false; // True on Load* blocks to bundle the file inside compiled Game.exe
 
     // Tree / snapping links (-1 means disconnected).
     // Branch index convention everywhere: -1 = owner Block::slots, 0..N-1 = Block::branches[i]
@@ -226,6 +227,7 @@ struct GeneratedCodeCache
 {
     bool                                    needToUpdate = true;
     std::vector<std::string>                displayLines;
+    std::vector<EmbeddedAssetSpec>          embeddedAssets;
     std::vector<int>                        lineBlockIds;
     std::vector<std::vector<CodeLineBox>>   lineBoxes;
     std::vector<std::vector<CodeSpineBar>>  lineSpines;
@@ -240,6 +242,7 @@ enum class MutatorAction
     AddDefault,
     MoveBranchUp,
     MoveBranchDown,
+    ToggleEmbedAsset,
     ToggleFold,
     ToggleInline,
     RemoveBranch,

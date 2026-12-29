@@ -172,6 +172,67 @@ static std::string escapePercentForPrintf(const std::string& rawText)
     return escaped;
 }
 
+static int registerEmbeddedAsset(EditorState& state, const std::string& relativePath)
+{
+    for (const EmbeddedAssetSpec& existing : state.codeCache.embeddedAssets)
+        if (existing.relativePath == relativePath)
+            return existing.resourceId;
+
+    int newId = 2001 + int(state.codeCache.embeddedAssets.size());
+    state.codeCache.embeddedAssets.push_back({ newId, relativePath });
+    return newId;
+}
+
+static std::string getFileExtensionLower(const std::string& path)
+{
+    std::size_t dot = path.rfind('.');
+    if (dot == std::string::npos)
+        return "";
+    std::string ext = path.substr(dot);
+    for (char& ch : ext)
+        ch = char(std::tolower(static_cast<unsigned char>(ch)));
+    return ext;
+}
+
+static bool tryEmitEmbeddedLoadCall(EditorState& state, const Block& block,
+    std::string& outLine, int boxDepth, std::vector<CodeLineBox>* outBoxes)
+{
+    if (!block.embedAsset || !isEmbeddableAssetBlock(block) || block.slots.size() < 2)
+        return false;
+    if (block.slots[1].reporterBlockId != -1 || block.slots[1].literal.empty())
+        return false;
+
+    std::string relPath    = block.slots[1].literal;
+    std::string ext        = getFileExtensionLower(relPath);
+    int resId              = registerEmbeddedAsset(state, relPath);
+    std::string varName    = block.slots[0].literal;
+    std::string escPath    = escapeCppStringLiteral(relPath);
+    const std::string& tid = block.templateId;
+
+    if (tid == "raylib.load_texture")
+        outLine = "Texture2D " + varName + " = CuteLoadEmbeddedTexture(" + std::to_string(resId) + ", \"" + ext + "\", \"" + escPath + "\");";
+    else if (tid == "raylib.assign_load_texture")
+        outLine = varName + " = CuteLoadEmbeddedTexture(" + std::to_string(resId) + ", \"" + ext + "\", \"" + escPath + "\");";
+    else if (tid == "raylib.load_sound")
+        outLine = "Sound " + varName + " = CuteLoadEmbeddedSound(" + std::to_string(resId) + ", \"" + ext + "\", \"" + escPath + "\");";
+    else if (tid == "raylib.assign_load_sound")
+        outLine = varName + " = CuteLoadEmbeddedSound(" + std::to_string(resId) + ", \"" + ext + "\", \"" + escPath + "\");";
+    else if (tid == "raylib.load_music")
+        outLine = "Music " + varName + " = CuteLoadEmbeddedMusic(" + std::to_string(resId) + ", \"" + ext + "\", \"" + escPath + "\");";
+    else if (tid == "raylib.assign_load_music")
+        outLine = varName + " = CuteLoadEmbeddedMusic(" + std::to_string(resId) + ", \"" + ext + "\", \"" + escPath + "\");";
+    else if ((tid == "raylib.load_font_unicode" || tid == "raylib.load_font") && block.slots.size() >= 3)
+        outLine = "Font " + varName + " = CuteLoadEmbeddedFontUnicode(" + std::to_string(resId) + ", \"" + ext + "\", " + block.slots[2].literal + ", \"" + escPath + "\");";
+    else if (tid == "raylib.assign_load_font_unicode" && block.slots.size() >= 3)
+        outLine = varName + " = CuteLoadEmbeddedFontUnicode(" + std::to_string(resId) + ", \"" + ext + "\", " + block.slots[2].literal + ", \"" + escPath + "\");";
+    else
+        return false;
+
+    if (outBoxes && !outLine.empty())
+        outBoxes->push_back({ 0, countUtf8Codepoints(outLine), block.color, boxDepth, 0, false, false });
+    return true;
+}
+
 static std::string emitReporterExpressionDepth(const EditorState& state, const Block& reporter,
     bool wrapIfBinary, int depth, int maxDepth, int boxDepth, std::vector<CodeLineBox>* outBoxes = nullptr);
 
@@ -255,6 +316,7 @@ static std::string buildCppWithSlotAwareness(
         return exprOut;
     }
 
+    // Expand `{0}` repeat-slot placeholders (e.g. `{}.erase({0}.begin() + ({}));`)
     std::string expandedFormat = format;
     if (!slots.empty() && expandedFormat.find("{0}") != std::string::npos)
     {
@@ -415,6 +477,12 @@ static std::string buildCppWithSlotAwareness(
     return result;
 }
 
+static bool usesPrintfLabelSlot0(const Block& block)
+{
+    return block.templateId == "raylib.draw_text_number" ||
+           block.templateId == "raylib.draw_text_float";
+}
+
 static std::string emitReporterExpressionDepth(const EditorState& state, const Block& reporter,
     bool wrapIfBinary, int depth, int maxDepth, int boxDepth, std::vector<CodeLineBox>* outBoxes)
 {
@@ -443,12 +511,6 @@ static std::string emitReporterExpressionDepth(const EditorState& state, const B
     return wrapped;
 }
 
-static bool usesPrintfLabelSlot0(const Block& block)
-{
-    return block.templateId == "raylib.draw_text_number" ||
-        block.templateId == "raylib.draw_text_float";
-}
-
 static std::string buildBlockCppHeader(const EditorState& state, const Block& block, int maxDepth,
     int boxDepth = 0, std::vector<CodeLineBox>* outBoxes = nullptr)
 {
@@ -457,7 +519,7 @@ static std::string buildBlockCppHeader(const EditorState& state, const Block& bl
     return buildCppWithSlotAwareness(state, format, block.slots, &block, -1, block.color, shape, false, usesPrintfLabelSlot0(block), 0, maxDepth, boxDepth, outBoxes);
 }
 
-static void collectCodeLinesDepth(const EditorState& state, int startId, int indentLevel, bool followNext,
+static void collectCodeLinesDepth(EditorState& state, int startId, int indentLevel, bool followNext,
     std::vector<CodeSpineBar>& activeSpines,
     std::vector<std::string>& outLines, std::vector<int>& outBlockIds,
     std::vector<std::vector<CodeLineBox>>& outLineBoxes,
@@ -554,8 +616,10 @@ static void collectCodeLinesDepth(const EditorState& state, int startId, int ind
                             if (const Block* child = findBlock(state, branch.firstChildId))
                             {
                                 std::vector<CodeLineBox> childBoxes;
-                                std::string childCode = buildBlockCppHeader(state, *child, maxDepth, 1, &childBoxes);
-                                // Wrap inline // comments in braces so a following `else` is never commented out
+                                std::string childCode;
+                                if (!tryEmitEmbeddedLoadCall(state, *child, childCode, 1, &childBoxes))
+                                    childCode = buildBlockCppHeader(state, *child, maxDepth, 1, &childBoxes);
+
                                 if (childCode.starts_with("//"))
                                 {
                                     header += openText;
@@ -608,7 +672,9 @@ static void collectCodeLinesDepth(const EditorState& state, int startId, int ind
         else
         {
             std::vector<CodeLineBox> boxes;
-            std::string line = buildBlockCppHeader(state, *block, maxDepth, 0, &boxes);
+            std::string line;
+            if (!tryEmitEmbeddedLoadCall(state, *block, line, 0, &boxes))
+                line = buildBlockCppHeader(state, *block, maxDepth, 0, &boxes);
             pushPrefixedLinesWithBoxes(indentText, line, boxes, activeSpines, block->id, block->color, false, outLines, outBlockIds, outLineBoxes, outLineSpines);
         }
 
@@ -770,7 +836,6 @@ void applyCodePaneBlockHighlights(EditorState& state)
         if (boxes.empty())
             continue;
 
-        // Sort outer -> inner (and block shapes before argument pills) so nested shapes layer cleanly
         std::vector<CodeLineBox> sorted = boxes;
         std::stable_sort(sorted.begin(), sorted.end(), [](const CodeLineBox& left, const CodeLineBox& right) {
             if (left.depth != right.depth)
@@ -786,7 +851,6 @@ void applyCodePaneBlockHighlights(EditorState& state)
             state.codePane.editor.AddLineBgBox(lineIndex, box.startCol, box.endCol, boxColor, box.depth, box.shape, box.isPill, box.flushVertical);
         }
 
-        // Always keep text crisp white on block lines (matching blocks on canvas in both Light & Dark themes)
         state.codePane.editor.SetLineTextColor(lineIndex, whiteText);
     }
 }
@@ -800,6 +864,7 @@ void rebuildCodeCacheIfNeeded(EditorState& state)
     state.codeCache.lineBlockIds.clear();
     state.codeCache.lineBoxes.clear();
     state.codeCache.lineSpines.clear();
+    state.codeCache.embeddedAssets.clear();
 
     auto pushBoilerplate = [&](const std::string& line) {
         state.codeCache.displayLines.push_back(line);
@@ -945,7 +1010,6 @@ void applyCompilerErrorMarkers(EditorState& state, const std::string& fullLog)
         ImVec4 baseColor          = isWarning ? state.theme.colors.statusWarning : state.theme.colors.statusError;
         ImU32 markerColor         = vec4ToU32(withAlpha(baseColor, 0.50f));
 
-        // textColor = 0 so renderText() draws a single 50%-transparent overlay above block shapes (under white text)
         state.codePane.editor.AddMarker(zeroBasedLine, markerColor, 0, message, "");
 
         if (!isWarning && zeroBasedLine < state.codeCache.lineBlockIds.size())
@@ -1023,15 +1087,25 @@ void triggerBuildAndRun(EditorState& state)
     rebuildCodeCacheIfNeeded(state);
 
     BuildConfig config;
-    config.cppSource    = state.codeCache.fullSource;
+    config.cppSource      = state.codeCache.fullSource;
+    config.embeddedAssets = state.codeCache.embeddedAssets;
 #ifdef __EMSCRIPTEN__
-    config.linkFlags    = requirements.linkFlagsWeb;
+    config.linkFlags      = requirements.linkFlagsWeb;
 #else
-    config.linkFlags    = requirements.linkFlagsWindows;
+    config.linkFlags      = requirements.linkFlagsWindows;
 #endif
-    config.requiredSdks = requirements.requiredSdks;
-    config.helperFiles  = requirements.helperFiles;
-    config.windowedApp  = requirements.windowedApp;
+    config.requiredSdks   = requirements.requiredSdks;
+    config.helperFiles    = requirements.helperFiles;
+    config.windowedApp    = requirements.windowedApp;
+
+    for (int id : state.zOrder)
+    {
+        if (const Block* b = findBlock(state, id); b && b->templateId == "raylib.set_app_icon" && !b->slots.empty())
+        {
+            config.appIconPath = b->slots[0].literal;
+            break;
+        }
+    }
 
     BuildResult result = buildAndRunCpp(config, state.status.runningGameProcess);
 
