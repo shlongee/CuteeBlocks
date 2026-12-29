@@ -19,6 +19,12 @@ void stopEditingArgument(EditorState& state, bool clearActiveId = true);
 // Unfolds any folded ancestor containers, switches tabs if needed, selects `blockId`, and centers camera on it
 void focusCanvasOnBlock(EditorState& state, int blockId);
 
+bool canNavigateCameraBack(const EditorState& state);
+bool canNavigateCameraForward(const EditorState& state);
+void pushCameraNavSnapshot(EditorState& state);
+void navigateCameraBack(EditorState& state);
+void navigateCameraForward(EditorState& state);
+
 // Renders the "Canvas" window: script tab bar, dot grid, SDF blocks, snap bar, inline pill & dragged stacks
 void drawBlockCanvasWindow(EditorState& state);
 

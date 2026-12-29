@@ -299,7 +299,7 @@
       "id": "raylib.set_app_icon",
       "category": "Window",
       "kind": "statement",
-      "isTopLevel": true,
+      "isTopLevel": false,
       "topLevelPriority": 5,
       "emitsCode": false,
       "order": 108,

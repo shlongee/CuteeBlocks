@@ -137,6 +137,8 @@ void focusCanvasOnBlock(EditorState& state, int blockId)
     if (!target)
         return;
 
+    pushCameraNavSnapshot(state);
+
     // Unfold any folded ancestor container so the target block becomes visible on canvas
     bool unfoldedAny = false;
     int currentId    = target->parentId;
@@ -171,6 +173,75 @@ void focusCanvasOnBlock(EditorState& state, int blockId)
         state.camera.y = centerY - (state.interaction.canvasSize.y * 0.5f) / scale;
         syncActiveTabCamera(state);
     }
+}
+
+static CameraNavEntry captureCurrentCamera(const EditorState& state)
+{
+    return { state.activeTabId, state.camera.x, state.camera.y, state.camera.zoom };
+}
+
+static bool cameraViewsDiffer(const CameraNavEntry& a, const CameraNavEntry& b)
+{
+    return a.tabId != b.tabId ||
+           std::abs(a.x - b.x) > 40.0f ||
+           std::abs(a.y - b.y) > 40.0f ||
+           std::abs(a.zoom - b.zoom) > 0.08f;
+}
+
+bool canNavigateCameraBack(const EditorState& state)    { return !state.camera.navBackStack.empty(); }
+bool canNavigateCameraForward(const EditorState& state) { return !state.camera.navForwardStack.empty(); }
+
+void pushCameraNavSnapshot(EditorState& state)
+{
+    if (state.camera.suppressNavPush)
+        return;
+
+    CameraNavEntry current = captureCurrentCamera(state);
+    if (!state.camera.navBackStack.empty() && !cameraViewsDiffer(state.camera.navBackStack.back(), current))
+        return;
+
+    constexpr std::size_t kMaxNavEntries = 50;
+    if (state.camera.navBackStack.size() >= kMaxNavEntries)
+        state.camera.navBackStack.erase(state.camera.navBackStack.begin());
+    state.camera.navBackStack.push_back(current);
+    state.camera.navForwardStack.clear();
+    state.camera.lastStableView    = current;
+    state.camera.hasLastStableView = true;
+}
+
+static void applyCameraNavEntry(EditorState& state, const CameraNavEntry& target)
+{
+    state.camera.suppressNavPush = true;
+    if (target.tabId != state.activeTabId && findTabById(state, target.tabId))
+        switchActiveTab(state, target.tabId);
+    state.camera.x    = target.x;
+    state.camera.y    = target.y;
+    state.camera.zoom = std::clamp(target.zoom, 0.15f, 2.5f);
+    syncActiveTabCamera(state);
+    state.camera.lastStableView    = captureCurrentCamera(state);
+    state.camera.hasLastStableView = true;
+    state.camera.pendingNavCommit  = false;
+    state.camera.suppressNavPush   = false;
+}
+
+void navigateCameraBack(EditorState& state)
+{
+    if (state.camera.navBackStack.empty())
+        return;
+    state.camera.navForwardStack.push_back(captureCurrentCamera(state));
+    CameraNavEntry prev = state.camera.navBackStack.back();
+    state.camera.navBackStack.pop_back();
+    applyCameraNavEntry(state, prev);
+}
+
+void navigateCameraForward(EditorState& state)
+{
+    if (state.camera.navForwardStack.empty())
+        return;
+    state.camera.navBackStack.push_back(captureCurrentCamera(state));
+    CameraNavEntry next = state.camera.navForwardStack.back();
+    state.camera.navForwardStack.pop_back();
+    applyCameraNavEntry(state, next);
 }
 
 #pragma endregion
@@ -1024,6 +1095,38 @@ static void drawCanvasContextMenu(EditorState& state)
             ImGui::Separator();
         }
 
+        // Quick jump from any function call block straight to its definition (pairs with Alt+Left Navigate Back!)
+        std::string callFuncName;
+        if ((block->templateId == "cpp.call_func" || block->templateId == "cpp.val_call_expr") && !block->slots.empty())
+            callFuncName = block->slots[0].literal;
+        else if (block->templateId == "cpp.call_assign" && block->slots.size() >= 2)
+            callFuncName = block->slots[1].literal;
+
+        if (!callFuncName.empty())
+        {
+            int targetFnId = -1;
+            for (int id : state.zOrder)
+            {
+                const Block* fn = findBlock(state, id);
+                if (!fn || !fn->isFunction)
+                    continue;
+                std::string fnName = (fn->templateId == "cpp.func_typed" && fn->slots.size() >= 2) ? fn->slots[1].literal
+                                   : (!fn->slots.empty() ? fn->slots[0].literal : "");
+                if (fnName == callFuncName)
+                {
+                    targetFnId = id;
+                    break;
+                }
+            }
+            if (targetFnId != -1)
+            {
+                std::string goLabel = std::string(translateText(state, "canvas.go_to_func", "Go to Function")) + " '" + callFuncName + "'";
+                if (ImGui::MenuItem(goLabel.c_str()))
+                    focusCanvasOnBlock(state, targetFnId);
+                ImGui::Separator();
+            }
+        }
+
         if (ImGui::MenuItem(translateText(state, "canvas.select_stack", "Select Stack")))
             selectWholeStack(state, block->id);
 
@@ -1200,6 +1303,13 @@ static void drawCanvasContextMenu(EditorState& state)
 
         ImGui::Separator();
 
+        if (ImGui::MenuItem(translateText(state, "canvas.nav_back", "Navigate Back"), "Alt+Left", false, canNavigateCameraBack(state)))
+            navigateCameraBack(state);
+        if (ImGui::MenuItem(translateText(state, "canvas.nav_forward", "Navigate Forward"), "Alt+Right", false, canNavigateCameraForward(state)))
+            navigateCameraForward(state);
+
+        ImGui::Separator();
+
         if (ImGui::MenuItem(translateText(state, "canvas.paste_here", "Paste Here"), "Ctrl+V", false, !state.interaction.clipboard.empty()))
             pasteClipboard(state, state.interaction.contextWorldPosition);
 
@@ -1305,6 +1415,9 @@ static void handleCanvasInteractions(EditorState& state)
     ImVec2 worldMouse = screenToWorld(mousePos, state);
     bool canvasFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
 
+    if (state.camera.pendingNavCommit && !state.camera.panning && (ImGui::GetTime() - state.camera.lastMoveTime > 0.35))
+        state.camera.pendingNavCommit = false;
+
     if (canvasFocused && ImGui::IsKeyPressed(ImGuiKey_Escape, false) && state.interaction.mathPlaceMode != 0)
     {
         state.interaction.mathPlaceBlockId = -1;
@@ -1339,6 +1452,13 @@ static void handleCanvasInteractions(EditorState& state)
         float scale        = effectiveZoom(state);
         state.camera.x     = worldBefore.x - (mousePos.x - state.interaction.canvasOrigin.x) / scale;
         state.camera.y     = worldBefore.y - (mousePos.y - state.interaction.canvasOrigin.y) / scale;
+
+        if (!state.camera.pendingNavCommit)
+        {
+            pushCameraNavSnapshot(state);
+            state.camera.pendingNavCommit = true;
+        }
+        state.camera.lastMoveTime = ImGui::GetTime();
     }
 
     if (canvasHovered && (ImGui::IsMouseClicked(ImGuiMouseButton_Middle) ||
@@ -1354,6 +1474,13 @@ static void handleCanvasInteractions(EditorState& state)
         state.camera.y -= io.MouseDelta.y / scale;
         if (!ImGui::IsMouseDown(ImGuiMouseButton_Middle) && !ImGui::IsMouseDown(ImGuiMouseButton_Left))
             state.camera.panning = false;
+
+        if (!state.camera.pendingNavCommit)
+        {
+            pushCameraNavSnapshot(state);
+            state.camera.pendingNavCommit = true;
+        }
+        state.camera.lastMoveTime = ImGui::GetTime();
     }
 
     // Spawn and begin dragging a template dragged from the left sidebar

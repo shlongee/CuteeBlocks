@@ -380,12 +380,28 @@ struct TextEditState
     int              maxTextUndoSteps = 50;
 };
 
+struct CameraNavEntry
+{
+    int   tabId = 0;
+    float x = 0.0f;
+    float y = 0.0f;
+    float zoom = 1.0f;
+};
+
 struct CameraState
 {
     float x = 0.0f;
     float y = 0.0f;
     float zoom = 1.0f;
     bool  panning = false;
+
+    std::vector<CameraNavEntry> navBackStack;
+    std::vector<CameraNavEntry> navForwardStack;
+    CameraNavEntry              lastStableView{};
+    bool                        hasLastStableView = false;
+    bool                        suppressNavPush = false;
+    bool                        pendingNavCommit = false;
+    double                      lastMoveTime = 0.0;
 };
 
 struct TabBarUiState

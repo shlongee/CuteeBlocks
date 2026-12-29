@@ -4369,6 +4369,15 @@ void renderEditorUI(EditorState& state)
             redoBlockHistory(state);
     }
 
+    // Visual Studio-style camera navigation history (Alt+Left / Alt+Right)
+    if (io.KeyAlt && !anyModalOpen && !typingInText && state.interaction.draggedBlockId == -1 && !popupOpen)
+    {
+        if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow, false))
+            navigateCameraBack(state);
+        else if (ImGui::IsKeyPressed(ImGuiKey_RightArrow, false))
+            navigateCameraForward(state);
+    }
+
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(viewport->WorkPos);
     ImGui::SetNextWindowSize(viewport->WorkSize);
