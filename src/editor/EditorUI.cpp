@@ -4,6 +4,7 @@
 #include "BlockCanvas.h"
 #include "BlockTree.h"
 #include "CodeGenerator.h"
+#include "CodeSync.h"
 #include "Compiler.h"
 #include "CuteeTheme.h"
 #include "CuteeUtils.h"
@@ -2915,6 +2916,8 @@ static void drawTemplateSidebar(EditorState& state)
 static void drawCodePaneWindow(EditorState& state)
 {
     const CuteeColors& themeColors = state.theme.colors;
+    float dpiScale = ImGui::GetStyle().FontScaleDpi;
+
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     ImGui::Begin("Generated C++", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar);
     ImGui::PopStyleVar();
@@ -2926,30 +2929,85 @@ static void drawCodePaneWindow(EditorState& state)
     bool codeFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
     state.codePane.focused = codeFocused;
 
-    bool explicitJump = (state.codePane.syncScrollToBlockId != -1);
-    if (explicitJump)
-        state.codePane.restoreScrollFrames = 0;
+    // Compact mode bar: [Blocks | Edit C++]  [Auto] [Sync]   Status
+    float barH = ImGui::GetFrameHeight() + 6.0f * dpiScale;
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, themeColors.panelHeaderBg);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f * dpiScale, 3.0f * dpiScale));
+    ImGui::BeginChild("##CodeModeBar", ImVec2(0.0f, barH), false, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::PopStyleVar();
 
-    rebuildCodeCacheIfNeeded(state);
-    if (state.codeTextJustUpdated)
+    ImGui::SetCursorPos(ImVec2(6.0f * dpiScale, 3.0f * dpiScale));
+    bool inBlocksView = !state.codePane.editMode;
+    ImGui::PushStyleColor(ImGuiCol_Button, inBlocksView ? themeColors.toggleActiveBg : themeColors.tabBg);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, inBlocksView ? themeColors.toggleActiveHovered : themeColors.tabHovered);
+    if (ImGui::SmallButton(translateText(state, "code.mode_blocks", "Blocks")))
+        setCodePaneEditMode(state, false);
+    ImGui::PopStyleColor(2);
+
+    ImGui::SameLine(0.0f, 4.0f * dpiScale);
+    ImGui::PushStyleColor(ImGuiCol_Button, !inBlocksView ? themeColors.toggleActiveBg : themeColors.tabBg);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, !inBlocksView ? themeColors.toggleActiveHovered : themeColors.tabHovered);
+    if (ImGui::SmallButton(translateText(state, "code.mode_edit", "Edit C++")))
+        setCodePaneEditMode(state, true);
+    ImGui::PopStyleColor(2);
+
+    if (state.codePane.editMode)
     {
-        state.codeTextJustUpdated = false;
-        if (!explicitJump)
-            state.codePane.restoreScrollFrames = 2;
+        ImGui::SameLine(0.0f, 10.0f * dpiScale);
+        ImGui::Checkbox(translateText(state, "code.auto_sync", "Auto"), &state.codePane.autoSync);
+        ImGui::SameLine(0.0f, 6.0f * dpiScale);
+        if (ImGui::SmallButton(translateText(state, "code.sync_now", "Sync")))
+        {
+            std::string status;
+            syncCppSourceToBlocks(state, state.codePane.editor.GetText(), status);
+        }
+        if (ImGui::IsItemHovered())
+            showCuteTooltip(translateText(state, "code.sync_tip", "Apply C++ edits to Canvas blocks (Alt+Enter)"));
+
+        if (!state.codePane.syncStatus.empty())
+        {
+            ImGui::SameLine(0.0f, 10.0f * dpiScale);
+            ImGui::TextColored(
+                state.codePane.syncHasError ? themeColors.statusWarning : themeColors.statusSuccess,
+                "%s", state.codePane.syncStatus.c_str()
+            );
+        }
     }
 
-    if (state.codePane.syncScrollToBlockId != -1)
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+
+    if (state.codePane.editMode)
     {
-        int targetId = state.codePane.syncScrollToBlockId;
-        state.codePane.syncScrollToBlockId = -1;
-        for (int index = 0; index < int(state.codeCache.lineBlockIds.size()); index++)
+        pollCodeSync(state);
+    }
+    else
+    {
+        bool explicitJump = (state.codePane.syncScrollToBlockId != -1);
+        if (explicitJump)
+            state.codePane.restoreScrollFrames = 0;
+
+        rebuildCodeCacheIfNeeded(state);
+        if (state.codeTextJustUpdated)
         {
-            if (state.codeCache.lineBlockIds[index] == targetId)
+            state.codeTextJustUpdated = false;
+            if (!explicitJump)
+                state.codePane.restoreScrollFrames = 2;
+        }
+
+        if (state.codePane.syncScrollToBlockId != -1)
+        {
+            int targetId = state.codePane.syncScrollToBlockId;
+            state.codePane.syncScrollToBlockId = -1;
+            for (int index = 0; index < int(state.codeCache.lineBlockIds.size()); index++)
             {
-                state.codePane.editor.SelectLine(std::size_t(index));
-                state.codePane.editor.ScrollToLine(std::size_t(index), TextEditor::Scroll::alignMiddle);
-                state.codePane.lastSyncedLine = std::size_t(index);
-                break;
+                if (state.codeCache.lineBlockIds[index] == targetId)
+                {
+                    state.codePane.editor.SelectLine(std::size_t(index));
+                    state.codePane.editor.ScrollToLine(std::size_t(index), TextEditor::Scroll::alignMiddle);
+                    state.codePane.lastSyncedLine = std::size_t(index);
+                    break;
+                }
             }
         }
     }
@@ -2973,41 +3031,48 @@ static void drawCodePaneWindow(EditorState& state)
     ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, themeColors.windowBg);
     state.codePane.editor.Render("##GeneratedCppEditor", ImVec2(-1.0f, -1.0f));
 
-    bool clickedInsideTextArea = false;
-    ImGuiWindow* codeHostWindow = ImGui::GetCurrentWindow();
-    if (codeHostWindow && !codeHostWindow->DC.ChildWindows.empty())
+    if (!state.codePane.editMode)
     {
-        ImGuiWindow* editorChild = codeHostWindow->DC.ChildWindows[0];
-        if (state.codePane.restoreScrollFrames > 0)
+        bool clickedInsideTextArea = false;
+        ImGuiWindow* codeHostWindow = ImGui::GetCurrentWindow();
+        if (codeHostWindow && !codeHostWindow->DC.ChildWindows.empty())
         {
-            ImGui::SetScrollX(editorChild, std::clamp(state.codePane.savedScrollX, 0.0f, editorChild->ScrollMax.x));
-            ImGui::SetScrollY(editorChild, std::clamp(state.codePane.savedScrollY, 0.0f, editorChild->ScrollMax.y));
-            state.codePane.restoreScrollFrames--;
-        }
-        else
-        {
-            state.codePane.savedScrollX = editorChild->Scroll.x;
-            state.codePane.savedScrollY = editorChild->Scroll.y;
-        }
-
-        // Ignore scrollbar clicks so dragging the scrollbar never jumps the Canvas camera
-        ImVec2 mouse = io.MousePos;
-        bool insideContent = mouse.x >= editorChild->InnerRect.Min.x && mouse.x <= editorChild->InnerRect.Max.x &&
-                             mouse.y >= editorChild->InnerRect.Min.y && mouse.y <= editorChild->InnerRect.Max.y;
-        clickedInsideTextArea = insideContent && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
-    }
-
-    if (codeFocused && state.codePane.restoreScrollFrames == 0)
-    {
-        std::size_t cursorLine = state.codePane.editor.GetMainCursorPosition().line;
-        if (cursorLine != state.codePane.lastSyncedLine || clickedInsideTextArea)
-        {
-            state.codePane.lastSyncedLine = cursorLine;
-            if (cursorLine < state.codeCache.lineBlockIds.size())
+            ImGuiWindow* editorChild = codeHostWindow->DC.ChildWindows[0];
+            if (state.codePane.restoreScrollFrames > 0)
             {
-                int clickedBlockId = state.codeCache.lineBlockIds[cursorLine];
-                if (clickedBlockId != -1)
-                    focusCanvasOnBlock(state, clickedBlockId);
+                ImGui::SetScrollX(editorChild, std::clamp(state.codePane.savedScrollX, 0.0f, editorChild->ScrollMax.x));
+                ImGui::SetScrollY(editorChild, std::clamp(state.codePane.savedScrollY, 0.0f, editorChild->ScrollMax.y));
+                state.codePane.restoreScrollFrames--;
+            }
+            else
+            {
+                state.codePane.savedScrollX = editorChild->Scroll.x;
+                state.codePane.savedScrollY = editorChild->Scroll.y;
+            }
+
+            ImVec2 mouse = io.MousePos;
+            bool insideContent = mouse.x >= editorChild->InnerRect.Min.x && mouse.x <= editorChild->InnerRect.Max.x &&
+                                 mouse.y >= editorChild->InnerRect.Min.y && mouse.y <= editorChild->InnerRect.Max.y;
+            clickedInsideTextArea = insideContent && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+        }
+
+        if (state.codePane.suppressFocusFrames > 0)
+        {
+            state.codePane.suppressFocusFrames--;
+            state.codePane.lastSyncedLine = state.codePane.editor.GetMainCursorPosition().line;
+        }
+        else if (codeFocused && state.codePane.restoreScrollFrames == 0)
+        {
+            std::size_t cursorLine = state.codePane.editor.GetMainCursorPosition().line;
+            if (cursorLine != state.codePane.lastSyncedLine || clickedInsideTextArea)
+            {
+                state.codePane.lastSyncedLine = cursorLine;
+                if (cursorLine < state.codeCache.lineBlockIds.size())
+                {
+                    int clickedBlockId = state.codeCache.lineBlockIds[cursorLine];
+                    if (clickedBlockId != -1)
+                        focusCanvasOnBlock(state, clickedBlockId);
+                }
             }
         }
     }
@@ -3372,7 +3437,7 @@ static void drawSettingsModal(EditorState& state)
         if (!state.settings.hasSavedWindow)
         {
             ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-            ImGui::SetNextWindowSize(ImVec2(std::min(620.0f * dpiScale, maxWidth), std::min(560.0f * dpiScale, maxHeight)), ImGuiCond_Always);
+            ImGui::SetNextWindowSize(ImVec2(std::min(760.0f * dpiScale, maxWidth), std::min(560.0f * dpiScale, maxHeight)), ImGuiCond_Always);
         }
         else
         {
@@ -3854,6 +3919,18 @@ static void drawSettingsModal(EditorState& state)
             ImGui::EndChild();
             ImGui::EndTabItem();
         }
+
+        ImGuiTabItemFlags controlsFlags = (state.settings.justOpened && state.settings.activeTab == 3) ? ImGuiTabItemFlags_SetSelected : 0;
+        if (ImGui::BeginTabItem(translateText(state, "settings.tab_controls", "Controls"), nullptr, controlsFlags))
+        {
+            state.settings.activeTab = 3;
+            float bodyHeight = std::max(140.0f * dpiScale, ImGui::GetContentRegionAvail().y - 44.0f * dpiScale);
+            ImGui::BeginChild("##ControlsSettingsScroll", ImVec2(0.0f, bodyHeight), false);
+            drawControlsSettingsTab(state);
+            ImGui::EndChild();
+            ImGui::EndTabItem();
+        }
+
         ImGui::EndTabBar();
     }
 
@@ -4325,6 +4402,7 @@ void updateSetupPlaque(EditorState& state)
 
 void renderEditorUI(EditorState& state)
 {
+    ensureKeybindsInitialized(state.keybinds);
     state.frameDrawCallbacks.clear();
     state.textEdit.fieldPopup.pillClickedThisFrame = false;
 
@@ -4334,47 +4412,48 @@ void renderEditorUI(EditorState& state)
                          state.modals.detailsOpen || state.modals.firstLaunchOpen || state.modals.packUpdateOpen ||
                          state.modals.missingPackOpen || state.modals.packsBrowserOpen || state.modals.renameSymbolOpen ||
                          setupBlocking;
-    bool popupOpen    = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId);
-    bool typingInText = io.WantTextInput || state.textEdit.activeTarget != ActiveTextTarget::None ||
-                        state.textEdit.editingBlockId != -1 || state.codePane.focused;
+    bool popupOpen     = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId);
+    bool typingInText  = io.WantTextInput || state.textEdit.activeTarget != ActiveTextTarget::None ||
+                         state.textEdit.editingBlockId != -1 || state.codePane.focused || state.codePane.editMode;
 
-    // F5 and Ctrl+S work even while editing a pill (auto-committing first); Ctrl+N/O stay off during text input
+    // Run / Save hotkeys work even while editing a pill (auto-committing first); New/Open stay off during text input
     if (!anyModalOpen && !popupOpen)
     {
-        if (ImGui::IsKeyPressed(ImGuiKey_F5, false))
+        if (isHotkeyPressed(state, HotkeyAction::RunBuild, false))
         {
             stopEditingArgument(state);
             triggerBuildAndRun(state);
         }
-        else if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S, false))
+        else if (isHotkeyPressed(state, HotkeyAction::SaveProjectAs, false))
         {
             stopEditingArgument(state);
-            openProjectSaveDialog(state, io.KeyShift);
+            openProjectSaveDialog(state, true);
         }
-        else if (io.KeyCtrl && !typingInText)
+        else if (isHotkeyPressed(state, HotkeyAction::SaveProject, false))
         {
-            if (ImGui::IsKeyPressed(ImGuiKey_O, false))
+            stopEditingArgument(state);
+            openProjectSaveDialog(state, false);
+        }
+        else if (!typingInText)
+        {
+            if (isHotkeyPressed(state, HotkeyAction::OpenProject, false))
                 requestProjectAction(state, PendingUnsavedAction::OpenProject);
-            else if (ImGui::IsKeyPressed(ImGuiKey_N, false))
+            else if (isHotkeyPressed(state, HotkeyAction::NewProject, false))
                 requestProjectAction(state, PendingUnsavedAction::NewProject);
         }
     }
 
-    // Global Block Undo / Redo shortcuts
-    if (io.KeyCtrl && !anyModalOpen && !typingInText && state.interaction.draggedBlockId == -1 && !popupOpen)
+    // Global Block Undo / Redo & Camera Navigation hotkeys
+    if (!anyModalOpen && !typingInText && state.interaction.draggedBlockId == -1 && !popupOpen)
     {
-        if (!io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z, true))
-            undoBlockHistory(state);
-        else if ((io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z, true)) || (!io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Y, true)))
+        if (isHotkeyPressed(state, HotkeyAction::Redo, true))
             redoBlockHistory(state);
-    }
+        else if (isHotkeyPressed(state, HotkeyAction::Undo, true))
+            undoBlockHistory(state);
 
-    // Visual Studio-style camera navigation history (Alt+Left / Alt+Right)
-    if (io.KeyAlt && !anyModalOpen && !typingInText && state.interaction.draggedBlockId == -1 && !popupOpen)
-    {
-        if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow, false))
+        if (isHotkeyPressed(state, HotkeyAction::NavBack, false))
             navigateCameraBack(state);
-        else if (ImGui::IsKeyPressed(ImGuiKey_RightArrow, false))
+        else if (isHotkeyPressed(state, HotkeyAction::NavForward, false))
             navigateCameraForward(state);
     }
 

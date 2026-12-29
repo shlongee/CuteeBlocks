@@ -36,21 +36,191 @@
     "stringRounding": 3.0
   },
   "codeFontSize": 18.0,
-  "editorMode": "easy",
+  "editorMode": "real",
   "firstLaunchDone": true,
   "hideFloatSuffix": false,
+  "keybinds": {
+    "box_select": {
+      "alt": false,
+      "ctrl": false,
+      "isMouse": true,
+      "key": 0,
+      "mouse": 2,
+      "shift": false
+    },
+    "context_menu": {
+      "alt": false,
+      "ctrl": false,
+      "isMouse": true,
+      "key": 0,
+      "mouse": 1,
+      "shift": false
+    },
+    "copy": {
+      "alt": false,
+      "ctrl": true,
+      "isMouse": false,
+      "key": 548,
+      "mouse": 0,
+      "shift": false
+    },
+    "copy_stack": {
+      "alt": false,
+      "ctrl": true,
+      "isMouse": false,
+      "key": 547,
+      "mouse": 0,
+      "shift": false
+    },
+    "del_single": {
+      "alt": false,
+      "ctrl": false,
+      "isMouse": false,
+      "key": 523,
+      "mouse": 0,
+      "shift": false
+    },
+    "del_stack": {
+      "alt": false,
+      "ctrl": false,
+      "isMouse": false,
+      "key": 522,
+      "mouse": 0,
+      "shift": false
+    },
+    "dup": {
+      "alt": false,
+      "ctrl": true,
+      "isMouse": false,
+      "key": 549,
+      "mouse": 0,
+      "shift": false
+    },
+    "dup_stack": {
+      "alt": false,
+      "ctrl": true,
+      "isMouse": false,
+      "key": 549,
+      "mouse": 0,
+      "shift": true
+    },
+    "nav_back": {
+      "alt": true,
+      "ctrl": false,
+      "isMouse": false,
+      "key": 513,
+      "mouse": 0,
+      "shift": false
+    },
+    "nav_forward": {
+      "alt": true,
+      "ctrl": false,
+      "isMouse": false,
+      "key": 514,
+      "mouse": 0,
+      "shift": false
+    },
+    "new": {
+      "alt": false,
+      "ctrl": true,
+      "isMouse": false,
+      "key": 559,
+      "mouse": 0,
+      "shift": false
+    },
+    "open": {
+      "alt": false,
+      "ctrl": true,
+      "isMouse": false,
+      "key": 547,
+      "mouse": 0,
+      "shift": false
+    },
+    "pan_camera": {
+      "alt": false,
+      "ctrl": false,
+      "isMouse": true,
+      "key": 0,
+      "mouse": 0,
+      "shift": false
+    },
+    "paste": {
+      "alt": false,
+      "ctrl": true,
+      "isMouse": false,
+      "key": 567,
+      "mouse": 0,
+      "shift": false
+    },
+    "redo": {
+      "alt": false,
+      "ctrl": true,
+      "isMouse": false,
+      "key": 547,
+      "mouse": 0,
+      "shift": false
+    },
+    "run": {
+      "alt": false,
+      "ctrl": false,
+      "isMouse": false,
+      "key": 576,
+      "mouse": 0,
+      "shift": false
+    },
+    "save": {
+      "alt": false,
+      "ctrl": true,
+      "isMouse": false,
+      "key": 564,
+      "mouse": 0,
+      "shift": false
+    },
+    "save_as": {
+      "alt": false,
+      "ctrl": true,
+      "isMouse": false,
+      "key": 547,
+      "mouse": 0,
+      "shift": false
+    },
+    "select_all": {
+      "alt": false,
+      "ctrl": true,
+      "isMouse": false,
+      "key": 546,
+      "mouse": 0,
+      "shift": false
+    },
+    "sync_code": {
+      "alt": true,
+      "ctrl": false,
+      "isMouse": false,
+      "key": 525,
+      "mouse": 0,
+      "shift": false
+    },
+    "undo": {
+      "alt": false,
+      "ctrl": true,
+      "isMouse": false,
+      "key": 571,
+      "mouse": 0,
+      "shift": false
+    }
+  },
   "languageId": "en",
   "lastProjectPath": "",
   "maxBlockUndoSteps": 100,
   "maxTextUndoSteps": 50,
   "mouseInputsEnabled": true,
-  "settingsActiveTab": 0,
+  "settingsActiveTab": 3,
   "settingsColorsScrollY": 0.0,
   "settingsGeneralScrollY": 0.0,
-  "settingsWinH": 700.0,
-  "settingsWinW": 775.0,
-  "settingsWinX": 572.0,
-  "settingsWinY": 150.0,
+  "settingsWinH": 735.0,
+  "settingsWinW": 1008.0,
+  "settingsWinX": 517.0,
+  "settingsWinY": 219.0,
   "showCanvasGrid": true,
   "templateScale": 1.0,
   "themeBaseIsLight": true,

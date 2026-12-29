@@ -1410,18 +1410,20 @@ static void resolvePendingCollapseNow(EditorState& state)
 
 static void handleCanvasInteractions(EditorState& state)
 {
-    ImGuiIO& io       = ImGui::GetIO();
-    ImVec2 mousePos   = io.MousePos;
-    ImVec2 worldMouse = screenToWorld(mousePos, state);
+    ImGuiIO& io        = ImGui::GetIO();
+    ImVec2 mousePos    = io.MousePos;
+    ImVec2 worldMouse  = screenToWorld(mousePos, state);
     bool canvasFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
 
+    // Finish debounced camera history entry once pan/zoom settles
     if (state.camera.pendingNavCommit && !state.camera.panning && (ImGui::GetTime() - state.camera.lastMoveTime > 0.35))
         state.camera.pendingNavCommit = false;
 
-    if (canvasFocused && ImGui::IsKeyPressed(ImGuiKey_Escape, false) && state.interaction.mathPlaceMode != 0)
+    // Cancel pending Math/Logic brace or function placement on Escape
+    if (state.interaction.mathPlaceMode != 0 && ImGui::IsKeyPressed(ImGuiKey_Escape, false))
     {
-        state.interaction.mathPlaceBlockId = -1;
         state.interaction.mathPlaceMode    = 0;
+        state.interaction.mathPlaceBlockId = -1;
         state.interaction.mathPlaceFunc.clear();
     }
 
@@ -1446,41 +1448,42 @@ static void handleCanvasInteractions(EditorState& state)
 
     if (canvasHovered && std::abs(io.MouseWheel) > 0.001f)
     {
+        if (!state.camera.pendingNavCommit)
+        {
+            pushCameraNavSnapshot(state);
+            state.camera.pendingNavCommit = true;
+        }
+        state.camera.lastMoveTime = ImGui::GetTime();
+
         ImVec2 worldBefore = screenToWorld(mousePos, state);
         float zoomStep     = (state.camera.zoom <= 0.45f) ? 0.05f : 0.1f;
         state.camera.zoom  = std::clamp(state.camera.zoom + io.MouseWheel * zoomStep, 0.15f, 2.5f);
         float scale        = effectiveZoom(state);
         state.camera.x     = worldBefore.x - (mousePos.x - state.interaction.canvasOrigin.x) / scale;
         state.camera.y     = worldBefore.y - (mousePos.y - state.interaction.canvasOrigin.y) / scale;
+    }
 
+    bool startPan = isHotkeyMouseClicked(state, HotkeyAction::PanCamera) ||
+                    (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && ImGui::IsKeyDown(ImGuiKey_Space));
+    if (canvasHovered && startPan)
+    {
+        stopEditingArgument(state);
         if (!state.camera.pendingNavCommit)
         {
             pushCameraNavSnapshot(state);
             state.camera.pendingNavCommit = true;
         }
         state.camera.lastMoveTime = ImGui::GetTime();
-    }
-
-    if (canvasHovered && (ImGui::IsMouseClicked(ImGuiMouseButton_Middle) ||
-                          (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && ImGui::IsKeyDown(ImGuiKey_Space))))
-    {
-        stopEditingArgument(state);
-        state.camera.panning = true;
+        state.camera.panning      = true;
     }
     if (state.camera.panning)
     {
         float scale = effectiveZoom(state);
         state.camera.x -= io.MouseDelta.x / scale;
         state.camera.y -= io.MouseDelta.y / scale;
-        if (!ImGui::IsMouseDown(ImGuiMouseButton_Middle) && !ImGui::IsMouseDown(ImGuiMouseButton_Left))
-            state.camera.panning = false;
-
-        if (!state.camera.pendingNavCommit)
-        {
-            pushCameraNavSnapshot(state);
-            state.camera.pendingNavCommit = true;
-        }
         state.camera.lastMoveTime = ImGui::GetTime();
+        if (!isHotkeyMouseDown(state, HotkeyAction::PanCamera) && !ImGui::IsMouseDown(ImGuiMouseButton_Left))
+            state.camera.panning = false;
     }
 
     // Spawn and begin dragging a template dragged from the left sidebar
@@ -1546,7 +1549,7 @@ static void handleCanvasInteractions(EditorState& state)
 
         int topBlockId = findTopBlockAt(state, worldMouse);
 
-        // Hit-test mutator/fold/inline/math/logic mini-buttons inside their owning block
+        // Hit-test mutator / fold / inline / Math / Logic / Embed buttons inside their owning block
         for (int index = int(state.interaction.mutatorHitRects.size()) - 1; index >= 0; index--)
         {
             const MutatorHitRect& hitRect = state.interaction.mutatorHitRects[index];
@@ -1565,9 +1568,9 @@ static void handleCanvasInteractions(EditorState& state)
                 case MutatorAction::MoveBranchUp:       moveContainerBranch(state, hitRect.blockId, hitRect.branchIndex, -1); break;
                 case MutatorAction::MoveBranchDown:     moveContainerBranch(state, hitRect.blockId, hitRect.branchIndex, 1); break;
                 case MutatorAction::RemoveBranch:       removeContainerBranch(state, hitRect.blockId, hitRect.branchIndex); break;
-                case MutatorAction::ToggleEmbedAsset:   toggleBlockEmbedAsset(state, hitRect.blockId); break;
                 case MutatorAction::ToggleFold:         toggleContainerFold(state, hitRect.blockId); break;
                 case MutatorAction::ToggleInline:       toggleBranchInline(state, hitRect.blockId, hitRect.branchIndex); break;
+                case MutatorAction::ToggleEmbedAsset:   toggleBlockEmbedAsset(state, hitRect.blockId); break;
                 case MutatorAction::MathAddTerm:        mathAddTerm(state, hitRect.blockId); break;
                 case MutatorAction::MathRemoveTerm:     mathRemoveTerm(state, hitRect.blockId); break;
                 case MutatorAction::MathToggleParens:   mathToggleParens(state, hitRect.blockId); break;
@@ -1629,13 +1632,12 @@ static void handleCanvasInteractions(EditorState& state)
                              hitBlock->slots[slotIndex].expectedTypeName == "__MATH_FN__" ||
                              hitBlock->slots[slotIndex].expectedTypeName == "__MATH_COMMA__"))
                         {
-                            // Double-click removes structural brace/fn token; single-click falls through to select/drag
                             if (io.MouseClickedCount[0] >= 2)
                             {
                                 mathRemoveTokenAt(state, topBlockId, slotIndex);
                                 clickedPill = true;
                             }
-                            break;
+                            break; // Single-click selects/drags block normally without deleting braces!
                         }
                         state.interaction.pendingCollapseSelectBlockId = -1;
                         openBlockPillForEdit(state, topBlockId, slotIndex, -1);
@@ -1719,24 +1721,30 @@ static void handleCanvasInteractions(EditorState& state)
         }
         else
         {
-            state.interaction.mathPlaceBlockId             = -1;
             state.interaction.mathPlaceMode                = 0;
-            state.interaction.mathPlaceFunc.clear();
+            state.interaction.mathPlaceBlockId             = -1;
             state.interaction.pendingCollapseSelectBlockId = -1;
             state.interaction.pendingDeselectBlockId       = -1;
 
-            state.interaction.boxSelectActive     = true;
-            state.interaction.boxSelectAdditive   = io.KeyShift;
-            state.interaction.boxSelectStartWorld = worldMouse;
-            state.interaction.boxSelectEndWorld   = worldMouse;
-            state.interaction.boxSelectBaseIds.clear();
-
-            if (io.KeyShift)
+            if (isHotkeyMouseClicked(state, HotkeyAction::BoxSelect))
             {
-                for (int id : state.zOrder)
+                state.interaction.boxSelectActive     = true;
+                state.interaction.boxSelectAdditive   = io.KeyShift;
+                state.interaction.boxSelectStartWorld = worldMouse;
+                state.interaction.boxSelectEndWorld   = worldMouse;
+                state.interaction.boxSelectBaseIds.clear();
+
+                if (io.KeyShift)
                 {
-                    if (const Block* block = findBlock(state, id); block && block->selected)
-                        state.interaction.boxSelectBaseIds.push_back(id);
+                    for (int id : state.zOrder)
+                    {
+                        if (const Block* block = findBlock(state, id); block && block->selected)
+                            state.interaction.boxSelectBaseIds.push_back(id);
+                    }
+                }
+                else
+                {
+                    clearSelection(state);
                 }
             }
             else
@@ -1746,9 +1754,24 @@ static void handleCanvasInteractions(EditorState& state)
         }
     }
 
+    // Start box-select when rebound to a non-left mouse button
+    if (canvasHovered && !state.camera.panning && !state.interaction.boxSelectActive &&
+        state.keybinds.bindings[int(HotkeyAction::BoxSelect)].isMouse &&
+        state.keybinds.bindings[int(HotkeyAction::BoxSelect)].mouseButton != ImGuiMouseButton_Left &&
+        isHotkeyMouseClicked(state, HotkeyAction::BoxSelect) &&
+        findTopBlockAt(state, worldMouse) == -1)
+    {
+        state.interaction.boxSelectActive     = true;
+        state.interaction.boxSelectAdditive   = io.KeyShift;
+        state.interaction.boxSelectStartWorld = worldMouse;
+        state.interaction.boxSelectEndWorld   = worldMouse;
+        state.interaction.boxSelectBaseIds.clear();
+        clearSelection(state);
+    }
+
     if (state.interaction.boxSelectActive)
     {
-        if (ImGui::IsMouseDown(ImGuiMouseButton_Left))
+        if (isHotkeyMouseDown(state, HotkeyAction::BoxSelect))
         {
             state.interaction.boxSelectEndWorld = worldMouse;
             float x0 = std::min(state.interaction.boxSelectStartWorld.x, state.interaction.boxSelectEndWorld.x);
@@ -1766,7 +1789,7 @@ static void handleCanvasInteractions(EditorState& state)
     }
 
     if (canvasHovered && !state.camera.panning && state.interaction.draggedBlockId == -1 &&
-        !state.interaction.boxSelectActive && ImGui::IsMouseClicked(ImGuiMouseButton_Right))
+        !state.interaction.boxSelectActive && isHotkeyMouseClicked(state, HotkeyAction::ContextMenu))
     {
         ImGui::SetWindowFocus();
         stopEditingArgument(state);
@@ -1819,6 +1842,48 @@ static void handleCanvasInteractions(EditorState& state)
     state.interaction.draggingOverDeleteZone = false;
     if (state.interaction.draggedBlockId != -1 && !state.interaction.draggedRoots.empty())
     {
+        state.interaction.draggingOverDeleteZone =
+            (mousePos.x >= state.interaction.templatePaneRect.x &&
+             mousePos.x <= state.interaction.templatePaneRect.z &&
+             mousePos.y >= state.interaction.templatePaneRect.y &&
+             mousePos.y <= state.interaction.templatePaneRect.w);
+
+        // Smooth edge auto-pan while dragging blocks (skip over sidebar delete zone & tab bar)
+        if (!state.interaction.draggingOverDeleteZone &&
+            state.interaction.canvasSize.x > 60.0f &&
+            state.interaction.canvasSize.y > 60.0f)
+        {
+            float dpiScale = ImGui::GetStyle().FontScaleDpi;
+            float edgeZone = 48.0f * dpiScale;
+            float left     = state.interaction.canvasOrigin.x;
+            float top      = state.interaction.canvasOrigin.y;
+            float right    = left + state.interaction.canvasSize.x;
+            float bottom   = top + state.interaction.canvasSize.y;
+
+            float panDirX = 0.0f;
+            float panDirY = 0.0f;
+            if (mousePos.x >= left && mousePos.x < left + edgeZone)
+                panDirX = -std::clamp((left + edgeZone - mousePos.x) / edgeZone, 0.0f, 1.0f);
+            else if (mousePos.x > right - edgeZone && mousePos.x <= right + 24.0f * dpiScale)
+                panDirX = std::clamp((mousePos.x - (right - edgeZone)) / edgeZone, 0.0f, 1.0f);
+
+            if (mousePos.y >= top && mousePos.y < top + edgeZone)
+                panDirY = -std::clamp((top + edgeZone - mousePos.y) / edgeZone, 0.0f, 1.0f);
+            else if (mousePos.y > bottom - edgeZone && mousePos.y <= bottom + 24.0f * dpiScale)
+                panDirY = std::clamp((mousePos.y - (bottom - edgeZone)) / edgeZone, 0.0f, 1.0f);
+
+            if (std::abs(panDirX) > 0.001f || std::abs(panDirY) > 0.001f)
+            {
+                float maxSpeed = 620.0f * dpiScale;
+                float scale    = std::max(0.01f, effectiveZoom(state));
+                float dt       = std::clamp(io.DeltaTime, 0.0f, 0.05f);
+                state.camera.x += (panDirX * maxSpeed * dt) / scale;
+                state.camera.y += (panDirY * maxSpeed * dt) / scale;
+                syncActiveTabCamera(state);
+                worldMouse = screenToWorld(mousePos, state);
+            }
+        }
+
         for (const DraggedStackRoot& draggedRoot : state.interaction.draggedRoots)
         {
             if (Block* root = findBlock(state, draggedRoot.rootId))
@@ -1829,12 +1894,6 @@ static void handleCanvasInteractions(EditorState& state)
         }
         layoutAllBlocks(state);
         markProjectDirty(state);
-
-        state.interaction.draggingOverDeleteZone =
-            (mousePos.x >= state.interaction.templatePaneRect.x &&
-             mousePos.x <= state.interaction.templatePaneRect.z &&
-             mousePos.y >= state.interaction.templatePaneRect.y &&
-             mousePos.y <= state.interaction.templatePaneRect.w);
     }
 
     if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
@@ -1864,6 +1923,7 @@ static void handleCanvasInteractions(EditorState& state)
         }
         else
         {
+            int releasedId = state.interaction.draggedBlockId;
             if (state.interaction.draggingOverDeleteZone)
             {
                 std::vector<int> rootsToDelete;
@@ -1871,6 +1931,7 @@ static void handleCanvasInteractions(EditorState& state)
                     rootsToDelete.push_back(draggedRoot.rootId);
                 for (int rootId : rootsToDelete)
                     deleteStackById(state, rootId, false);
+                releasedId = -1;
             }
             else if (state.interaction.draggedSnapBlockId != -1)
             {
@@ -1891,7 +1952,6 @@ static void handleCanvasInteractions(EditorState& state)
             }
 
             commitDragUndoTracking(state);
-            int releasedId                           = state.interaction.draggedBlockId;
             state.interaction.draggedBlockId         = -1;
             state.interaction.draggedSnapBlockId     = -1;
             state.interaction.draggedRoots.clear();
@@ -1914,67 +1974,63 @@ static void handleCanvasInteractions(EditorState& state)
     if (canvasFocused && !io.WantTextInput && state.textEdit.editingBlockId == -1 &&
         state.interaction.draggedBlockId == -1 && !state.interaction.boxSelectActive)
     {
-        bool anyShortcutKey =
-            ImGui::IsKeyPressed(ImGuiKey_Backspace, false) ||
-            ImGui::IsKeyPressed(ImGuiKey_Delete, false) ||
-            (io.KeyCtrl && (ImGui::IsKeyPressed(ImGuiKey_A, false) ||
-                            ImGui::IsKeyPressed(ImGuiKey_C, false) ||
-                            ImGui::IsKeyPressed(ImGuiKey_V, false) ||
-                            ImGui::IsKeyPressed(ImGuiKey_D, false)));
-        if (anyShortcutKey)
+        bool delSingle = isHotkeyPressed(state, HotkeyAction::DeleteSingle, false);
+        bool delStack  = isHotkeyPressed(state, HotkeyAction::DeleteStack, false);
+        bool selAll    = isHotkeyPressed(state, HotkeyAction::SelectAll, false);
+        bool doCopy    = isHotkeyPressed(state, HotkeyAction::Copy, false);
+        bool doCopyStk = isHotkeyPressed(state, HotkeyAction::CopyStack, false);
+        bool doPaste   = isHotkeyPressed(state, HotkeyAction::Paste, false);
+        bool doDup     = isHotkeyPressed(state, HotkeyAction::Duplicate, false);
+        bool doDupStk  = isHotkeyPressed(state, HotkeyAction::DuplicateStack, false);
+
+        if (delSingle || delStack || selAll || doCopy || doCopyStk || doPaste || doDup || doDupStk)
             resolvePendingCollapseNow(state);
 
-        if (ImGui::IsKeyPressed(ImGuiKey_Backspace, false))
+        if (delSingle)
             deleteSelectedBlocks(state, false);
-        else if (ImGui::IsKeyPressed(ImGuiKey_Delete, false))
+        else if (delStack)
             deleteSelectedBlocks(state, true);
-
-        if (io.KeyCtrl)
+        else if (selAll)
+            selectAllBlocks(state);
+        else if (doCopyStk)
         {
-            if (ImGui::IsKeyPressed(ImGuiKey_A, false))
-            {
-                selectAllBlocks(state);
-            }
-            else if (ImGui::IsKeyPressed(ImGuiKey_C, false))
-            {
-                int selectedCount = countSelectedBlocks(state);
-                if (selectedCount == 1 && state.interaction.lastSelectedBlockId != -1)
-                {
-                    if (io.KeyShift) copyBlockStack(state, state.interaction.lastSelectedBlockId);
-                    else             copySingleBlock(state, state.interaction.lastSelectedBlockId);
-                }
-                else if (selectedCount > 0)
-                {
-                    if (io.KeyShift) copySelectedStacks(state);
-                    else             copySelectedBlocks(state);
-                }
-            }
-            else if (ImGui::IsKeyPressed(ImGuiKey_V, false) && !state.interaction.clipboard.empty())
-            {
-                ImVec2 pastePos = mouseInsideCanvas
-                    ? worldMouse
-                    : screenToWorld({ state.interaction.canvasOrigin.x + state.interaction.canvasSize.x * 0.5f,
-                                      state.interaction.canvasOrigin.y + state.interaction.canvasSize.y * 0.5f }, state);
-                pasteClipboard(state, pastePos);
-            }
-            else if (ImGui::IsKeyPressed(ImGuiKey_D, false))
-            {
-                ImVec2 duplicatePos = mouseInsideCanvas
-                    ? worldMouse
-                    : screenToWorld({ state.interaction.canvasOrigin.x + state.interaction.canvasSize.x * 0.5f,
-                                      state.interaction.canvasOrigin.y + state.interaction.canvasSize.y * 0.5f }, state);
-                int selectedCount = countSelectedBlocks(state);
-                if (selectedCount == 1 && state.interaction.lastSelectedBlockId != -1)
-                {
-                    if (io.KeyShift) duplicateBlockStack(state, state.interaction.lastSelectedBlockId, &duplicatePos);
-                    else             duplicateSingleBlock(state, state.interaction.lastSelectedBlockId, &duplicatePos);
-                }
-                else if (selectedCount > 0)
-                {
-                    if (io.KeyShift) duplicateSelectedStacks(state, &duplicatePos);
-                    else             duplicateSelectedBlocks(state, &duplicatePos);
-                }
-            }
+            int sc = countSelectedBlocks(state);
+            if (sc == 1 && state.interaction.lastSelectedBlockId != -1) copyBlockStack(state, state.interaction.lastSelectedBlockId);
+            else if (sc > 0) copySelectedStacks(state);
+        }
+        else if (doCopy)
+        {
+            int sc = countSelectedBlocks(state);
+            if (sc == 1 && state.interaction.lastSelectedBlockId != -1) copySingleBlock(state, state.interaction.lastSelectedBlockId);
+            else if (sc > 0) copySelectedBlocks(state);
+        }
+        else if (doPaste && !state.interaction.clipboard.empty())
+        {
+            ImVec2 pastePos = mouseInsideCanvas
+                ? worldMouse
+                : screenToWorld({ state.interaction.canvasOrigin.x + state.interaction.canvasSize.x * 0.5f,
+                                  state.interaction.canvasOrigin.y + state.interaction.canvasSize.y * 0.5f }, state);
+            pasteClipboard(state, pastePos);
+        }
+        else if (doDupStk)
+        {
+            ImVec2 dupPos = mouseInsideCanvas
+                ? worldMouse
+                : screenToWorld({ state.interaction.canvasOrigin.x + state.interaction.canvasSize.x * 0.5f,
+                                  state.interaction.canvasOrigin.y + state.interaction.canvasSize.y * 0.5f }, state);
+            int sc = countSelectedBlocks(state);
+            if (sc == 1 && state.interaction.lastSelectedBlockId != -1) duplicateBlockStack(state, state.interaction.lastSelectedBlockId, &dupPos);
+            else if (sc > 0) duplicateSelectedStacks(state, &dupPos);
+        }
+        else if (doDup)
+        {
+            ImVec2 dupPos = mouseInsideCanvas
+                ? worldMouse
+                : screenToWorld({ state.interaction.canvasOrigin.x + state.interaction.canvasSize.x * 0.5f,
+                                  state.interaction.canvasOrigin.y + state.interaction.canvasSize.y * 0.5f }, state);
+            int sc = countSelectedBlocks(state);
+            if (sc == 1 && state.interaction.lastSelectedBlockId != -1) duplicateSingleBlock(state, state.interaction.lastSelectedBlockId, &dupPos);
+            else if (sc > 0) duplicateSelectedBlocks(state, &dupPos);
         }
     }
 }

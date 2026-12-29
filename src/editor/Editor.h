@@ -5,6 +5,7 @@
 #include "Compiler.h"
 #include "CuteeTheme.h"
 #include "CuteeUtils.h"
+#include "Keybinds.h"
 #include "Localization.h"
 #include "Packs.h"
 #include "ProjectIO.h"
@@ -440,6 +441,13 @@ struct CodePaneState
     TextEditor  editor;
     bool        initialized = false;
     bool        focused = false;
+    bool        editMode = false;          // false = Block-shaped view, true = Live editable C++
+    bool        autoSync = true;           // Sync edits automatically after short pause
+    bool        syncPending = false;       // True while user has unsynced typing in Edit C++
+    double      lastEditTime = 0.0;
+    std::string lastEditedText;
+    std::string syncStatus;                // Short status badge ("Synced", "Waiting for '}'...", etc.)
+    bool        syncHasError = false;
     float       fontSize = 18.0f;
     TextEditor::CodeBgStyle bgStyle;
     int         syncScrollToBlockId = -1;
@@ -447,6 +455,7 @@ struct CodePaneState
     float       savedScrollX = 0.0f;
     float       savedScrollY = 0.0f;
     int         restoreScrollFrames = 0;
+    int         suppressFocusFrames = 0;
 };
 
 struct StatusState
@@ -588,6 +597,7 @@ struct EditorState
     WindowState      window;
     ProjectState     project;
     ModalState       modals;
+    KeybindState     keybinds;
 
     // Theme library & native theme dialogs
     CuteeThemeState              theme;
