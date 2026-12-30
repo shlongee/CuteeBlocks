@@ -4,7 +4,7 @@ A visual block-based **C++** IDE for learning real programming and building **2D
 
 ![Windows](https://img.shields.io/badge/platform-Windows%20(WebGL2%20abstraction%20ready)-blue)
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-purple)
-![License](https://img.shields.io/badge/license-GPL--3.0-green)
+![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial-orange)
 
 ---
 
@@ -42,16 +42,17 @@ cmake --build build --config Release
 - Custom themes live in `Themes/*.json`.
 - Check the **"Do not suggest updating these files anymore"** box if you want to keep your own edits to built-in packs or languages.
 
-## Support
+## Get Official Builds & Support
 
-CuteeBlocks! is free and open-source under **GPL-3.0**. If it helps you learn C++ or make games, consider supporting development :3
-- [GitHub Sponsors](#)
-- [Ko-fi](#)
-- [Boosty](#)
+Official pre-built Windows releases (with auto-packaged assets and easy updates)
+support ongoing development:
+- **itch.io:** `https://shlongee.itch.io/` *(Buy official build / supporter edition)*
+- **Boosty (RU / Intl):** ``
+- **Ko-fi:** ``
+- **GitHub Sponsors:** ``
 
-(soon will be available!)
 ## License
 
-Copyright (C) 2026 **shlongee**
-
-Licensed under the **GNU General Public License v3.0** — see [LICENSE](LICENSE) for details.
+- Core IDE source code is licensed under **PolyForm Noncommercial 1.0.0** — free to read, learn from, and use non-commercially; **commercial use, resale, and monetization by third parties are not permitted** without a separate commercial license. See [LICENSE](LICENSE).
+- Brand, mascots, artwork, and original audio are **All Rights Reserved**. See [ASSET_LICENSE.md](ASSET_LICENSE.md).
+- Third-party libraries are listed in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
