@@ -1,0 +1,11 @@
+CuteeBlocks! uses the following third-party open-source libraries and fonts:
+
+1. SDL3 — zlib License (https://github.com/libsdl-org/SDL)
+2. Dear ImGui — MIT License (https://github.com/ocornut/imgui)
+3. nlohmann/json — MIT License (https://github.com/nlohmann/json)
+4. ImGuiColorTextEdit — MIT License (vendored in third_party/imgui_colortextedit/)
+5. Fonts (JetBrains Mono, Nunito, Rubik, Micro5) — SIL Open Font License 1.1
+
+External tools downloaded separately into Compilers+Libraries/ at user request:
+- Raylib — zlib License (https://github.com/raysan5/raylib)
+- w64devkit (GCC/MinGW-w64) — GPL / LGPL with GCC Runtime Library Exception
